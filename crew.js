@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, mapViewer
+  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer
 } from './common.js';
 
 const app = $('#app');
@@ -124,7 +124,7 @@ function watchRecent(on) {
     const before = new Set(recent.filter(v => v.status === 'done').map(v => v.id)), first = recentSig === null;
     recent = vs;
     if (!first && S.route && S.route.plan === 'checks') {
-      const mine = new Set((S.route.stops || []).map(x => x.siteId)), isCheck = rid => (S.routes.find(r => r.id === rid) || {}).plan === 'checks';
+      const mine = new Set(evStops(S.event, S.route, S.sites).filter(x => !x.skip).map(x => x.siteId)), isCheck = rid => (S.routes.find(r => r.id === rid) || {}).plan === 'checks';
       const fresh = vs.filter(v => v.status === 'done' && !before.has(v.id) && mine.has(v.siteId) && !isCheck(v.routeId));
       if (fresh.length) { toast(`✓ Crews just finished ${fresh.map(v => (S.sites[v.siteId] || {}).name || 'a site').join(', ')}: ready to check`); try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch (e) {} }
     }
@@ -158,6 +158,27 @@ function netBadge() {
 
 const myId = () => S.ident && S.ident.personId;
 const personName = id => (S.people.find(p => p.id === id) || {}).name || 'Someone';
+// Office's crew for this event (falls back to the route's usual crew) and the crew start time the office set.
+const crewOf = (ev, r) => (!r.temp && ev && ev.assign && ev.assign[r.id]) || r.members || [];
+const callOf = (ev, rid) => { if (!ev) return null; const b = ev.callBy || {}; return rid in b ? b[rid] : ev.callMs || null; };
+const whenTxt = ms => !ms ? '' : new Date(ms).toDateString() === new Date().toDateString() ? t12(ms) : dayTime(ms);
+const crewLbl = (ev, r) => { const a = !r.temp && ev && ev.assign && ev.assign[r.id]; return a && a.length ? a.map(id => personName(id).split(' ')[0]).join(', ') : r.crewLabel || ''; };
+// Start time banner: big and at the top, with a countdown until then.
+function callBanner(ev, rid) {
+  const c = callOf(ev, rid); if (!c) return '';
+  const left = c - Date.now();
+  return `<div class="banner info" style="margin-top:8px;font-size:1.05rem">⏰ <b>Crew start: ${esc(whenTxt(c))}</b>${left > 0 ? ` <span class="small">· in ${esc(dur(left))}</span>` : ''}</div>`;
+}
+const callTag = (ev, rid) => { const c = callOf(ev, rid); return c ? ` · ⏰ start ${whenTxt(c)}` : ''; };
+// Notes from the office for this route (and every crew in the event): banner at the top, and the phone buzzes once for each new one.
+function notesHTML(ev, r) {
+  const n = (ev && ev.notes) || {}, l = [n['*'], n[r.id]].filter(Boolean);
+  return l.map(x => `<div class="banner warn" style="margin-top:8px;white-space:pre-line">📝 <b>From the office</b> <span class="small">(${esc(t12(x.at))})</span><br>${esc(x.text)}</div>`).join('');
+}
+function buzzNotes(ev, r) {
+  const n = (ev && ev.notes) || {}, at = Math.max(0, ...[n['*'], n[r.id]].filter(Boolean).map(x => x.at || 0)), k = 'dr-note-seen-' + ev.id + '-' + r.id;
+  if (at && at > lsGet(k, 0)) { lsSet(k, at); toast('📝 New note from the office'); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
+}
 const smapCache = {};
 function wireSiteMaps() {
   $$('[data-smap]').forEach(b => b.onclick = () => { const id = b.dataset.smap, st = S.sites[id] || {};
@@ -190,17 +211,17 @@ function showPick() {
   $('#title').textContent = 'Pick your route';
   const me = myId();
   // Their usual route(s) in the running snow events, shown first so nobody has to remember.
-  const usual = S.active.flatMap(ev => evRoutes(ev).filter(r => (r.members || []).includes(me)).map(r => ({ ev, r })));
+  const usual = S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(me)).map(r => ({ ev, r })));
   const usualHTML = usual.length
     ? `<div class="banner info" style="margin-top:6px"><div>Your route${usual.length > 1 ? 's' : ''} tonight:</div><div class="pick" style="margin-top:8px">${usual.map(({ ev, r }) =>
-        `<button type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" class="mine" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}</b><small>${esc(ev.name || '')} · ${esc(r.area || '')} · ${(r.stops || []).length} stops</small></button>`).join('')}</div>
+        `<button type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" class="mine" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}${crewLbl(ev, r) ? ' · ' + esc(crewLbl(ev, r)) : ''}</b><small>${esc(ev.name || '')} · ${esc(r.area || '')} · ${(r.stops || []).length} stops${esc(callTag(ev, r.id))}</small></button>`).join('')}</div>
         <div class="small muted" style="margin-top:6px">Tap it to start, or pick a different route below if the office moved you tonight.</div></div>`
     : `<div class="banner info" style="margin-top:6px">You don’t have a usual route in tonight’s snow event${S.active.length > 1 ? 's' : ''}. Check with the office which route you’re on, then pick it below.</div>`;
   app.innerHTML = `${searchHTML()}<h2>Which route are you on?</h2>${usualHTML}<h3 style="margin-top:18px">All routes running now</h3>` + S.active.map(ev => {
     const rs = evRoutes(ev);
     const groups = ['quick', 'plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].map(p => [p, rs.filter(r => r.plan === p)]).filter(g => g[1].length);
     return `<div class="card" style="padding:10px 12px"><h2 style="margin:0">${esc(ev.name || 'Snow event')}</h2><div class="muted small">Started ${esc(dayTime(ev.startMs))}</div>` +
-      groups.map(([p, list]) => `<h3>${esc(PLANS[p].label)}</h3><div class="pick">${list.map(r => `<button type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" class="${(r.members || []).includes(me) ? 'mine' : ''}" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}</b><small>${esc(r.area || '')} · ${(r.stops || []).length} stops</small></button>`).join('')}</div>`).join('') + '</div>';
+      groups.map(([p, list]) => `<h3>${esc(PLANS[p].label)}</h3><div class="pick">${list.map(r => `<button type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" class="${crewOf(ev, r).includes(me) ? 'mine' : ''}" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}${crewLbl(ev, r) ? ' · ' + esc(crewLbl(ev, r)) : ''}</b><small>${esc(r.area || '')} · ${(r.stops || []).length} stops${esc(callTag(ev, r.id))}</small></button>`).join('')}</div>`).join('') + '</div>';
   }).join('');
   app.insertAdjacentHTML('beforeend', `<details class="browse" style="margin-top:18px"><summary><b>Look at other routes</b> <span class="muted small">(view only)</span></summary>${browseHTML(true)}</details>`);
   $$('.pick button[data-e]').forEach(b => b.onclick = () => { lsSet(PICK, { eventId: b.dataset.e, routeId: b.dataset.r }); lsSet(HOME, null); render(); });
@@ -258,10 +279,10 @@ function showPreview() {
 function showCrew() {
   const r = S.route, me = myId();
   const helping = isHelping();
-  const pre = new Set(helping ? [me] : [me, ...(r.members || [])]);
+  const pre = new Set(helping ? [me] : [me, ...crewOf(S.event, r)]);
   const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || a.name.localeCompare(b.name));
   $('#title').textContent = r.label;
-  app.innerHTML = `<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
+  app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
     <div class="checks">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${pre.has(p.id) ? 'checked' : ''} ${p.id === me ? 'disabled' : ''}>${esc(p.name)}${p.id === me ? ' (you)' : ''}</label>`).join('')}</div>
     <p><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p><p><button class="link" id="back" type="button">Pick a different route</button></p>`;
   $('#crewGo').onclick = () => {
@@ -277,7 +298,7 @@ function showCrew() {
 function stopsOf(r) { return (r.stops || []).map((st, i) => ({ ...st, n: i + 1, site: S.sites[st.siteId] })).filter(s => s.site); }
 
 function showRoute() {
-  const r = S.route, stops = stopsOf(r), me = myId();
+  const r = S.route, tonight = evStops(S.event, r, S.sites), stops = tonight.filter(s => !s.skip), me = myId();
   const vi = visitIndex(S.visits.filter(v => v.routeId === r.id));
   const vOf = s => vi[r.id + '|' + s.siteId] || [];
   const open = S.visits.find(v => v.routeId === r.id && v.status === 'open');
@@ -288,7 +309,7 @@ function showRoute() {
   const doneAt = s => Math.max(0, ...crewWork(s.siteId).filter(v => v.status === 'done').map(v => v.endMs || 0));
   // Crews are out (or were, in the last 24 hrs) on any of these sites: then a site is only ready once they've finished it.
   // With no crew work around (a check on its own), every site is ready.
-  const crewsOut = checks && (stops.some(s => crewWork(s.siteId).length) || S.active.some(e => evRoutes(e).some(x => x.plan !== 'checks' && (x.stops || []).some(y => stops.some(s => s.siteId === y.siteId)))));
+  const crewsOut = checks && (stops.some(s => crewWork(s.siteId).length) || S.active.some(e => evRoutes(e).some(x => x.plan !== 'checks' && evStops(e, x, S.sites).some(y => !y.skip && stops.some(s => s.siteId === y.siteId)))));
   const ready = s => !checks || !crewsOut || crewDone(s);
   const next = stops.filter(s => !isDone(s) && !(open && open.siteId === s.siteId) && ready(s)).sort((a, b) => crewsOut ? doneAt(a) - doneAt(b) : 0)[0];
   const readyN = stops.filter(s => ready(s) && !isDone(s)).length, waitN = stops.filter(s => !ready(s) && !isDone(s)).length;
@@ -299,15 +320,15 @@ function showRoute() {
       <div class="small muted" style="margin-top:6px">Your phone buzzes when crews finish one of your sites. Keep this screen open.</div>` : ''}</div>` : '';
   $('#title').textContent = r.label;
   const keepScroll = window.scrollY, home = lsGet(HOME, null), homeR = isHelping() && S.routes.find(x => x.id === home.routeId);
-  app.innerHTML = `${searchHTML()}${isHelping() ? `<div class="banner info helpbar"><span>You’re doing a site on <b>${esc(r.label)}</b>.</span>${homeR ? `<button class="btn sm" id="goHome" type="button">← Back to ${esc(homeR.label)}</button>` : ''}</div>` : ''}<div class="card rhead" style="--c:${esc(r.color || '#1d5fa8')}">
+  app.innerHTML = `${searchHTML()}${callBanner(S.event, r.id)}${notesHTML(S.event, r)}${isHelping() ? `<div class="banner info helpbar"><span>You’re doing a site on <b>${esc(r.label)}</b>.</span>${homeR ? `<button class="btn sm" id="goHome" type="button">← Back to ${esc(homeR.label)}</button>` : ''}</div>` : ''}<div class="card rhead" style="--c:${esc(r.color || '#1d5fa8')}">
       <h2>${esc(r.label)}</h2>
-      <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}</div>
+      <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
       <div class="prog"><b>${doneN} of ${stops.length} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
       <div class="legs">${legs(stops.map(s => s.site)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? 'Yard' : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
-    <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : shown).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null)).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
+    <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : checks ? shown : tonight).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null)).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
     ${mapBox(lsGet('dr-map-bottom', true), checks && crewsOut ? 'checks' : true)}`;
   window.scrollTo(0, keepScroll);
@@ -317,6 +338,7 @@ function showRoute() {
   if ($('#goHome')) $('#goHome').onclick = () => { lsSet(PICK, home); lsSet(HOME, null); window.scrollTo(0, 0); render(); };
   if (gotoSite) { const li = $(`li.stop[data-site="${CSS.escape(gotoSite)}"]`); gotoSite = null;
     if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 2500); } }
+  buzzNotes(S.event, r);
   tick = setInterval(() => $$('[data-since]').forEach(e => { e.textContent = dur(Date.now() - +e.dataset.since); }), 30000);
 }
 
@@ -332,6 +354,10 @@ function noteHTML(site) {
 
 function stopHTML(s, vs, open, next, checks) {
   const site = s.site, adr = addrList(site.addresses), multi = adr.length > 1;
+  // Skipped or moved by the office tonight (and not already visited): greyed out, no buttons.
+  if (s.skip && !vs.length) return `<li class="stop" data-site="${esc(s.siteId)}" style="opacity:.55"><span class="num">–</span><div class="body">
+    <div class="nm">${esc(site.name)}<span class="tag" style="background:#8a96a3;color:#fff">${s.skip.to ? 'MOVED' : 'SKIP'}</span></div><div class="owner">${esc(site.owner || '')}</div>
+    <div class="small"><b>Office: ${esc(s.skip.why || 'not needed tonight')}</b></div></div></li>`;
   const mine = open && open.siteId === s.siteId ? open : null;
   const done = vs.filter(v => v.status === 'done');
   const cls = mine ? 'onsite' : done.length ? 'done' : (next && next.siteId === s.siteId ? 'next' : '');
@@ -361,8 +387,8 @@ function stopHTML(s, vs, open, next, checks) {
       (done.length ? `<div class="acts"><button type="button" class="link" data-start ${open ? 'disabled' : ''}>${open ? blocked : '+ Start another visit'}</button></div>`
         : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !open ? 'go' : ''} full" data-start ${wait ? 'data-wait' : ''} ${open ? 'disabled' : ''}>${open ? blocked : checks ? 'Start check' : 'Start site'}</button></div>`);
   }
-  return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n}</span><div class="body">
-    <div class="nm">${esc(site.name)}${tag}</div><div class="owner">${esc(site.owner || '')}</div>
+  return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
+    <div class="nm">${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}</div>
     ${checks ? `<div class="cws">${crewWorkHTML(s.siteId, checks.crewsOut)}</div>` : ''}${addrs}${noteHTML(site)}
     <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div>
     ${act}</div></li>`;
@@ -434,7 +460,7 @@ function searchResults(text) {
   const hits = Object.values(S.sites).filter(st => { const hay = [st.name, st.owner, ...addrList(st.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 12);
   if (!hits.length) return '<p class="small muted">No site matches. Check the spelling or try part of the address.</p>';
   return '<div class="sres">' + hits.map(st => {
-    const on = S.active.flatMap(ev => evRoutes(ev).filter(r => (r.stops || []).some(x => x.siteId === st.id)).map(r => ({ ev, r })));
+    const on = S.active.flatMap(ev => evRoutes(ev).filter(r => evStops(ev, r, S.sites).some(x => x.siteId === st.id && !x.skip)).map(r => ({ ev, r })));
     const done = () => on.length && S.visits.some(v => v.siteId === st.id && v.status === 'done');
     return `<div class="sr"><b>${esc(st.name)}</b><div class="small muted">${esc(st.owner ? st.owner + ' · ' : '')}${addrList(st.addresses).map(esc).join(' / ')}</div>
       ${on.length ? `<div class="row">${on.map(({ ev, r }) => `<button class="btn sm" type="button" data-e="${esc(ev.id)}" data-r="${esc(r.id)}" data-go="${esc(st.id)}" style="border-left:5px solid ${esc(r.color || '#1d5fa8')}">${esc(r.label)}${S.active.length > 1 ? ' · ' + esc(ev.name || '') : ''} ›</button>`).join('')}</div>`

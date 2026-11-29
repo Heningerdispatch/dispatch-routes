@@ -20,6 +20,10 @@ Winter route app for Heninger Landscaping crews. Crews sign in with their name a
 4. Open `admin.html`, finish setup, then import the starting data file on **Import & backup**.
 5. Add people and make PINs on **People & PINs**.
 
+## Office features
+
+Dispatch (crew start times per route, triggers per route, snowfall, notes to crews, + Add crew, add / skip / move sites for one event, machine swaps, client call log), live flags (late start, behind plan, long shifts, extra billing), Reports (by event, site, day, billing by client, crew hours, problems, client calls, route timing; Excel export and print) and field tickets (one page per site per day, with the logo in `logo.png`). Developed and tried first in the dispatch-routes-test copy.
+
 ## Site maps
 
 Each site can have a property map (green = plow, yellow = sidewalks, red = snow piles). Upload one on **Addresses** → the site, or several at once on **Import & backup → Site maps** (pictures named after their sites, or a site maps file), checking the matches before saving. Maps are stored in Firestore (`sitemaps/{siteId}`, behind sign-in, never in this repository); crews open them with the **🗺 Site map** button on each stop.

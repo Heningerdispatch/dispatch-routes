@@ -141,8 +141,10 @@ export const errText = e => {
   if (/weak-password/.test(c)) return 'Password must be at least 6 characters.';
   return 'Something went wrong (' + c + ').';
 };
-export const lsGet = (k, d) => { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
-export const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+// The test copy shares the browser with the real app, so it keeps its phone settings under its own names.
+const LSP = typeof window !== 'undefined' && window.__TEST_COPY ? 'test:' : '';
+export const lsGet = (k, d) => { try { const v = localStorage.getItem(LSP + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
+export const lsSet = (k, v) => { try { localStorage.setItem(LSP + k, JSON.stringify(v)); } catch (e) {} };
 
 /* Visits for one event -> per route/site summary. */
 export function visitIndex(visits) {
@@ -197,6 +199,24 @@ export async function drawRouteMap(el, stops, { key, color = '#1d5fa8' } = {}) {
   setTimeout(() => map.invalidateSize(), 50);
   return map;
 }
+
+/* ---------- Tonight's version of a route (dispatch changes for one event) ----------
+   ev.mods[routeId] = { add: [{ siteId, lo, hi, pos, from?, by, at }], skip: { siteId: { why, to?, toEv?, by, at } } }
+   Sites added for this event go in at the stop number picked; skipped and moved-away sites keep their place but get no number. */
+export function evStops(ev, r, sites) {
+  const m = (ev && r && ev.mods && ev.mods[r.id]) || {}, skip = m.skip || {};
+  const list = ((r && r.stops) || []).map(st => ({ ...st }));
+  const have = new Set(list.map(x => x.siteId));
+  for (const a of m.add || []) {
+    if (have.has(a.siteId)) continue; have.add(a.siteId);
+    const i = a.pos == null ? list.length : Math.max(0, Math.min(list.length, a.pos));
+    list.splice(i, 0, { ...a, added: true });
+  }
+  let n = 0;
+  return list.map(st => ({ ...st, site: sites[st.siteId], skip: skip[st.siteId] || null })).filter(s => s.site).map(s => ({ ...s, n: s.skip ? null : ++n }));
+}
+// Machine on a route for this event: the last one the office logged (breakdown swaps), else the route's usual machine.
+export const machineOf = (ev, r) => { const l = ev && ev.machines && ev.machines[r.id]; return l && l.length ? l[l.length - 1].m : (r && r.machine) || ''; };
 
 /* ---------- Site map viewer (the property map showing where to plow, do sidewalks and sand) ----------
    Maps live in sitemaps/{siteId} as a picture; a site with one has mapAt set. Full screen, with zoom. */

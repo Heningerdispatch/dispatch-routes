@@ -56,9 +56,25 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Any office admin can start and end snow events, and make dispatch changes while one runs: crew, start times,
+    // triggers, notes, sites added / skipped / moved, machines and snowfall. Only the owner login (Jody) can change an
+    // event's name, times or routes afterwards, or delete it.
     match /events/{id} {
       allow read: if isCrew();
-      allow write: if isAdmin();
+      allow create: if isAdmin();
+      allow update: if isOwner() || (isAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'endMs', 'endedBy', 'notes', 'mods', 'assign', 'callBy', 'callMs', 'trig', 'machines', 'snowCm']));
+      allow delete: if isOwner();
+    }
+
+    // Client call log (office only).
+    match /calls/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    // Company details and logo for field tickets (office only).
+    match /settings/{id} {
+      allow read, write: if isAdmin();
     }
 
     // Who's out on each route for a snow event (sent when the crew taps Start route).
