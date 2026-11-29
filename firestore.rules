@@ -45,6 +45,12 @@ service cloud.firestore {
       allow write: if isAdmin();
     }
 
+    // Property maps (one picture per site). Crews read them on their stops; the office adds and changes them.
+    match /sitemaps/{id} {
+      allow read: if isCrew();
+      allow write: if isAdmin();
+    }
+
     match /meta/{id} {
       allow read: if isCrew();
       allow write: if isAdmin();

@@ -197,3 +197,32 @@ export async function drawRouteMap(el, stops, { key, color = '#1d5fa8' } = {}) {
   setTimeout(() => map.invalidateSize(), 50);
   return map;
 }
+
+/* ---------- Site map viewer (the property map showing where to plow, do sidewalks and sand) ----------
+   Maps live in sitemaps/{siteId} as a picture; a site with one has mapAt set. Full screen, with zoom. */
+export const MAP_LEGEND = [['#3cc84a', 'Plow'], ['#e8d630', 'Sidewalks'], ['#c0392b', 'Snow piles']];
+export const legendHTML = () => MAP_LEGEND.map(([c, l]) => `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="width:14px;height:14px;border-radius:3px;background:${c};display:inline-block;border:1px solid rgba(0,0,0,.25)"></i>${l}</span>`).join('');
+export async function mapViewer(title, load) {
+  let ov = document.getElementById('smapView'); if (ov) ov.remove();
+  ov = document.createElement('div'); ov.id = 'smapView';
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#111;color:#fff;display:flex;flex-direction:column';
+  ov.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#1f2a36">
+      <b style="flex:1;font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🗺 ${esc(title)}</b>
+      <button type="button" data-z="-1" style="font-size:1.3rem;min-width:44px;min-height:40px;border-radius:8px;border:0">−</button>
+      <button type="button" data-z="1" style="font-size:1.3rem;min-width:44px;min-height:40px;border-radius:8px;border:0">+</button>
+      <button type="button" data-x style="font-size:1rem;min-height:40px;padding:0 14px;border-radius:8px;border:0;font-weight:700">Close</button></div>
+    <div style="padding:6px 12px;background:#1f2a36;font-size:.9rem;border-top:1px solid #33404d">${legendHTML()}</div>
+    <div id="smapBox" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:flex-start;justify-content:center"><p style="padding:20px">Loading the map…</p></div>`;
+  document.body.appendChild(ov);
+  const close = () => { ov.remove(); window.removeEventListener('popstate', close); };
+  ov.querySelector('[data-x]').onclick = () => { if (history.state && history.state.smap) history.back(); else close(); };
+  history.pushState({ smap: true }, ''); window.addEventListener('popstate', close);   // phone back button closes the map
+  let z = 1;
+  try {
+    const src = await load(); const box = ov.querySelector('#smapBox');
+    if (!src) { box.innerHTML = '<p style="padding:20px">No map for this site yet.</p>'; return; }
+    box.innerHTML = `<img src="${src}" alt="Site map" style="width:100%;height:auto;display:block;max-width:none">`;
+    const img = box.querySelector('img');
+    ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { z = Math.max(1, Math.min(4, z + +b.dataset.z)); img.style.width = (z * 100) + '%'; });
+  } catch (e) { ov.querySelector('#smapBox').innerHTML = '<p style="padding:20px">The map needs signal to load the first time.</p>'; }
+}

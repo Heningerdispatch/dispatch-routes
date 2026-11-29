@@ -22,7 +22,10 @@ Winter route app for Heninger Landscaping crews. Crews sign in with their name a
 
 ## Site maps
 
-Put PDF or image files in a `maps/` folder in this repository, then enter the file name on the site in **Routes & sites**. Files in this repository are public, so keep gate codes and other private details out of the maps; put those in the site's Access note instead.
+Each site can have a property map (green = plow, yellow = sidewalks, red = snow piles). Upload one on **Addresses** → the site, or several at once on **Import & backup → Site maps** (pictures named after their sites, or a site maps file), checking the matches before saving. Maps are stored in Firestore (`sitemaps/{siteId}`, behind sign-in, never in this repository); crews open them with the **🗺 Site map** button on each stop.
+The `sitemaps` block in `firestore.rules` must be published in the Firebase console for maps to save and show.
+
+The older way still works: a PDF or image in a public `maps/` folder in this repository, with its file name entered on the site.
 
 ## Testing
 
