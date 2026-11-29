@@ -1202,16 +1202,21 @@ const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] 
    The site code is made from the site’s ID, so the same site always gets the same code, and the number is the same every time it’s printed. */
 const siteCode = id => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36).toUpperCase().padStart(4, '0').slice(-4); };
 const ymd = ms => { const d = new Date(ms); return `${String(d.getFullYear()).slice(2)}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`; };
-const ticketNo = v => `FT-${ymd(v.startMs)}-${siteCode(v.siteId)}`;
+// With a job code: FT-261129-RIV-0009 (date + the site's Nektar job code). Without one: a code made from the site.
+const ticketNo = v => { const jc = String((S.sites[v.siteId] || {}).jobCode || '').split(/[,\s]+/).filter(Boolean)[0]; return `FT-${ymd(v.startMs)}-${jc || siteCode(v.siteId)}`; };
 const CO_DEFAULT = { name: 'Heninger Landscaping', address: '4605 1st Street SE, Calgary, AB', phone: '403-453-1466', email: 'admin@heningerlandscaping.com' };
 const LOGO_URL = () => new URL('logo.png', location.href).href;
+// Logo on the left, company name and contact lines on the right (field tickets and timesheets).
+function coHeaderHTML() {
+  const c = S.company || {}, logo = c.logo || LOGO_URL(), contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
+  return `<header><div class="logo"><img src="${esc(logo)}" alt=""></div><div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>`;
+}
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   const edited = vs.some(v => v.editedBy);
   return `<section class="tk">
-    <header><div class="logo"><img src="${esc(logo)}" alt=""></div>
-      <div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
+    ${coHeaderHTML()}
     <div class="ttl"><h1>Field ticket</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr>
@@ -1272,6 +1277,39 @@ async function openTickets(src, title) {
       ${list.map(g => ticketHTML(g)).join('')}</body></html>`);
     w.document.close();
   } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
+}
+/* Crew hours timesheets: one page per person, with the logo, their shifts, sites worked (with job codes), totals and sign-off lines. */
+function openTimesheets(o) {
+  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to open the timesheets', 'bad'); return; }
+  const fmt = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), period = `${fmt(o.period[0])} – ${fmt(o.period[1])}`;
+  const page = sh => `<section class="tk">${coHeaderHTML()}
+    <div class="ttl"><h1>Crew hours</h1><div><b style="font-size:15px">${esc(sh.name)}</b><br>${esc(period)}</div></div>
+    <table class="hrs"><thead><tr><th>Date</th><th>Signed on</th><th>First site</th><th>Last site done</th><th class="n">Shift hrs</th><th class="n">On site</th><th>Routes · sites worked (job codes)</th></tr></thead><tbody>
+      ${sh.shifts.map(x => `<tr><td><b>${esc(x.date)}</b></td><td>${esc(x.signOn || '—')}</td><td>${esc(x.first || '—')}</td><td>${esc(x.last || '—')}</td><td class="n"><b>${esc(x.shift)}</b></td><td class="n">${esc(x.on)}</td>
+        <td><div>${esc(x.routes)}</div><div class="m">${x.worked.map(esc).join(' · ') || '—'}</div>${x.check ? `<div class="chk">${esc(x.check)}</div>` : ''}</td></tr>`).join('')}
+      <tr class="tot"><td colspan="4">Total · ${sh.shifts.length} shift${sh.shifts.length === 1 ? '' : 's'}</td><td class="n">${esc(sh.tot)}</td><td class="n">${esc(sh.on)}</td><td></td></tr></tbody></table>
+    <p class="m" style="margin-top:8px">From the route app: a shift runs from sign-on (or the first site) to the last site completed. The drive back to the yard isn’t included, and a new shift starts after a 6-hour break.</p>
+    <div class="sign"><div><span></span>Employee signature · date</div><div><span></span>Supervisor approval · date</div></div>
+    <footer><div class="m">Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
+  w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc('Crew hours · ' + period)}</title><style>
+    @page { size: letter portrait; margin: 0.5in }
+    body { font: 12px/1.35 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #111; margin: 0; background: #e9edf1 }
+    .bar { position: sticky; top: 0; background: #1f2a36; color: #fff; padding: 10px 16px; display: flex; gap: 12px; align-items: center; z-index: 2 }
+    .bar button { font: inherit; font-size: 14px; padding: 7px 14px; border-radius: 8px; border: 0; cursor: pointer; background: #2f6b2a; color: #fff; font-weight: 700 }
+    .tk { background: #fff; width: 8.5in; min-height: 11in; margin: 16px auto; padding: 0.5in; box-sizing: border-box; page-break-after: always; break-after: page; border: 1px solid #c9d1d9; display: flex; flex-direction: column }
+    header { display: flex; justify-content: space-between; gap: 16px; align-items: center; border-bottom: 3px solid #2f5a1f; padding-bottom: 8px }
+    .logo img { height: 100px; max-width: 2.4in; display: block }
+    .co { text-align: right; height: 100px; display: flex; flex-direction: column; justify-content: flex-end; font-size: 13px; line-height: 1.35 } .co b { font-size: 19px; line-height: 1.3; color: #2f5a1f }
+    .ttl { display: flex; justify-content: space-between; align-items: flex-end; margin: 10px 0 10px } .ttl h1 { font-size: 18px; margin: 0; text-transform: uppercase; letter-spacing: .04em; color: #2f5a1f } .ttl div { text-align: right }
+    table.hrs { border-collapse: collapse; width: 100% } .hrs th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
+    .hrs td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .hrs tr { break-inside: avoid } .hrs .n { text-align: right; white-space: nowrap }
+    .hrs tr.tot td { font-weight: 800; border-top: 2px solid #2f5a1f; border-bottom: 0; padding-top: 8px; font-size: 13px }
+    .m { color: #5b6773; font-size: 10px; margin-top: 2px } .chk { color: #b4232a; font-size: 10px; font-weight: 700; margin-top: 2px }
+    .sign { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; margin-top: 36px; font-size: 11px; color: #4a5866 } .sign span { display: block; border-bottom: 1px solid #111; height: 28px; margin-bottom: 4px }
+    footer { margin-top: auto; border-top: 1px solid #c9d1d9; padding-top: 6px }
+    @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } }
+  </style></head><body><div class="bar"><b>${o.sheets.length} timesheet${o.sheets.length === 1 ? '' : 's'}</b><button onclick="print()">Print / Save as PDF</button></div>${o.sheets.map(page).join('')}</body></html>`);
+  w.document.close();
 }
 const ticketsFor = (siteId, from, to, title) => openTickets(loadVisits(from, to).then(L => L.inRange.filter(v => !siteId || v.siteId === siteId)), title);
 
@@ -1457,8 +1495,10 @@ async function rpHours() {
   const acts = {}, add = (id, o) => { (acts[id] = acts[id] || []).push(o); };
   for (const c of crews) for (const id of c.crew || []) add(id, { t: c.at, signOn: true, routeId: c.routeId });
   for (const v of L.all.filter(v => v.startMs >= from - 864e5 && v.startMs < to + 864e5)) for (const id of (v.crew || [v.startBy])) add(id, { t: v.startMs, end: v.endMs || null, v });
-  const rows = [];
+  const rows = [], sheets = [];
+  const siteTxt = id => { const x = S.sites[id] || { name: id }; return x.name + (x.jobCode ? ` (${x.jobCode})` : ''); };
   for (const id of Object.keys(acts).filter(id => !RP.person || id === RP.person).sort((a, b) => pname(a).localeCompare(pname(b)))) {
+    const sheet = { id, name: pname(id), shifts: [] };
     const list = acts[id].sort((a, b) => a.t - b.t), shifts = []; let cur = null, last = 0;
     for (const a of list) { if (!cur || a.t - last > GAP_MS) { cur = []; shifts.push(cur); } cur.push(a); last = Math.max(last, a.end || a.t, a.t); }
     let tot = 0, totOn = 0, n = 0;
@@ -1467,19 +1507,22 @@ async function rpHours() {
       const vs = sh.filter(a => a.v), sign = sh.find(a => a.signOn), end = Math.max(...sh.map(a => a.end || a.t)), on = vs.reduce((x, a) => x + (a.end ? a.end - a.t : 0), 0);
       const routes = [...new Set(sh.map(a => a.v ? a.v.routeId : a.routeId))].map(r => (routeById(r) || {}).label || r);
       tot += end - st; totOn += on; n++;
-      rows.push({ c: [day(st), { t: pname(id), b: true }, sign ? t12(sign.t) : '', vs.length ? t12(vs[0].t) : '', end ? (day(end) === day(st) ? t12(end) : dayTime(end)) : '', hrsTxt(end - st), hrsTxt(on), vs.filter(a => a.v.status === 'done').length, routes.join(', '), sh.some(a => a.v && a.v.status === 'open') ? 'Visit still open' : !sign ? 'No sign-on' : ''] });
+      const worked = [...new Set(vs.filter(a => a.v.status === 'done').map(a => a.v.siteId))].map(siteTxt), check = sh.some(a => a.v && a.v.status === 'open') ? 'Visit still open' : !sign ? 'No sign-on' : '';
+      const row = { date: day(st), signOn: sign ? t12(sign.t) : '', first: vs.length ? t12(vs[0].t) : '', last: end ? (day(end) === day(st) ? t12(end) : dayTime(end)) : '', shift: hrsTxt(end - st), on: hrsTxt(on), n: vs.filter(a => a.v.status === 'done').length, routes: routes.join(', '), worked, check };
+      sheet.shifts.push(row);
+      rows.push({ c: [row.date, { t: pname(id), b: true }, row.signOn, row.first, row.last, row.shift, row.on, row.n, row.routes, worked.join(', '), check] });
     }
-    if (n) rows.push({ sub: true, c: [{ t: pname(id) + ' total', b: true }, '', '', '', '', hrsTxt(tot), hrsTxt(totOn), '', `${n} shift${n > 1 ? 's' : ''}`, ''] });
+    if (n) { rows.push({ sub: true, c: [{ t: pname(id) + ' total', b: true }, '', '', '', '', hrsTxt(tot), hrsTxt(totOn), '', `${n} shift${n > 1 ? 's' : ''}`, '', ''] }); sheet.tot = hrsTxt(tot); sheet.on = hrsTxt(totOn); sheets.push(sheet); }
   }
-  return { title: `Crew hours · ${RP.person ? pname(RP.person) + ' · ' : ''}${RP.from} to ${RP.to}`, file: 'Crew hours ' + RP.from + ' to ' + RP.to,
+  return { sheets, period: [from, to - 1], title: `Crew hours · ${RP.person ? pname(RP.person) + ' · ' : ''}${RP.from} to ${RP.to}`, file: 'Crew hours ' + RP.from + ' to ' + RP.to,
     notes: ['From the route app only: a shift runs from sign-on (or first site) to the last site completed, so the drive back to the yard isn’t included. A new shift starts after a 6-hour gap. Use it to check time cards, not as the time card.'],
-    cols: ['Date', 'Person', 'Signed on', 'First site', 'Last site done', 'Shift hrs', 'Hrs on site', 'Sites done', 'Routes', 'Check'], rows };
+    cols: ['Date', 'Person', 'Signed on', 'First site', 'Last site done', 'Shift hrs', 'Hrs on site', 'Sites done', 'Routes', 'Sites worked (job codes)', 'Check'], rows };
 }
 async function rpProblems() {
   const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to), rows = [];
   for (const v of L.inRange) {
     const site = S.sites[v.siteId] || { name: v.siteId }, ev = evById(v.eventId), r = routeById(v.routeId), who = (v.crew || [v.startBy]).map(pname).join(', ');
-    const add = (p, d) => rows.push({ t: v.startMs, c: [dayTime(v.startMs), ev ? ev.name : '', r ? r.label : '', { t: site.name, b: true }, p, d, who] });
+    const add = (p, d) => rows.push({ t: v.startMs, c: [dayTime(v.startMs), ev ? ev.name : '', r ? r.label : '', { t: site.name + (site.jobCode ? ` (${site.jobCode})` : ''), b: true }, p, d, who] });
     if (v.status === 'open') add('Still open', `Started ${t12(v.startMs)}, never completed`);
     if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) add('Under 5 min', `${Math.round((v.endMs - v.startMs) / 60000)} min on site`);
     if (!v.startGeo || (v.status === 'done' && !v.endGeo)) add('No GPS', !v.startGeo ? 'No location at Start' : 'No location at Complete');
@@ -1491,7 +1534,7 @@ async function rpProblems() {
     if (ev.reason) rows.push({ t: ev.startMs, bad: ev.reason === 'complaint', c: [dayTime(ev.startMs), ev.name, evRoutes(ev).map(r => r.label).join(', '), { t: [...new Set(evRoutes(ev).flatMap(r => evStops(ev, r, S.sites).map(x => x.site.name)))].join(', '), b: true }, reasonLabel(ev), ev.reasonNote || '', pname(ev.startedBy)] });
     for (const r of evRoutes(ev)) for (const st of evStops(ev, r, S.sites)) {
       if (evs.some(v => v.routeId === r.id && v.siteId === st.siteId && v.status === 'done')) continue;
-      rows.push({ t: ev.startMs, bad: !st.skip, c: [dayTime(ev.startMs), ev.name, r.label, { t: st.site.name, b: true }, st.skip ? (st.skip.to ? 'Moved' : 'Skipped') : ev.active === true ? 'Not done yet' : 'Missed', st.skip ? st.skip.why || '' : ev.active === true ? 'Event still running' : 'Event ended with no completed visit', crewOf(ev, r).map(pname).join(', ')] });
+      rows.push({ t: ev.startMs, bad: !st.skip, c: [dayTime(ev.startMs), ev.name, r.label, { t: st.site.name + (st.site.jobCode ? ` (${st.site.jobCode})` : ''), b: true }, st.skip ? (st.skip.to ? 'Moved' : 'Skipped') : ev.active === true ? 'Not done yet' : 'Missed', st.skip ? st.skip.why || '' : ev.active === true ? 'Event still running' : 'Event ended with no completed visit', crewOf(ev, r).map(pname).join(', ')] });
     }
   }
   rows.sort((a, b) => a.t - b.t);
@@ -1567,7 +1610,7 @@ function rpCSV(o) {
 }
 async function rpRun() {
   RP.busy = true; $('#rbody').innerHTML = '<p class="muted">Loading…</p>';
-  try { RP.out = await RUN[RP.type](); if (RP.out && !RP.out.visits) RP.out.visits = (RP.out.rows || []).map(r => r.v).filter(v => v && v.status === 'done'); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
+  try { RP.out = await RUN[RP.type](); if (RP.out && !RP.out.visits && !RP.out.sheets) RP.out.visits = (RP.out.rows || []).map(r => r.v).filter(v => v && v.status === 'done'); } catch (e) { RP.out = null; toast(errText(e), 'bad'); }
   RP.busy = false; if (S.tab === 'reports') drawNow();
 }
 function reports(p) {
@@ -1576,7 +1619,7 @@ function reports(p) {
   const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
   p.innerHTML = `<div class="card noprint"><div class="row" style="gap:6px">${RTYPES.map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div>
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
-      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 Field tickets (${RP.out.visits.length})</button>` : ''}</p></div>
+      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 Field tickets (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
   const set = (k, v, rerun) => { RP[k] = v; if (rerun) { RP.out = null; drawNowForce(); } };
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
@@ -1584,6 +1627,7 @@ function reports(p) {
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
   if ($('#rprint')) $('#rprint').onclick = () => window.print();
   if ($('#rtk')) $('#rtk').onclick = () => openTickets(RP.out.visits, 'Field tickets · ' + RP.out.title);
+  if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-tk]', p).forEach(b => b.onclick = () => openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), 'Field ticket'));
   const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
