@@ -624,7 +624,7 @@ function events(p) {
         <div class="muted small">Started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).map(r => esc(r.label)).join(', ')}</div></div>
         <div class="row"><button class="btn" data-evd="${e.id}" type="button">Event details</button><button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these site checks' : 'End this snow event'}</button></div></div></div>`).join('')}
       <p class="small muted">Save its report first if you want a copy (Reports tab).</p>` : ''}
-    <div class="card"><h2>Start a snow event</h2>
+    <div class="card"><h2>Dispatch a job</h2>
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
       ${(soon => soon.length ? `<div class="banner info" style="margin:6px 0">📅 ${soon.map(x => `<b>${esc(x.name)}</b> ${Date.now() < x.startsOn ? 'starts' : 'started'} ${esc(day(x.startsOn))}${routesOfSite(x.id).length ? '' : ' <span class="small">(not on a route yet)</span>'}`).join(' · ')}</div>` : '')(Object.values(S.sites).filter(x => x.startsOn && x.startsOn > Date.now() - 3 * 864e5 && x.startsOn < Date.now() + 7 * 864e5))}
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
@@ -639,7 +639,7 @@ function events(p) {
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div>`).join('')}
       <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
       <div class="err" id="everr"></div>
-      <button class="btn go" id="startEv" type="button">Start snow event</button></div>
+      <button class="btn go" id="startEv" type="button">Dispatch job</button></div>
     ${checksCard(busy)}
     ${quickJobCard()}
     <h2>Past snow events</h2>
@@ -647,7 +647,7 @@ function events(p) {
     ${S.events.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(dayTime(e.startMs))}</td><td>${e.active === true ? '<b>Running</b>' : esc(dayTime(e.endMs))}</td><td>${evRoutes(e).length}</td>
       <td><button class="link" data-view="${e.id}" type="button">View</button> · <button class="link" data-rep="${e.id}" type="button">Report</button>${canDeleteEvents() ? ` · <button class="link" data-editev="${e.id}" type="button">Edit</button>` : ''}${canDeleteEvents() && e.active !== true ? ` · <button class="link" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet</td></tr>'}</tbody></table></div>`;
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; });
-  twoTap($('#startEv'), 'Tap again to start it', async () => {
+  twoTap($('#startEv'), 'Tap again to dispatch it', async () => {
     const routes = $$('input[data-plan]:checked', p).map(i => i.value);
     if (!routes.length) { $('#everr').textContent = 'Tick at least one route.'; return; }
     const trig = {}; $$('input[data-plan]:checked', p).forEach(i => { const t = readTrig('trig-' + i.dataset.plan); if (t) trig[i.value] = t; });
@@ -657,7 +657,7 @@ function events(p) {
       for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
       const nt = $('#evNote').value.trim();
       await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, callBy, trig, ...readSnow(), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
-      ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Snow event sent out · crews start ' + whenTxt(callMs) : 'Snow event started'); drawNow();
+      ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job dispatched · crews start ' + whenTxt(callMs) : 'Job dispatched'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
   $$('[data-end]', p).forEach(b => twoTap(b, 'Tap again to end it', async () => {
