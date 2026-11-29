@@ -1136,7 +1136,7 @@ const ymd = ms => { const d = new Date(ms); return `${String(d.getFullYear()).sl
 const ticketNo = v => `FT-${ymd(v.startMs)}-${siteCode(v.siteId)}`;
 const CO_DEFAULT = { name: 'Heninger Landscaping', address: '4605 1st Street SE, Calgary, AB', phone: '403-453-1466', email: 'admin@heningerlandscaping.com' };
 const LOGO_URL = () => new URL('logo.png', location.href).href;
-function ticketHTML(vs, maps) {
+function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   const edited = vs.some(v => v.editedBy);
@@ -1154,7 +1154,6 @@ function ticketHTML(vs, maps) {
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
-    ${maps && maps.length ? `<div class="smap ${maps.length > 1 ? 'multi' : ''}">${maps.map(m => `<div><h2>Site map${maps.length > 1 && m.label ? ' · ' + esc(m.label) : ''}</h2><img src="${m.img}" alt="Site map"></div>`).join('')}<div class="m" style="margin-top:4px">${legendHTML()}</div></div>` : ''}
     <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
@@ -1173,9 +1172,7 @@ async function openTickets(src, title) {
     for (const v of L.inRange) if (v.status === 'done' && keys.includes(key(v)) && (routeById(v.routeId) || {}).plan !== 'checks') (groups[key(v)] = groups[key(v)] || []).push(v);
     for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
     const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
-    const two = lsGet('dr-tk-two', false), showMaps = lsGet('dr-tk-maps', true), maps = {};
-    for (const id of new Set(list.map(g => g[0].siteId))) if ((S.sites[id] || {}).mapAt) maps[id] = await getSiteMaps(id).catch(() => []);
-    const nMaps = Object.values(maps).filter(l => l && l.length).length;
+    const two = lsGet('dr-tk-two', false);
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
       @page { size: letter portrait; margin: 0.5in }
@@ -1198,13 +1195,11 @@ async function openTickets(src, title) {
       .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
       .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
       .m { color: #5b6773; font-size: 10px; margin-top: 2px }
-      .smap { margin-top: 10px; break-inside: avoid; page-break-inside: avoid } .smap img { display: block; max-width: 100%; max-height: 5.2in; margin: 0 auto; border: 1px solid #c9d1d9 }
-      .smap.multi { display: grid; grid-template-columns: 1fr 1fr; gap: 10px } .smap.multi > .m { grid-column: 1 / -1 } .smap.multi img { max-height: 4.4in }
-      body.nomaps .smap, body.two .smap { display: none } footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
+      footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
-    </style></head><body class="${two ? 'two' : ''} ${showMaps ? '' : 'nomaps'}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
-      <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label>${nMaps ? `<label><input type="checkbox" ${showMaps ? 'checked' : ''} onchange="document.body.classList.toggle('nomaps', !this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-maps', this.checked) } catch (e) {}"> Site maps</label>` : ''}</div>
-      ${list.map(g => ticketHTML(g, maps[g[0].siteId])).join('')}</body></html>`);
+    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
+      <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
+      ${list.map(g => ticketHTML(g)).join('')}</body></html>`);
     w.document.close();
   } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
 }
