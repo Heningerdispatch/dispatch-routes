@@ -131,7 +131,10 @@ li.stop.done .nm { text-decoration: line-through; text-decoration-color: color-m
 .otabs button { border: 1.5px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 14px; font-weight: 700; cursor: pointer; min-height: 40px }
 .otabs button[aria-selected="true"] { background: var(--ink); color: #fff; border-color: var(--ink) }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(290px, 100%), 1fr)); gap: 12px }
-@media (max-width: 600px) { header.top .who { display: none } .otabs button { padding: 7px 10px; font-size: .9rem } }
+@media (max-width: 600px) { header.top .who { display: none } .otabs button { padding: 7px 10px; font-size: .9rem }
+  /* Phones: the office tabs sit in one row you swipe sideways, instead of three rows */
+  .otabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 10px -14px; padding: 0 14px }
+  .otabs::-webkit-scrollbar { display: none } .otabs button { white-space: nowrap; flex: none } }
 .rcard { background: var(--panel); border: 1px solid var(--line); border-top: 5px solid var(--c, var(--accent)); border-radius: var(--radius); padding: 12px 14px }
 .rcard h3 { margin: 0 }
 .rcard .crew { color: var(--muted); font-size: .85rem }
@@ -145,7 +148,7 @@ table.t th, table.t td { border-bottom: 1px solid var(--line); padding: 7px 8px;
 table.t th { font-size: .78rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted) }
 .tscroll { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--radius) }
 .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
-.row > * { flex: none }
+.row > * { flex: none; max-width: 100%; min-width: 0 }   /* never wider than the screen: long text wraps inside */
 .grow { flex: 1 1 auto !important; min-width: 160px }
 dialog { border: 0; border-radius: 12px; padding: 0; width: min(640px, 94vw); background: var(--panel); color: var(--fg); box-shadow: 0 20px 60px rgba(0,0,0,.35) }
 dialog::backdrop { background: rgba(10,15,20,.55) }
