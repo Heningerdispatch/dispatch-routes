@@ -297,7 +297,7 @@ function dash(p) {
 let dashFind = '';
 function dashHits(list) {
   const words = dashFind.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return '';
-  const hits = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 10);
+  const hits = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', s.jobCode || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 10);
   if (!hits.length) return '<p class="small muted" style="margin:8px 0 0">No site matches.</p>';
   return '<div style="margin-top:6px">' + hits.map(s => {
     const rows = list.flatMap(ev => evRoutes(ev).map(r => [r, evStops(ev, r, S.sites).find(x => x.siteId === s.id)]).filter(([, x]) => x).map(([r, x]) => {
@@ -815,7 +815,7 @@ function qjListHTML() {
 }
 function qjHitsHTML() {
   const words = QJ.q.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return '';
-  const hits = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 8);
+  const hits = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', s.jobCode || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); }).slice(0, 8);
   if (!hits.length) return '<p class="small muted">No site matches. Use “add a new site” below.</p>';
   return hits.map(s => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 0"><span class="small"><b>${esc(s.name)}</b> <span class="muted">${esc(s.owner || '')}${s.owner ? ' · ' : ''}${addrList(s.addresses).map(esc).join(' / ')}</span></span>
     ${QJ.sites.includes(s.id) ? '<span class="small muted">Added</span>' : `<button class="btn sm" data-qjadd="${esc(s.id)}" type="button">+ Add</button>`}</div>`).join('');
@@ -866,7 +866,7 @@ const runningQuick = () => running().filter(e => e.quick).map(e => ({ ev: e, r: 
 const looseSite = s => !routesOfSite(s.id).length && !s.onCall && !(s.startsOn && Date.now() < s.startsOn);
 function adList() {
   const words = adFind.toLowerCase().split(/\s+/).filter(Boolean);
-  let list = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', s.billTo || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
+  let list = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', s.billTo || '', s.jobCode || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
   if (adPlan === 'none') list = list.filter(s => looseSite(s));
   else if (adPlan === 'oncall') list = list.filter(s => s.onCall);
   else if (adPlan === 'later') list = list.filter(s => s.startsOn && Date.now() < s.startsOn);
@@ -884,7 +884,7 @@ function adRowsHTML() {
     const rs = routesOfSite(s.id);
     return `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto">
       <div><button class="link" data-adsite="${esc(s.id)}" type="button" style="font-weight:800;font-size:1rem;color:inherit;text-decoration:none;padding:0;text-align:left">${esc(s.name)}</button>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}${s.billTo ? ` <span class="flag amber">Bill to ${esc(s.billTo)}</span>` : ''}${s.lat == null ? ' <span class="flag red">No map pin</span>' : ''}${onQuick.has(s.id) ? ' <span class="flag green">On a quick job now</span>' : ''}
-        <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
+        <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.jobCode ? ` <span class="flag">${esc(s.jobCode)}</span>` : ''}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
         <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
       <div class="row"><button class="btn sm" data-admap="${esc(s.id)}" type="button">Map</button><button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button></div></div>`;
   }).join('') + (list.length > shown.length ? `<p style="padding:10px 12px;margin:0"><button class="btn sm" id="adMore" type="button">Show more</button></p>` : '');
@@ -926,7 +926,7 @@ function siteDetail(id) {
   const s = S.sites[id]; if (!s) return;
   const rs = routesOfSite(id), hasPin = s.lat != null && s.lon != null;
   const note = (l, v, red) => v ? `<div style="padding:6px 9px;border-radius:7px;margin-top:4px;background:${red ? 'var(--warn-bg);color:var(--warn);font-weight:800' : 'color-mix(in srgb, var(--line) 35%, transparent)'}"><b>${l}:</b> ${esc(v)}</div>` : '';
-  const body = `${s.onCall || contractTag(s) || s.endsOn ? `<p style="margin:6px 0 2px">${s.onCall ? '<span class="flag green">On call: send it as a quick job</span> ' : ''}${contractTag(s) ? `<span class="flag amber">${esc(contractTag(s))}</span>` : s.endsOn ? `<span class="flag">Contract ends ${esc(day(s.endsOn))}</span>` : ''}</p>` : ''}${s.owner ? `<p class="muted" style="margin:6px 0 2px">${esc(s.owner)}</p>` : ''}${s.billTo ? `<p style="margin:2px 0"><span class="flag amber">Bill to ${esc(s.billTo)}</span></p>` : ''}
+  const body = `${s.onCall || contractTag(s) || s.endsOn ? `<p style="margin:6px 0 2px">${s.onCall ? '<span class="flag green">On call: send it as a quick job</span> ' : ''}${contractTag(s) ? `<span class="flag amber">${esc(contractTag(s))}</span>` : s.endsOn ? `<span class="flag">Contract ends ${esc(day(s.endsOn))}</span>` : ''}</p>` : ''}${s.owner || s.jobCode ? `<p class="muted" style="margin:6px 0 2px">${esc(s.owner || '')}${s.jobCode ? `${s.owner ? ' · ' : ''}<b style="color:var(--ink, inherit)">Job ${esc(s.jobCode)}</b>` : ''}</p>` : ''}${s.billTo ? `<p style="margin:2px 0"><span class="flag amber">Bill to ${esc(s.billTo)}</span></p>` : ''}
     <div style="font-weight:700">${addrList(s.addresses).map(esc).join('<br>') || '<span class="muted">No address entered</span>'}</div>
     ${hasPin ? `<div id="smap" class="rmap" style="height:300px"></div>${s.pinExact === false ? '<p class="small muted" style="margin:4px 0 0"><span class="flag amber">Pin estimated</span> from the address; it may be a little off.</p>' : ''}`
       : '<p class="small muted">No map pin yet. Tap “Edit site”, then “Find the address on the map”. Google Maps below searches by the address.</p>'}
@@ -1040,12 +1040,16 @@ const openSiteMap = id => mapViewer((S.sites[id] || {}).name || 'Site map', () =
 /* Matching a map to a site from its file name and any address read off the map: numbers count most. */
 const normWords = t => String(t || '').toLowerCase().replace(/(\d+)(st|nd|rd|th)\b/g, '$1').replace(/\bstreet\b/g, 'st').replace(/\bavenue\b/g, 'ave').replace(/\broad\b/g, 'rd').replace(/[^a-z0-9]+/g, ' ').split(' ').filter(Boolean);
 const SKIP_W = new Set(['map', 'winter', 'st', 'ave', 'rd', 'se', 'sw', 'ne', 'nw', 'the', 'and', 'png', 'jpg', 'jpeg']);
-function matchSite(label, addr) {
+const codeIn = t => (String(t || '').toUpperCase().match(/\b[A-Z]{3}-\d{3,4}\b/) || [])[0] || '';
+const siteByCode = code => code ? Object.values(S.sites).find(s => String(s.jobCode || '').toUpperCase().split(/[,\s]+/).includes(code.toUpperCase())) : null;
+function matchSite(label, addr, code) {
+  const bc = siteByCode(code || codeIn(label));
+  if (bc) return { id: bc.id, score: 99, sure: true, byCode: true };
   const want = [...new Set(normWords(label + ' ' + addr))].filter(w => !SKIP_W.has(w));
   if (!want.length) return { id: '', score: 0 };
   const scored = Object.values(S.sites).map(s => {
     const have = new Set(normWords([s.name, s.owner, ...addrList(s.addresses)].join(' ')));
-    let sc = 0; for (const w of want) if (have.has(w)) sc += /^\d+$/.test(w) ? 3 : 1;
+    let sc = 0; for (const w of want) if (have.has(w)) sc += /^\d{3,}$/.test(w) ? 3 : 1;   // building numbers count; short ones (4 St, 17 Ave) barely do
     if (normWords(s.name).join(' ') === normWords(label).join(' ')) sc += 4;
     return { id: s.id, score: sc };
   }).sort((a, b) => b.score - a.score);
@@ -1058,11 +1062,11 @@ async function importMaps(files) {
   for (const f of files) {
     if (/\.json$/i.test(f.name) || f.type === 'application/json') {
       const j = JSON.parse(await f.text()); if (j.kind !== 'heninger-site-maps') { toast('That file isn’t a site maps file', 'bad'); continue; }
-      for (const m of j.maps) items.push({ file: m.file, label: m.label, addr: m.addr || '', src: m.img });
+      for (const m of j.maps) items.push({ file: m.file, label: m.label, addr: m.addr || '', code: m.code || '', src: m.img });
     } else if (/^image\//.test(f.type)) items.push({ file: f.name, label: f.name.replace(/\.[a-z0-9]+$/i, '').replace(/[_-]+/g, ' '), addr: '', src: f });
   }
   if (!items.length) return;
-  for (const it of items) Object.assign(it, matchSite(it.label, it.addr));
+  for (const it of items) Object.assign(it, matchSite(it.label, it.addr, it.code));
   const opts = Object.values(S.sites).sort((a, b) => a.name.localeCompare(b.name));
   const preview = it => typeof it.src === 'string' ? it.src : (it.url = it.url || URL.createObjectURL(it.src));
   const siteSel = (i, n, val) => `<select data-mi="${i}" data-mn="${n}" style="margin-top:4px"><option value="">${n ? '— Pick the other site —' : '— Don’t add —'}</option>${opts.map(s => `<option value="${esc(s.id)}" ${s.id === val ? 'selected' : ''}>${esc(s.name)}${addrList(s.addresses)[0] ? ' · ' + esc(addrList(s.addresses)[0]) : ''}${s.mapAt ? ' (has a map)' : ''}</option>`).join('')}</select>`;
@@ -1071,10 +1075,10 @@ async function importMaps(files) {
       A site in this list gets these maps in place of any it had.</p>
     ${items.map((it, i) => `<div class="row" style="gap:10px;align-items:center;border-bottom:1px solid var(--line);padding:6px 0;flex-wrap:nowrap">
       <img src="${esc(preview(it))}" alt="" style="width:70px;height:70px;object-fit:cover;border-radius:6px;flex:none">
-      <div style="flex:1;min-width:0"><div class="small"><b>${esc(it.label)}</b>${it.addr && it.addr !== it.label ? ` <span class="muted">· ${esc(it.addr)}</span>` : ''}</div>
+      <div style="flex:1;min-width:0"><div class="small"><b>${esc(it.label)}</b>${it.code ? ` <span class="flag">${esc(it.code)}</span>` : ''}${it.addr && it.addr !== it.label ? ` <span class="muted">· ${esc(it.addr)}</span>` : ''}</div>
         ${siteSel(i, 0, it.id)}<div data-mx="${i}" hidden>${siteSel(i, 1, '')}</div>
         <button class="link small" type="button" data-mxb="${i}">+ also use for another site</button>
-        <div class="small" style="margin-top:2px">${it.id ? (it.sure ? '<span class="flag green">Matched</span>' : '<span class="flag amber">Best guess: please check</span>') : '<span class="flag red">No match: pick the site</span>'}</div></div></div>`).join('')}
+        <div class="small" style="margin-top:2px">${it.id ? (it.sure ? (it.byCode ? '<span class="flag green">Matched by job code</span>' : '<span class="flag green">Matched</span>') : '<span class="flag amber">Best guess: please check</span>') : '<span class="flag red">No match: pick the site</span>'}</div></div></div>`).join('')}
     <div class="err" id="miErr"></div>`;
   dialog(`Site maps (${items.length})`, body, [{ label: 'Cancel' }, { label: 'Save maps', cls: 'primary', run: async d => {
     const pick = $$('[data-mi]', d).filter(sel => sel.value && !(+sel.dataset.mn && sel.parentElement.hidden)).map(sel => ({ it: items[+sel.dataset.mi], id: sel.value }));
@@ -1124,6 +1128,66 @@ function siteMapsCard() {
     <input type="file" id="smImp" multiple accept="image/*,.json,application/json"></div>`;
 }
 
+/* ---------- Job codes from Nektar: load the Assets list (.csv) Nektar exports, match each row to a site, check, save ---------- */
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter(r => r.some(x => x.trim()));
+}
+async function importJobCodes(file) {
+  const rows = parseCSV((await file.text()).replace(/^﻿/, '')), head = (rows[0] || []).map(h => h.trim().toLowerCase());
+  const col = n => head.indexOf(n), iCode = col('job code'), iName = col('job name'), iAddr = col('job address'), iCust = col('customer'), iAct = col('active');
+  if (iCode < 0 || iName < 0) { toast('That isn’t the Nektar assets list (it needs Job Code and Job Name columns)', 'bad'); return; }
+  const seen = new Set(), items = [];
+  for (const r of rows.slice(1)) {
+    const code = (r[iCode] || '').trim().toUpperCase(), name = (r[iName] || '').trim(), addr = (r[iAddr] || '').replace(/\s+/g, ' ').trim(), cust = iCust >= 0 ? (r[iCust] || '').trim() : '';
+    if (!code || /nektar test/i.test(name) || (iAct >= 0 && /^false$/i.test(r[iAct] || ''))) continue;
+    if (seen.has(code + '|' + addr.toLowerCase())) continue; seen.add(code + '|' + addr.toLowerCase());
+    items.push({ code, name, addr, cust, file: `${code} · ${name}` });
+  }
+  for (const it of items) {
+    const have = siteByCode(it.code);
+    Object.assign(it, have ? { id: have.id, sure: true, already: true } : matchSite(it.name, it.addr + ' ' + it.cust));
+  }
+  const opts = Object.values(S.sites).sort((a, b) => a.name.localeCompare(b.name));
+  const dupCodes = new Set(items.map(x => x.code).filter((c, i, a) => a.indexOf(c) !== i));
+  const body = `<p class="small muted">${items.length} job codes in the file. Check each is on the right site; change any that are wrong, or pick “Don’t add”. A site picked for two codes keeps both (e.g. two contracts at one mall).</p>
+    ${items.map((it, i) => `<div style="border-bottom:1px solid var(--line);padding:6px 0">
+      <div class="small"><span class="flag">${esc(it.code)}</span> <b>${esc(it.name)}</b> <span class="muted">· ${esc(it.cust)}${it.addr ? ' · ' + esc(it.addr) : ''}</span>${dupCodes.has(it.code) ? ' <span class="flag amber">same code twice in Nektar</span>' : ''}</div>
+      <select data-ji="${i}" style="margin-top:4px"><option value="">— Don’t add —</option>${opts.map(s => `<option value="${esc(s.id)}" ${s.id === it.id ? 'selected' : ''}>${esc(s.name)}${addrList(s.addresses)[0] ? ' · ' + esc(addrList(s.addresses)[0]) : ''}${s.jobCode ? ' (' + esc(s.jobCode) + ')' : ''}</option>`).join('')}</select>
+      <div class="small" style="margin-top:2px">${it.already ? '<span class="flag green">Already has this code</span>' : it.id ? (it.sure ? '<span class="flag green">Matched</span>' : '<span class="flag amber">Best guess: please check</span>') : '<span class="flag red">No match: pick the site</span>'}</div></div>`).join('')}
+    <div class="err" id="jiErr"></div>`;
+  dialog(`Job codes from Nektar (${items.length})`, body, [{ label: 'Cancel' }, { label: 'Save job codes', cls: 'primary', run: async d => {
+    const pick = $$('[data-ji]', d).filter(sel => sel.value).map(sel => ({ it: items[+sel.dataset.ji], id: sel.value }));
+    const left = items.filter(it => !pick.some(x => x.it === it));
+    const bySite = {}; for (const x of pick) { const l = bySite[x.id] = bySite[x.id] || []; if (!l.includes(x.it.code)) l.push(x.it.code); }
+    // A site no longer picked for its old code keeps it; a site picked here gets exactly the codes picked for it.
+    const ops = Object.entries(bySite).map(([id, codes]) => ({ op: 'update', path: 'sites/' + id, data: { jobCode: codes.sort().join(', ') } }));
+    try {
+      for (let i = 0; i < ops.length; i += 400) await backend.batch(ops.slice(i, i + 400));
+      const sitesNoCode = Object.values(S.sites).filter(s => !bySite[s.id] && !s.jobCode);
+      const names = left.map(it => `${it.code} · ${it.name}${it.addr ? ' · ' + it.addr : ''}`);
+      dialog('Job codes saved', `<p><b>${ops.length}</b> site${ops.length === 1 ? '' : 's'} now ${ops.length === 1 ? 'has its' : 'have their'} job code.</p>
+        ${left.length ? `<p style="margin-bottom:4px"><b>${left.length} Nektar job${left.length === 1 ? '' : 's'} not added</b> <span class="small muted">(no site picked: not in this app yet, or the name and address didn’t match)</span></p><ol class="small">${names.map(n => `<li>${esc(n)}</li>`).join('')}</ol>` : ''}
+        ${sitesNoCode.length ? `<p style="margin-bottom:4px"><b>${sitesNoCode.length} site${sitesNoCode.length === 1 ? '' : 's'} in the app with no job code</b></p><ol class="small">${sitesNoCode.map(s => `<li>${esc(s.name)} <span class="muted">${esc(addrList(s.addresses)[0] || '')}</span></li>`).join('')}</ol>` : ''}`,
+        [...(left.length || sitesNoCode.length ? [{ label: 'Save lists for Excel', run: () => csvSave('Job codes to check', [['Nektar job not added', 'App site with no job code'], ...Array.from({ length: Math.max(left.length, sitesNoCode.length) }, (_, i) => [names[i] || '', sitesNoCode[i] ? sitesNoCode[i].name + ' · ' + (addrList(sitesNoCode[i].addresses)[0] || '') : ''])]) }] : []), { label: 'Done', cls: 'primary' }]);
+    } catch (e) { $('#jiErr').textContent = errText(e); }
+  } }]);
+}
+function jobCodesCard() {
+  const n = Object.values(S.sites).filter(s => s.jobCode).length;
+  return `<div class="card"><h2>Job codes</h2><p class="small muted">${n} of ${Object.keys(S.sites).length} sites have a job code. The code shows on the crew’s stop, the field ticket and in reports.
+    Load the assets list exported from Nektar (.csv); you check the matches before anything is saved. You can also type a code on any site with Edit site.</p>
+    <input type="file" id="jcImp" accept=".csv,text/csv"></div>`;
+}
+
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
 const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection' };
@@ -1145,7 +1209,8 @@ function ticketHTML(vs) {
       <div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>
     <div class="ttl"><h1>Field ticket</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Client</th><td>${esc(site.owner || '')}</td></tr>
-      <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr></table>
+      <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr>
+      ${site.jobCode ? `<tr><th>Job code</th><td><b>${esc(site.jobCode)}</b></td><th></th><td></td></tr>` : ''}</table>
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
@@ -1279,12 +1344,12 @@ function vFlags(v, site, stop, svcs) {
   return f.join('; ');
 }
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
-const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Nektar & FLHA', 'GPS', 'Flags', 'Field ticket'];
+const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Nektar & FLHA', 'GPS', 'Flags', 'Field ticket'];
 // One row for a visit (or for a stop with no visit when v is null).
 function vRow(v, ev, r, stop, site, svcs) {
   const at = v ? v.startMs : ev ? ev.startMs : null;
   const flags = v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : 'NOT DONE';
-  return { v, bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
+  return { v, bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.jobCode || '', site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
     v ? v.n || 1 : '', v ? t12(v.startMs) : '', v && v.endMs ? (day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) : '', v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(stop.lo, stop.hi),
     v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v && v.nfMs ? 'Confirmed' : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
 }
@@ -1307,7 +1372,7 @@ async function rpEvent() {
       for (const v of mine) rows.push(vRow(v, ev, r, st, st.site, v.status === 'done' ? svcFor(v.siteId, ev.id, r, L.month(v.startMs)) : []));
     }
   }
-  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && /^Skipped/.test(x.c[19])).length;
+  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && /^Skipped/.test(x.c[20])).length;
   return { title: ev.name + (RP.routeId ? ' · ' + ((routeById(RP.routeId) || {}).label || '') : ''), file: ev.name,
     notes: [`Started ${dayTime(ev.startMs)}${ev.endMs ? ' · ended ' + dayTime(ev.endMs) : ' · still running'}${ev.snowCm != null ? ` · ${ev.snowCm} cm snowfall` : ''}`,
       `${done} completed visits · ${missed} sites not done${skipped ? ` · ${skipped} skipped` : ''}`, wxLine(vs)], cols: VCOLS, rows };
@@ -1341,7 +1406,7 @@ async function rpBilling() {
   const sites = ids.map(id => S.sites[id]).filter(s => !cl || bill(s).toLowerCase() === cl).sort((x, y) => bill(x).localeCompare(bill(y)) || x.name.localeCompare(y.name));
   const rows = []; let cur = null, sub = null, grand = 0;
   const tot = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0 };
-  const subRow = () => { if (sub) for (const k in tot) tot[k] += sub[k]; if (sub && sub.n > 1) rows.push({ sub: true, c: [{ t: cur + ' total', b: true }, '', '', '', sub.plow, '', sub.plowX || '', sub.sidewalk, '', sub.sidewalkX || '', sub.sanding, '', sub.sandingX || '', sub.x || '', ''] }); };
+  const subRow = () => { if (sub) for (const k in tot) tot[k] += sub[k]; if (sub && sub.n > 1) rows.push({ sub: true, c: [{ t: cur + ' total', b: true }, '', '', '', '', sub.plow, '', sub.plowX || '', sub.sidewalk, '', sub.sidewalkX || '', sub.sanding, '', sub.sandingX || '', sub.x || '', ''] }); };
   for (const s of sites) {
     if (bill(s) !== cur) { subRow(); cur = bill(s); sub = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0, x: 0, n: 0 }; }
     sub.n++;
@@ -1350,17 +1415,17 @@ async function rpBilling() {
     for (const t of Object.keys(SVC)) { sub[t] += k[t].count; sub[t + 'X'] += x(t); }
     sub.x += tx; grand += tx;
     const dates = Object.keys(SVC).filter(t => k[t].dates.length).map(t => `${SVC[t]}: ${k[t].dates.map(ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })).join(', ')}`).join(' | ');
-    rows.push({ c: [bill(s), { t: s.name, b: true }, s.owner || '', addrList(s.addresses).join(' / '), k.plow.count, k.plow.max || '', x('plow') ? { t: String(x('plow')), b: true } : '', k.sidewalk.count, k.sidewalk.max || '', x('sidewalk') ? { t: String(x('sidewalk')), b: true } : '', k.sanding.count, k.sanding.max || '', x('sanding') ? { t: String(x('sanding')), b: true } : '', tx ? { t: String(tx), b: true } : '', dates] });
+    rows.push({ c: [bill(s), { t: s.name, b: true }, s.jobCode || '', s.owner || '', addrList(s.addresses).join(' / '), k.plow.count, k.plow.max || '', x('plow') ? { t: String(x('plow')), b: true } : '', k.sidewalk.count, k.sidewalk.max || '', x('sidewalk') ? { t: String(x('sidewalk')), b: true } : '', k.sanding.count, k.sanding.max || '', x('sanding') ? { t: String(x('sanding')), b: true } : '', tx ? { t: String(tx), b: true } : '', dates] });
   }
   subRow();
-  if (sites.length > 1) rows.push({ sub: true, c: [{ t: 'All clients total', b: true }, '', '', '', tot.plow, '', tot.plowX || '', tot.sidewalk, '', tot.sidewalkX || '', tot.sanding, '', tot.sandingX || '', grand || '', ''] });
+  if (sites.length > 1) rows.push({ sub: true, c: [{ t: 'All clients total', b: true }, '', '', '', '', tot.plow, '', tot.plowX || '', tot.sidewalk, '', tot.sidewalkX || '', tot.sanding, '', tot.sandingX || '', grand || '', ''] });
   const evs = S.events.filter(e => e.startMs >= a && e.startMs < b && !e.checks).sort((x, y) => x.startMs - y.startMs);
   const ids2 = new Set(sites.map(s => s.id));
   const visits = mv.filter(v => v.status === 'done' && ids2.has(v.siteId) && kindsOf(routeById(v.routeId)).length).sort((x, y) => (bill(S.sites[x.siteId]).localeCompare(bill(S.sites[y.siteId]))) || x.siteId.localeCompare(y.siteId) || x.startMs - y.startMs);
   return { visits, title: 'Billing · ' + mName(RP.month) + (RP.client ? ' · ' + RP.client : ''), file: 'Billing ' + RP.month + (RP.client ? ' ' + RP.client : ''),
     notes: [`${sites.length} sites serviced · ${grand} extra service${grand === 1 ? '' : 's'} to bill`, 'Drive lanes then the full plow after them count as one plow service. Day Crew 1D counts as plow, sidewalk and sanding. Blank “incl.” = no limit set on the site.',
       'Events: ' + (evs.map(e => `${day(e.startMs)} ${e.name}${e.snowCm != null ? ` (${e.snowCm} cm)` : ''}`).join(' · ') || 'none')],
-    cols: ['Bill to', 'Site', 'Client', 'Address(es)', 'Plow', 'Plow incl.', 'Plow extra', 'Sidewalk', 'Sidewalk incl.', 'Sidewalk extra', 'Sanding', 'Sanding incl.', 'Sanding extra', 'Extra total', 'Service dates'], rows };
+    cols: ['Bill to', 'Site', 'Job code', 'Client', 'Address(es)', 'Plow', 'Plow incl.', 'Plow extra', 'Sidewalk', 'Sidewalk incl.', 'Sidewalk extra', 'Sanding', 'Sanding incl.', 'Sanding extra', 'Extra total', 'Service dates'], rows };
 }
 async function rpHours() {
   const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from - 864e5, to + 864e5);
@@ -1655,6 +1720,7 @@ function archivedHTML() {
 function siteFields(s, st, noHours) {
   s = s || {}; st = st || {};
   return `<label class="f">Site name</label><input id="sName" value="${esc(s.name || '')}">
+    <label class="f">Job code <span class="muted small">(from Nektar, e.g. RIV-0009)</span></label><input id="sJob" value="${esc(s.jobCode || '')}" placeholder="e.g. RIV-0009">
     <label class="f">Client / property owner</label><input id="sOwner" value="${esc(s.owner || '')}">
     <label class="f">Bill to <span class="muted small">(leave blank if it’s the client above)</span></label><input id="sBill" value="${esc(s.billTo || '')}" placeholder="e.g. Gorilla Property Services">
     <label class="f">How it’s serviced</label><select id="sKind"><option value="">On a route (regular)</option><option value="oncall" ${s.onCall ? 'selected' : ''}>On call: sent out as a quick job when the client calls</option></select>
@@ -1689,7 +1755,7 @@ function readSite(old) {
   return { site: { name, owner: $('#sOwner').value.trim(), billTo: $('#sBill').value.trim(), addresses: $('#sAddr').value.split('\n').map(x => x.trim()).filter(Boolean),
       lat: ll ? ll.lat : (old ? old.lat ?? null : null), lon: ll ? ll.lon : (old ? old.lon ?? null : null), q: moved ? `${ll.lat},${ll.lon}` : (old ? old.q || null : null),
       pinExact: moved ? !est : (old ? old.pinExact !== false : false), deadline: $('#sDead').value.trim(), access: $('#sAcc').value.trim(), piles: $('#sPile').value.trim(),
-      hazards: $('#sHaz').value.trim(), notes: $('#sNote').value.trim(), mapFile: $('#sMap').value.trim(), monthMax: { plow: num('#sMax-plow'), sidewalk: num('#sMax-sidewalk'), sanding: num('#sMax-sanding') }, onCall: $('#sKind') ? $('#sKind').value === 'oncall' : false, startsOn: from, endsOn: to },
+      hazards: $('#sHaz').value.trim(), notes: $('#sNote').value.trim(), mapFile: $('#sMap').value.trim(), jobCode: $('#sJob') ? $('#sJob').value.trim().toUpperCase() : (old ? old.jobCode || '' : ''), monthMax: { plow: num('#sMax-plow'), sidewalk: num('#sMax-sidewalk'), sanding: num('#sMax-sanding') }, onCall: $('#sKind') ? $('#sKind').value === 'oncall' : false, startsOn: from, endsOn: to },
     lo: num('#sLo'), hi: num('#sHi') };
 }
 /* Map pin tools inside any site form: look the address up (OpenStreetMap), then drag the pin to the exact spot. */
@@ -2018,13 +2084,14 @@ async function setActive(x) {
 
 /* ---------- Import & backup ---------- */
 function data(p) {
-  p.innerHTML = `${companyCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
+  p.innerHTML = `${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
       <input type="file" id="imp" accept=".json,application/json"><div class="err" id="ierr"></div></div>
     <div class="card"><h2>Import people &amp; PINs</h2><p>Loads the people file Claude prepared from your employee list: updates each person’s full name and sets their PIN (last 4 digits of their phone). New people are added as crew. It takes a few seconds per person; keep this page open until it says done.</p>
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
   wireCompany();
   $('#smNone').onclick = noMapList;
+  $('#jcImp').onchange = () => { const f = $('#jcImp').files[0]; $('#jcImp').value = ''; if (f) importJobCodes(f).catch(e => toast(errText(e), 'bad')); };
   $('#smImp').onchange = () => { const fs = [...$('#smImp').files]; $('#smImp').value = ''; importMaps(fs).catch(e => toast(errText(e), 'bad')); };
   $('#imp').onchange = async () => {
     const f = $('#imp').files[0]; if (!f) return;
