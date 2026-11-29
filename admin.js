@@ -1057,18 +1057,41 @@ async function importMaps(files) {
     const pick = $$('[data-mi]', d).map(sel => ({ it: items[+sel.dataset.mi], id: sel.value })).filter(x => x.id);
     const dup = pick.map(x => x.id).filter((id, i, a) => a.indexOf(id) !== i);
     if (dup.length) { $('#miErr').textContent = `${S.sites[dup[0]].name} is picked for two maps. Pick one.`; return; }
-    if (!pick.length) { d.close(); return; }
+    const left = $$('[data-mi]', d).filter(sel => !sel.value).map(sel => items[+sel.dataset.mi]);
     $('#dlgF .btn.primary').disabled = true; let n = 0;
     try {
       for (const { it, id } of pick) { await saveSiteMap(id, await shrinkMap(it.src), it.file); n++; $('#miErr').textContent = `Saved ${n} of ${pick.length}…`; }
-      d.close(); toast(`${n} site map${n > 1 ? 's' : ''} saved`);
+      mapsSummary(pick.map(x => x.id), left);
     } catch (e) { $('#miErr').textContent = errText(e) + ` (${n} saved before this)`; $('#dlgF .btn.primary').disabled = false; }
   } }]);
+}
+// After an import: what was saved, and which pictures weren't added (no site picked), so they can be renamed and tried again.
+function mapsSummary(savedIds, left) {
+  const names = left.map(it => it.file);
+  dialog('Site maps saved', `<p><b>${savedIds.length}</b> map${savedIds.length === 1 ? '' : 's'} saved.</p>
+    ${left.length ? `<p style="margin-bottom:4px"><b>${left.length} not added</b> <span class="small muted">(no site picked). Rename these after their site as it’s spelled in the app, or add each one from Addresses → the site → Upload map.</span></p>
+      <ol class="small" style="margin-top:4px">${names.map(f => `<li>${esc(f)}</li>`).join('')}</ol>` : '<p class="small muted">Every picture was matched to a site.</p>'}`,
+    [...(left.length ? [{ label: 'Copy list', run: () => { navigator.clipboard.writeText(names.join('\n')).then(() => toast('List copied'), () => toast('Couldn’t copy: select the list and copy it', 'bad')); } },
+      { label: 'Save list for Excel', run: () => csvSave('Site maps not added', [['Picture not added'], ...names.map(f => [f])]) }] : []), { label: 'Done', cls: 'primary' }]);
+}
+// Sites with no map yet: the ones on a route first, as those are the ones crews need.
+function noMapList() {
+  const onRoute = new Set(S.routes.filter(r => !r.archived && !r.temp).flatMap(r => (r.stops || []).map(x => x.siteId)));
+  const l = Object.values(S.sites).filter(s => !s.mapAt).sort((a, b) => (onRoute.has(b.id) - onRoute.has(a.id)) || a.name.localeCompare(b.name));
+  dialog(`Sites with no map (${l.length})`, l.length ? `<p class="small muted">Sites on a route are listed first. Tap a site to upload its map.</p>
+    ${l.map(s => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 0"><span class="small"><b>${esc(s.name)}</b> <span class="muted">${esc(addrList(s.addresses)[0] || '')}</span>${onRoute.has(s.id) ? '' : ' <span class="flag">not on a route</span>'}</span><button class="btn sm" type="button" data-nm="${esc(s.id)}">Open</button></div>`).join('')}` : '<p>Every site has a map.</p>',
+    [...(l.length ? [{ label: 'Save list for Excel', run: () => csvSave('Sites with no map', [['Site', 'Client', 'Address', 'On a route'], ...l.map(s => [s.name, s.owner || '', addrList(s.addresses).join(' / '), onRoute.has(s.id) ? 'Yes' : 'No'])]) }] : []), { label: 'Close', cls: 'primary' }]);
+  $$('[data-nm]').forEach(b => b.onclick = () => siteDetail(b.dataset.nm));
+}
+function csvSave(name, rows) {
+  const q = x => `"${String(x ?? '').replace(/"/g, '""')}"`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n')], { type: 'text/csv' }));
+  a.download = fileSafe(name) + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
 function siteMapsCard() {
   const withMap = Object.values(S.sites).filter(s => s.mapAt).length;
   return `<div class="card"><h2>Site maps</h2><p>The property map for each site: ${legendHTML()}</p>
-    <p class="small muted">${withMap} of ${Object.keys(S.sites).length} sites have a map. Crews see a <b>🗺 Site map</b> button on those stops, and it prints on the field ticket.
+    <p class="small muted">${withMap} of ${Object.keys(S.sites).length} sites have a map (<button class="link" type="button" id="smNone">see which sites don’t</button>). Crews see a <b>🗺 Site map</b> button on those stops, and it prints on the field ticket.
       Pick several pictures at once (named after their sites, e.g. “506 Medical.png”), or the site maps file Claude prepared. You check the matches before anything is saved.</p>
     <input type="file" id="smImp" multiple accept="image/*,.json,application/json"></div>`;
 }
@@ -1971,6 +1994,7 @@ function data(p) {
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
   wireCompany();
+  $('#smNone').onclick = noMapList;
   $('#smImp').onchange = () => { const fs = [...$('#smImp').files]; $('#smImp').value = ''; importMaps(fs).catch(e => toast(errText(e), 'bad')); };
   $('#imp').onchange = async () => {
     const f = $('#imp').files[0]; if (!f) return;
