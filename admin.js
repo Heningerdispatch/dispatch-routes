@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 
 const app = $('#app');
@@ -626,6 +626,7 @@ function events(p) {
       <p class="small muted">Save its report first if you want a copy (Reports tab).</p>` : ''}
     <div class="card"><h2>Start a snow event</h2>
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
+      ${(soon => soon.length ? `<div class="banner info" style="margin:6px 0">📅 ${soon.map(x => `<b>${esc(x.name)}</b> ${Date.now() < x.startsOn ? 'starts' : 'started'} ${esc(day(x.startsOn))}${routesOfSite(x.id).length ? '' : ' <span class="small">(not on a route yet)</span>'}`).join(' · ')}</div>` : '')(Object.values(S.sites).filter(x => x.startsOn && x.startsOn > Date.now() - 3 * 864e5 && x.startsOn < Date.now() + 7 * 864e5))}
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
@@ -861,10 +862,14 @@ let adFind = '', adPlan = lsGet('dr-ad-plan', ''), adSort = lsGet('dr-ad-sort', 
 const routesOfSite = id => S.routes.filter(r => !r.archived && !r.temp && PLANS[r.plan] && (r.stops || []).some(x => x.siteId === id)).sort((a, b) => (a.order || 0) - (b.order || 0));
 const stopNo = (r, id) => (r.stops || []).filter(x => S.sites[x.siteId]).findIndex(x => x.siteId === id) + 1;
 const runningQuick = () => running().filter(e => e.quick).map(e => ({ ev: e, r: S.routes.find(r => r.temp && (e.routes || []).includes(r.id)) })).filter(x => x.r);
+// "Not on a route" leaves out on-call sites and ones whose contract hasn't started: they're meant to be off the routes.
+const looseSite = s => !routesOfSite(s.id).length && !s.onCall && !(s.startsOn && Date.now() < s.startsOn);
 function adList() {
   const words = adFind.toLowerCase().split(/\s+/).filter(Boolean);
   let list = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', s.billTo || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
-  if (adPlan === 'none') list = list.filter(s => !routesOfSite(s.id).length);
+  if (adPlan === 'none') list = list.filter(s => looseSite(s));
+  else if (adPlan === 'oncall') list = list.filter(s => s.onCall);
+  else if (adPlan === 'later') list = list.filter(s => s.startsOn && Date.now() < s.startsOn);
   else if (adPlan === 'nopin') list = list.filter(s => s.lat == null || s.lon == null);
   else if (adPlan === 'est') list = list.filter(s => s.lat != null && s.pinExact === false);
   else if (adPlan) list = list.filter(s => routesOfSite(s.id).some(r => r.plan === adPlan));
@@ -879,7 +884,7 @@ function adRowsHTML() {
     const rs = routesOfSite(s.id);
     return `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto">
       <div><button class="link" data-adsite="${esc(s.id)}" type="button" style="font-weight:800;font-size:1rem;color:inherit;text-decoration:none;padding:0;text-align:left">${esc(s.name)}</button>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}${s.billTo ? ` <span class="flag amber">Bill to ${esc(s.billTo)}</span>` : ''}${s.lat == null ? ' <span class="flag red">No map pin</span>' : ''}${onQuick.has(s.id) ? ' <span class="flag green">On a quick job now</span>' : ''}
-        <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}</div>
+        <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
         <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
       <div class="row"><button class="btn sm" data-admap="${esc(s.id)}" type="button">Map</button><button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button></div></div>`;
   }).join('') + (list.length > shown.length ? `<p style="padding:10px 12px;margin:0"><button class="btn sm" id="adMore" type="button">Show more</button></p>` : '');
@@ -893,12 +898,12 @@ function wireAdRows(p) {
 }
 function sitesTab(p) {
   const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].filter(pl => S.routes.some(r => r.plan === pl && !r.archived));
-  const total = Object.keys(S.sites).length, loose = Object.values(S.sites).filter(s => !routesOfSite(s.id).length).length;
+  const total = Object.keys(S.sites).length, loose = Object.values(S.sites).filter(looseSite).length, onCallN = Object.values(S.sites).filter(s => s.onCall).length, laterN = Object.values(S.sites).filter(s => s.startsOn && Date.now() < s.startsOn).length;
   const chip = (v, l) => `<button class="btn sm ${adPlan === v ? 'primary' : ''}" data-adplan="${v}" type="button">${esc(l)}</button>`;
   p.innerHTML = `<div class="card noprint"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Addresses</h2><span class="small">${total} sites · ${loose ? `<button class="link" id="adLoose" type="button" style="font-weight:700">${loose} not on a route – show them</button>` : '<span class="muted">all on a route</span>'}</span><button class="btn sm primary" id="adNew" type="button">+ Add an address</button></div>
       <p class="muted small">Every site in the app. Tap a site for its map, notes and routes, or send it out as a quick job.</p>
       <input id="adFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(adFind)}" autocomplete="off">
-      <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}</div>
+      <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${onCallN ? chip('oncall', `On call (${onCallN})`) : ''}${laterN ? chip('later', `Starting later (${laterN})`) : ''}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}</div>
       <label class="row small" style="margin-top:8px;gap:6px">Sort by <select id="adSort" style="width:auto;padding:5px 8px"><option value="name" ${adSort === 'name' ? 'selected' : ''}>Site name</option><option value="addr" ${adSort === 'addr' ? 'selected' : ''}>Address</option><option value="owner" ${adSort === 'owner' ? 'selected' : ''}>Client</option></select></label></div>
     <div class="card" style="padding:0" id="adRows">${adRowsHTML()}</div>`;
   const f = $('#adFind'); f.oninput = () => { adFind = f.value; adMax = 100; $('#adRows').innerHTML = adRowsHTML(); wireAdRows(p); };
@@ -921,7 +926,7 @@ function siteDetail(id) {
   const s = S.sites[id]; if (!s) return;
   const rs = routesOfSite(id), hasPin = s.lat != null && s.lon != null;
   const note = (l, v, red) => v ? `<div style="padding:6px 9px;border-radius:7px;margin-top:4px;background:${red ? 'var(--warn-bg);color:var(--warn);font-weight:800' : 'color-mix(in srgb, var(--line) 35%, transparent)'}"><b>${l}:</b> ${esc(v)}</div>` : '';
-  const body = `${s.owner ? `<p class="muted" style="margin:6px 0 2px">${esc(s.owner)}</p>` : ''}${s.billTo ? `<p style="margin:2px 0"><span class="flag amber">Bill to ${esc(s.billTo)}</span></p>` : ''}
+  const body = `${s.onCall || contractTag(s) || s.endsOn ? `<p style="margin:6px 0 2px">${s.onCall ? '<span class="flag green">On call: send it as a quick job</span> ' : ''}${contractTag(s) ? `<span class="flag amber">${esc(contractTag(s))}</span>` : s.endsOn ? `<span class="flag">Contract ends ${esc(day(s.endsOn))}</span>` : ''}</p>` : ''}${s.owner ? `<p class="muted" style="margin:6px 0 2px">${esc(s.owner)}</p>` : ''}${s.billTo ? `<p style="margin:2px 0"><span class="flag amber">Bill to ${esc(s.billTo)}</span></p>` : ''}
     <div style="font-weight:700">${addrList(s.addresses).map(esc).join('<br>') || '<span class="muted">No address entered</span>'}</div>
     ${hasPin ? `<div id="smap" class="rmap" style="height:300px"></div>${s.pinExact === false ? '<p class="small muted" style="margin:4px 0 0"><span class="flag amber">Pin estimated</span> from the address; it may be a little off.</p>' : ''}`
       : '<p class="small muted">No map pin yet. Tap “Edit site”, then “Find the address on the map”. Google Maps below searches by the address.</p>'}
@@ -1627,7 +1632,7 @@ function routesTab(p) {
       <details class="mapbox" ${lsGet('dr-admin-map', true) ? 'open' : ''}><summary>Route map</summary><div id="rmap" class="rmap"></div><p class="small muted" style="margin:4px 0 0">Numbers follow the stop order below. Dashed line: the driving order from the yard and back (straight lines, not roads).</p></details></div>
     <div class="card" style="padding:0">${stops.map((s, i) => `<div class="stoprow"><span class="n">${s.n}</span>
       <div><b>${esc(s.site.name)}</b> <span class="muted small">${esc(s.site.owner || '')} · ${addrList(s.site.addresses).map(esc).join(' / ')} ${hrs(s.lo, s.hi) ? '· ' + esc(hrs(s.lo, s.hi)) : ''}</span>
-        ${s.site.deadline ? `<span class="flag red">${esc(s.site.deadline)}</span>` : ''}${s.site.pinExact === false ? '<span class="flag amber">pin estimated</span>' : ''}</div>
+        ${s.site.deadline ? `<span class="flag red">${esc(s.site.deadline)}</span>` : ''}${s.site.pinExact === false ? '<span class="flag amber">pin estimated</span>' : ''}${contractTag(s.site) ? `<span class="flag amber">${esc(contractTag(s.site))}: crews don’t see it yet</span>`.replace('yet', /^Ended/.test(contractTag(s.site)) ? 'any more' : 'yet') : ''}</div>
       <div class="row"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-dn="${i}" ${i < stops.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button>
         <button class="btn sm" data-ed="${i}" type="button">Edit</button><button class="btn sm" data-mv="${i}" type="button">Move</button><button class="btn sm danger" data-rm="${i}" type="button">Remove</button></div></div>`).join('') || '<p class="muted" style="padding:12px">No stops yet.</p>'}</div>
     <p class="row"><button class="btn primary" id="addStop" type="button">+ Add a site to this route</button></p>`;
@@ -1657,6 +1662,10 @@ function siteFields(s, st, noHours) {
   return `<label class="f">Site name</label><input id="sName" value="${esc(s.name || '')}">
     <label class="f">Client / property owner</label><input id="sOwner" value="${esc(s.owner || '')}">
     <label class="f">Bill to <span class="muted small">(leave blank if it’s the client above)</span></label><input id="sBill" value="${esc(s.billTo || '')}" placeholder="e.g. Gorilla Property Services">
+    <label class="f">How it’s serviced</label><select id="sKind"><option value="">On a route (regular)</option><option value="oncall" ${s.onCall ? 'selected' : ''}>On call: sent out as a quick job when the client calls</option></select>
+    <div class="two"><div><label class="f">Contract starts <span class="muted small">(optional)</span></label><input type="date" id="sFrom" value="${s.startsOn ? dateVal(new Date(s.startsOn)) : ''}"></div>
+      <div><label class="f">Contract ends <span class="muted small">(optional)</span></label><input type="date" id="sTo" value="${s.endsOn ? dateVal(new Date(s.endsOn)) : ''}"></div></div>
+    <p class="small muted" style="margin-top:2px">Before the start date or after the end date the site stays on its routes here, but crews don’t see it and it isn’t in snow events.</p>
     <label class="f">Address(es), one per line</label><textarea id="sAddr" rows="2">${esc((s.addresses || []).join('\n'))}</textarea>
     <label class="f">Map pin</label>
     <p class="row" style="margin:0 0 6px"><button class="btn sm" id="sFind" type="button">📍 Find the address on the map</button><button class="btn sm" id="sShow" type="button">${s.lat != null ? 'Show / move the pin' : 'Drop a pin myself'}</button></p>
@@ -1677,13 +1686,15 @@ function readSite(old) {
   const pin = $('#sPin').value.trim(), ll = pin ? parseLatLon(pin) : null;
   if (pin && !ll) { toast('Couldn’t read that map pin. Paste the long Google Maps link or “lat, lon”.', 'bad'); return null; }
   const name = $('#sName').value.trim(); if (!name) { toast('Site name is needed', 'bad'); return null; }
+  const dms = id => $(id) && $(id).value ? new Date($(id).value + 'T00:00').getTime() : null, from = dms('#sFrom'), to = dms('#sTo');
+  if (from && to && to < from) { toast('The contract end date is before the start date', 'bad'); return null; }
   const num = id => { const v = $(id) ? $(id).value.trim() : ''; return v === '' ? null : +v; };
   const moved = ll && (!old || old.lat !== ll.lat || old.lon !== ll.lon);
   const est = $('#sPin').dataset.est === '1';   // pin came from the address search and wasn't moved by hand
   return { site: { name, owner: $('#sOwner').value.trim(), billTo: $('#sBill').value.trim(), addresses: $('#sAddr').value.split('\n').map(x => x.trim()).filter(Boolean),
       lat: ll ? ll.lat : (old ? old.lat ?? null : null), lon: ll ? ll.lon : (old ? old.lon ?? null : null), q: moved ? `${ll.lat},${ll.lon}` : (old ? old.q || null : null),
       pinExact: moved ? !est : (old ? old.pinExact !== false : false), deadline: $('#sDead').value.trim(), access: $('#sAcc').value.trim(), piles: $('#sPile').value.trim(),
-      hazards: $('#sHaz').value.trim(), notes: $('#sNote').value.trim(), mapFile: $('#sMap').value.trim(), monthMax: { plow: num('#sMax-plow'), sidewalk: num('#sMax-sidewalk'), sanding: num('#sMax-sanding') } },
+      hazards: $('#sHaz').value.trim(), notes: $('#sNote').value.trim(), mapFile: $('#sMap').value.trim(), monthMax: { plow: num('#sMax-plow'), sidewalk: num('#sMax-sidewalk'), sanding: num('#sMax-sanding') }, onCall: $('#sKind') ? $('#sKind').value === 'oncall' : false, startsOn: from, endsOn: to },
     lo: num('#sLo'), hi: num('#sHi') };
 }
 /* Map pin tools inside any site form: look the address up (OpenStreetMap), then drag the pin to the exact spot. */

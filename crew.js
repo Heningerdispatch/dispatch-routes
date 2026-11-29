@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps
+  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 
 const app = $('#app');
@@ -295,7 +295,7 @@ function showCrew() {
   $('#back').onclick = () => { lsSet(PICK, null); lsSet(HOME, null); render(); };
 }
 
-function stopsOf(r) { return (r.stops || []).map((st, i) => ({ ...st, n: i + 1, site: S.sites[st.siteId] })).filter(s => s.site); }
+function stopsOf(r) { return (r.stops || []).map(st => ({ ...st, site: S.sites[st.siteId] })).filter(s => siteInEffect(s.site)).map((s, i) => ({ ...s, n: i + 1 })); }
 
 function showRoute() {
   const r = S.route, tonight = evStops(S.event, r, S.sites), stops = tonight.filter(s => !s.skip), me = myId();
