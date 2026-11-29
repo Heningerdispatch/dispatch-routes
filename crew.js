@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer
+  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps
 } from './common.js';
 
 const app = $('#app');
@@ -182,7 +182,7 @@ function buzzNotes(ev, r) {
 const smapCache = {};
 function wireSiteMaps() {
   $$('[data-smap]').forEach(b => b.onclick = () => { const id = b.dataset.smap, st = S.sites[id] || {};
-    mapViewer(st.name || 'Site map', async () => { if (!smapCache[id]) { const d = await backend.get('sitemaps/' + id); smapCache[id] = d && d.img; } return smapCache[id]; }); });
+    mapViewer(st.name || 'Site map', async () => { const c = smapCache[id]; if (!c || c.at !== st.mapAt) smapCache[id] = { at: st.mapAt, list: await loadSiteMaps(p => backend.get(p), st) }; return smapCache[id].list; }); });
 }
 const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
 

@@ -222,6 +222,10 @@ export const machineOf = (ev, r) => { const l = ev && ev.machines && ev.machines
    Maps live in sitemaps/{siteId} as a picture; a site with one has mapAt set. Full screen, with zoom. */
 export const MAP_LEGEND = [['#3cc84a', 'Plow'], ['#e8d630', 'Sidewalks'], ['#c0392b', 'Snow piles']];
 export const legendHTML = () => MAP_LEGEND.map(([c, l]) => `<span style="display:inline-flex;align-items:center;gap:5px;margin-right:12px"><i style="width:14px;height:14px;border-radius:3px;background:${c};display:inline-block;border:1px solid rgba(0,0,0,.25)"></i>${l}</span>`).join('');
+// A site can have several maps: sitemaps/{siteId}, then {siteId}~2, {siteId}~3 … (site.mapN says how many).
+export const mapDocIds = site => Array.from({ length: site.mapN || (site.mapAt ? 1 : 0) }, (_, i) => i ? site.id + '~' + (i + 1) : site.id);
+export const loadSiteMaps = (get, site) => Promise.all(mapDocIds(site).map(id => get('sitemaps/' + id)))
+  .then(ds => ds.map((d, i) => d && { img: d.img, label: d.label || (site.mapNames || [])[i] || '' }).filter(Boolean));
 export async function mapViewer(title, load) {
   let ov = document.getElementById('smapView'); if (ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'smapView';
@@ -239,10 +243,19 @@ export async function mapViewer(title, load) {
   history.pushState({ smap: true }, ''); window.addEventListener('popstate', close);   // phone back button closes the map
   let z = 1;
   try {
-    const src = await load(); const box = ov.querySelector('#smapBox');
-    if (!src) { box.innerHTML = '<p style="padding:20px">No map for this site yet.</p>'; return; }
-    box.innerHTML = `<img src="${src}" alt="Site map" style="width:100%;height:auto;display:block;max-width:none">`;
-    const img = box.querySelector('img');
-    ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { z = Math.max(1, Math.min(4, z + +b.dataset.z)); img.style.width = (z * 100) + '%'; });
+    const got = await load(), list = Array.isArray(got) ? got : got ? [{ img: got, label: '' }] : [], box = ov.querySelector('#smapBox');
+    if (!list.length) { box.innerHTML = '<p style="padding:20px">No map for this site yet.</p>'; return; }
+    if (list.length > 1) {   // tabs for each map, e.g. one per building
+      const tabs = document.createElement('div'); tabs.style.cssText = 'display:flex;gap:6px;padding:8px 12px;background:#1f2a36;overflow-x:auto;border-top:1px solid #33404d';
+      tabs.innerHTML = list.map((m, i) => `<button type="button" data-mt="${i}" style="min-height:38px;padding:0 12px;border-radius:8px;border:0;white-space:nowrap;font-weight:700">${esc(m.label || 'Map ' + (i + 1))}</button>`).join('');
+      box.before(tabs);
+    }
+    const show = i => {
+      box.innerHTML = `<img src="${list[i].img}" alt="Site map" style="width:${z * 100}%;height:auto;display:block;max-width:none">`;
+      ov.querySelectorAll('[data-mt]').forEach(b => { const on = +b.dataset.mt === i; b.style.background = on ? '#f5b301' : '#e9edf1'; b.style.color = '#111'; });
+    };
+    ov.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => show(+b.dataset.mt));
+    ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { z = Math.max(1, Math.min(4, z + +b.dataset.z)); const img = box.querySelector('img'); if (img) img.style.width = (z * 100) + '%'; });
+    show(0);
   } catch (e) { ov.querySelector('#smapBox').innerHTML = '<p style="padding:20px">The map needs signal to load the first time.</p>'; }
 }
