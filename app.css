@@ -197,3 +197,13 @@ li.stop.flash { outline: 3px solid var(--next); outline-offset: 2px }
 .cw.done { background: var(--ok-bg); color: var(--ok) }
 .cw.on { background: color-mix(in srgb, var(--accent) 12%, var(--panel)); color: var(--accent) }
 .cw.none { background: var(--amber-bg); color: var(--amber) }
+
+/* Dispatch tab: route dispatch, site checks and quick jobs each have a colour (set as --dc) */
+.dcard { border-top: 6px solid var(--dc) }
+.dhead { display: flex; gap: 10px; align-items: center; margin: -2px 0 6px }
+.dhead h2 { margin: 0; color: var(--dc) }
+.dhead .dicon { font-size: 1.6rem; width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: color-mix(in srgb, var(--dc) 15%, transparent); flex: none }
+.dtag { display: inline-block; font-size: .75rem; font-weight: 800; padding: 2px 8px; border-radius: 999px; color: #fff; background: var(--dc); margin-bottom: 4px }
+.djump { display: flex; gap: 8px; flex-wrap: wrap; margin: 4px 0 12px }
+.djump button { border: 2px solid var(--dc); color: var(--dc); background: var(--panel); border-radius: 999px; padding: 7px 14px; font-weight: 800; min-height: 40px; cursor: pointer }
+#qjWho { border-color: var(--dc, #7c3aed); color: var(--dc, #7c3aed); font-weight: 800 }
