@@ -145,7 +145,7 @@ function crewWorkHTML(siteId, crewsOut) {
   const rname = id => (S.routes.find(r => r.id === id) || {}).label || 'another route';
   return vs.slice(0, 3).map(v => v.status === 'open'
     ? `<div class="cw on">● Crew on site now: ${esc(rname(v.routeId))} since ${t12(v.startMs)} · ${esc((v.crew || []).map(id => personName(id).split(' ')[0]).join(', '))}</div>`
-    : `<div class="cw done">✓ Crew done ${esc(dayTime(v.endMs))} (${dur(Date.now() - v.endMs)} ago) · ${esc(rname(v.routeId))} · ${esc((v.crew || []).map(id => personName(id).split(' ')[0]).join(', '))}${v.weather ? ' · ' + esc(wxText(v.weather, true)) : ''}</div>`).join('');
+    : `<div class="cw done">✓ Crew done ${esc(dayTime(v.endMs))} (${dur(Date.now() - v.endMs)} ago) · ${esc(rname(v.routeId))} · ${esc((v.crew || []).map(id => personName(id).split(' ')[0]).join(', '))}</div>`).join('');
 }
 let checkFilter = lsGet('dr-check-filter', 'done');
 
@@ -381,12 +381,12 @@ function stopHTML(s, vs, open, next, checks) {
   let act = '';
   if (mine) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
-    act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>${mine.weather ? `<div class="small muted">🌡 ${esc(wxText(mine.weather))}</div>` : ''}
+    act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
       <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Task &amp; FLHA</label>
       <div class="acts"><button type="button" class="btn ${left || !nf ? '' : 'go'} full" data-complete ${left || !nf ? 'disabled' : ''}>${left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : !nf ? 'Confirm Nektar Task & FLHA' : 'Complete site'}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
-    const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}${v.weather ? ` · ${esc(wxText(v.weather, true))}` : ''}</div>`).join('');
+    const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
     const blocked = open ? `Finish ${esc((S.sites[open.siteId] || {}).name || 'the open site')} first` : '';
     act = (lines ? `<div class="visits">${lines}</div>` : '') +
       (done.length ? `<div class="acts"><button type="button" class="link" data-start ${open ? 'disabled' : ''}>${open ? blocked : '+ Start another visit'}</button></div>`
@@ -434,7 +434,7 @@ function wireStops(stops, vOf, open) {
 
 async function startVisit(s, vs) {
   const btn = $(`li.stop[data-site="${CSS.escape(s.siteId)}"] [data-start]`);
-  if (btn) { btn.disabled = true; btn.textContent = 'Starting… getting GPS and weather'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Starting… getting your location'; }
   const startMs = Date.now();
   // GPS and the weather stamp are fetched at the same time, so Start takes no longer than before.
   const pin = s.site.lat != null ? s.site : YARD;

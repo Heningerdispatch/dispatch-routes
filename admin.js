@@ -635,11 +635,8 @@ function events(p) {
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
-      ${snowFields(null)}
       <label class="f" for="evNote">Note to every crew <span class="muted small">(optional: shows at the top of their route)</span></label><textarea id="evNote" rows="2" placeholder="e.g. Heavy drifting in Bearspaw: sand every entrance"></textarea>
-      <p class="small muted">Set the trigger under each route type. You can change one route’s trigger later with <b>+ Add crew</b>.</p>
       ${plans.map(([pl, rs]) => `<h3 class="row" style="justify-content:space-between">${esc(PLANS[pl].label)} <button class="link" data-all="${pl}" type="button">Select all</button></h3>
-        <div style="max-width:420px;margin:-4px 0 6px">${trigSelect('trig-' + pl, '', 'Trigger for these routes')}</div>
         <div class="checks">${rs.map(r => `<div class="row" style="gap:6px;flex-wrap:nowrap;align-items:center"><label style="flex:1;${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''}${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div>`).join('')}
       <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
@@ -655,13 +652,12 @@ function events(p) {
   twoTap($('#startEv'), 'Tap again to start it', async () => {
     const routes = $$('input[data-plan]:checked', p).map(i => i.value);
     if (!routes.length) { $('#everr').textContent = 'Tick at least one route.'; return; }
-    const trig = {}; $$('input[data-plan]:checked', p).forEach(i => { const t = readTrig('trig-' + i.dataset.plan); if (t) trig[i.value] = t; });
     const id = backend.newId('events');
     try {
       const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
       for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
       const nt = $('#evNote').value.trim();
-      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, callBy, trig, ...readReason('evRs'), ...readSnow(), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
+      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, callBy, ...readReason('evRs'), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
       ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job started · crews start ' + whenTxt(callMs) : 'Job started'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
