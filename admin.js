@@ -1914,10 +1914,14 @@ function bestOrder(pts, lock, base = YARD, per = 0) {            // returns inde
   }
   return ord;
 }
-function routeCheck(r, lock) {
+function routeCheck(r, lock, firstIds) {
   const base = baseOf(r), per = perLoadOf(r);
   const orig = (r.stops || []).filter(st => S.sites[st.siteId]);
   let raw = orig;
+  if (lock === -2) {                                          // the office picked the first stops, in order
+    const pick = (firstIds || []).map(id => orig.find(st => st.siteId === id)).filter(Boolean);
+    raw = [...pick, ...orig.filter(st => !pick.includes(st))]; lock = pick.length;
+  }
   if (lock === -1) {                                          // start at the stop farthest from the yard, then work back
     let f = -1, fk = -1; orig.forEach((st, i) => { const s = S.sites[st.siteId]; if (hasPin(s)) { const k = kmBetween(base, s); if (k > fk) { fk = k; f = i; } } });
     raw = f < 0 ? orig : [orig[f], ...orig.filter((_, i) => i !== f)]; lock = f < 0 ? 0 : 1;
@@ -1948,16 +1952,18 @@ const kmTxt = k => k < 10 ? k.toFixed(1) + ' km' : Math.round(k) + ' km';
 const driveMin = k => Math.round(k * 1.3 / 35 * 60);      // rough: roads ≈ 1.3× straight line, ≈ 35 km/h in town at night
 function checkRouteForm(r) {
   const stops = (r.stops || []).filter(st => S.sites[st.siteId]);
-  let lock = 0, res;
+  let lock = 0, res, first = [];
   const out = r.id && running().some(e => evRoutes(e).some(x => x.id === r.id));
   const body = () => {
-    res = routeCheck(r, lock);
+    res = routeCheck(r, lock, first);
     const strays = routeStrays(r), was = new Map(res.raw.map((st, i) => [st, i + 1]));
     const save = res.now - res.best;
     const base = baseOf(r), per = perLoadOf(r);
     return `<p class="small muted" style="margin-top:0">Distance is straight-line from ${esc(base.name)}, around the stops and back${per ? `, with a trip back to fill up after every ${per} lots` : ''}. Real roads are longer, but it’s a fair way to compare two orders.</p>
       <label class="f">Where to start <span class="muted small">(keep sites with a deadline first, or start far away and work back)</span></label>
-      <select id="ckLock"><option value="-1" ${lock === -1 ? 'selected' : ''}>Start at the farthest stop and work back toward the yard</option>${[...Array(Math.min(stops.length, 20) + 1).keys()].map(n => `<option value="${n}" ${n === lock ? 'selected' : ''}>${n ? (n === 1 ? 'Keep stop 1 first' : `Keep stops 1–${n}`) : 'No, any order'}</option>`).join('')}</select>
+      <select id="ckLock"><option value="-1" ${lock === -1 ? 'selected' : ''}>Start at the farthest stop and work back toward the yard</option><option value="-2" ${lock === -2 ? 'selected' : ''}>Pick the first sites myself, then shortest for the rest</option>${[...Array(Math.min(stops.length, 20) + 1).keys()].map(n => `<option value="${n}" ${n === lock ? 'selected' : ''}>${n ? (n === 1 ? 'Keep stop 1 first' : `Keep stops 1–${n}`) : 'No, any order'}</option>`).join('')}</select>
+      ${lock === -2 ? `<p class="small" style="margin:8px 0 4px">Tap the sites to do first, in order. Tap again to take one out.</p>
+        <div class="row" style="gap:6px">${stops.map(st => { const k = first.indexOf(st.siteId); return `<button class="btn sm ${k >= 0 ? 'primary' : ''}" type="button" data-fst="${esc(st.siteId)}">${k >= 0 ? (k + 1) + '. ' : ''}${esc(S.sites[st.siteId].name)}</button>`; }).join('')}</div>` : ''}
       <div class="card" style="margin-top:12px">${res.changed
         ? `<b>Now: ${kmTxt(res.now)} · Suggested: ${kmTxt(res.best)}</b><br><span class="small">${save > 0.05 ? `Saves about ${kmTxt(save)} (${Math.round(save / res.now * 100)}%), roughly ${driveMin(save)} min less driving per trip.` : save < -0.05 ? `About ${kmTxt(-save)} more driving than now, because of the stops you asked to keep first.` : 'About the same distance.'}</span>`
         : `<b>✓ This order already looks good (${kmTxt(res.now)}).</b> <span class="small muted">I couldn’t find a shorter one.</span>`}</div>
@@ -1973,7 +1979,8 @@ function checkRouteForm(r) {
     try { await backend.update('routes/' + r.id, { stops: res.ns }); dd.close(); toast('New stop order saved'); } catch (e) { toast(errText(e), 'bad'); }
   } }]);
   const useBtn = [...$$('#dlgF button')].find(x => x.textContent === 'Use this order');
-  const wire = () => { if (useBtn) useBtn.disabled = !res.changed; const sel = $('#ckLock', d); if (sel) sel.onchange = () => { lock = +sel.value; $('#ckBody', d).innerHTML = body(); wire(); }; };
+  const wire = () => { if (useBtn) useBtn.disabled = !res.changed; const sel = $('#ckLock', d); if (sel) sel.onchange = () => { lock = +sel.value; $('#ckBody', d).innerHTML = body(); wire(); };
+    $$('[data-fst]', d).forEach(b => b.onclick = () => { const id = b.dataset.fst, k = first.indexOf(id); if (k >= 0) first.splice(k, 1); else first.push(id); $('#ckBody', d).innerHTML = body(); wire(); }); };
   wire();
 }
 function checkAllRoutes() {
