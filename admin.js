@@ -932,10 +932,11 @@ function sitesTab(p) {
   p.innerHTML = `<div class="card noprint"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Addresses</h2><span class="small">${total} sites · ${loose ? `<button class="link" id="adLoose" type="button" style="font-weight:700">${loose} not on a route – show them</button>` : '<span class="muted">all on a route</span>'}</span><button class="btn sm primary" id="adNew" type="button">+ Add an address</button></div>
       <p class="muted small">Every site in the app. Tap a site for its map, notes and routes, or send it out as a quick job.</p>
       <input id="adFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(adFind)}" autocomplete="off">
-      <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${onCallN ? chip('oncall', `On call (${onCallN})`) : ''}${laterN ? chip('later', `Starting later (${laterN})`) : ''}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}</div>
+      <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${onCallN ? chip('oncall', `On call (${onCallN})`) : ''}${laterN ? chip('later', `Starting later (${laterN})`) : ''}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}<button class="btn sm" id="adPinChk" type="button">🧭 Check pins that look wrong</button></div>
       <label class="row small" style="margin-top:8px;gap:6px">Sort by <select id="adSort" style="width:auto;padding:5px 8px"><option value="name" ${adSort === 'name' ? 'selected' : ''}>Site name</option><option value="addr" ${adSort === 'addr' ? 'selected' : ''}>Address</option><option value="owner" ${adSort === 'owner' ? 'selected' : ''}>Client</option></select></label></div>
     <div class="card" style="padding:0" id="adRows">${adRowsHTML()}</div>`;
   const f = $('#adFind'); f.oninput = () => { adFind = f.value; adMax = 100; $('#adRows').innerHTML = adRowsHTML(); wireAdRows(p); };
+  $('#adPinChk', p).onclick = pinCheckList;
   $$('[data-adplan]', p).forEach(b => b.onclick = () => { adPlan = b.dataset.adplan; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); });
   $('#adNew').onclick = () => newSite();
   if ($('#adLoose')) $('#adLoose').onclick = () => { adPlan = 'none'; adFind = ''; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); };
@@ -1242,6 +1243,87 @@ function findDupes() {
     return { sites: g.sort((a, b) => a.name.localeCompare(b.name)), reasons: [...reasons] };
   }).sort((a, b) => a.sites[0].name.localeCompare(b.sites[0].name));
 }
+/* ---------- Map pin check ----------
+   Calgary addresses follow the street grid: on "7121 107 Ave SE" the 7121 means near 71 St, and on "11004 48 St SE" the 11004
+   means near 110 Ave. We fit that grid to your own pins, then flag pins that sit far from where their address says they should be.
+   Addresses on named roads (Fairmount Dr, Macleod Tr…) and outside Calgary can't be checked this way. */
+const NOT_CALGARY = /cochrane|strathmore|airdrie|chestermere|okotoks|bearspaw|rocky ?view|high river|langdon|balzac|springbank|de winton/i;
+function gridOf(s) {
+  if (NOT_CALGARY.test((s.addresses || []).join(' ') + ' ' + (s.name || ''))) return null;
+  for (const a of addrList(s.addresses)) {
+    const m = a.match(/\b(\d{2,5})(?:\s*[-–&\/]\s*\d{2,5})*\s*[-–]?\s*\b(\d{1,3})(?:st|nd|rd|th)?\s+(street|st|avenue|ave|av)\b\.?,?\s*(NE|NW|SE|SW)\b/i);
+    if (!m) continue;
+    const blk = Math.floor(+m[1] / 100), n = +m[2], q = m[4].toUpperCase(), isSt = /^st/i.test(m[3]);
+    const st = isSt ? n : blk, av = isSt ? blk : n;
+    return { x: q[1] === 'E' ? st : -st, y: q[0] === 'N' ? av : -av, st, av, q, isSt };
+  }
+  return null;
+}
+const KM_LON = 70.06, KM_LAT = 111.2;                     // km per degree at Calgary
+function fitGrid(pts) {                                     // pts: [{x, y, lat, lon}] -> {a, b, c, d}
+  let g = { a: -114.0626, b: 0.00222, c: 51.0478, d: 0.00093 };
+  const off = (p, g) => Math.hypot((g.a + g.b * p.x - p.lon) * KM_LON, (g.c + g.d * p.y - p.lat) * KM_LAT);
+  const lsq = (xs, ys) => { const n = xs.length, mx = xs.reduce((t, v) => t + v, 0) / n, my = ys.reduce((t, v) => t + v, 0) / n;
+    let sxy = 0, sxx = 0; xs.forEach((v, i) => { sxy += (v - mx) * (ys[i] - my); sxx += (v - mx) ** 2; }); const k = sxx ? sxy / sxx : 0; return [my - k * mx, k]; };
+  for (const lim of [3, 1.5, 1]) {
+    const use = pts.filter(p => off(p, g) <= lim);
+    if (use.length < 8) break;
+    const xs = new Set(use.map(p => p.x)), ys = new Set(use.map(p => p.y));
+    const [a, b] = xs.size >= 4 ? lsq(use.map(p => p.x), use.map(p => p.lon)) : [g.a, g.b];
+    const [c, d] = ys.size >= 4 ? lsq(use.map(p => p.y), use.map(p => p.lat)) : [g.c, g.d];
+    if (b > 0.0015 && b < 0.003 && d > 0.0006 && d < 0.0013) g = { a, b, c, d };
+  }
+  return g;
+}
+const PIN_OFF_KM = 1;
+function pinProblems() {
+  const all = Object.values(S.sites).filter(s => hasPin(s));
+  const pts = all.map(s => ({ s, g: gridOf(s) })).filter(p => p.g).map(p => ({ ...p, x: p.g.x, y: p.g.y, lat: p.s.lat, lon: p.s.lon }));
+  const g = fitGrid(pts), out = [];
+  // The grid isn't evenly spaced (blocks get longer south of Glenmore), so each axis is predicted from the pins of other sites
+  // on nearby streets/avenues (middle value, so one bad pin can't throw it off), falling back to the city-wide fit.
+  const anchors = [{ x: 0, y: -9, lat: 51.0447, lon: -114.0626 }, { x: 0, y: -17, lat: 51.0379, lon: -114.0626 }, { x: 1, y: -46, lat: YARD.lat, lon: YARD.lon }];
+  const near = (p, key, val, slope, fb) => {
+    const v = [...pts, ...anchors].filter(q => q !== p && q.s !== p.s && Math.abs(q[key] - p[key]) <= 25).sort((a, b) => Math.abs(a[key] - p[key]) - Math.abs(b[key] - p[key])).slice(0, 7)
+      .map(q => q[val] + slope * (p[key] - q[key])).sort((a, b) => a - b);
+    return v.length >= 3 ? v[Math.floor(v.length / 2)] : fb;
+  };
+  for (const p of pts) {
+    if (p.s.pinOkAt === `${p.s.lat},${p.s.lon}`) continue;
+    const want = { lat: near(p, 'y', 'lat', g.d, g.c + g.d * p.y), lon: near(p, 'x', 'lon', g.b, g.a + g.b * p.x) };
+    const ex = (p.s.lon - want.lon) * KM_LON, ny = (p.s.lat - want.lat) * KM_LAT, km = Math.hypot(ex, ny);
+    if (km < PIN_OFF_KM) continue;
+    const dir = [Math.abs(ny) >= 0.6 ? (ny > 0 ? 'north' : 'south') : '', Math.abs(ex) >= 0.6 ? (ex > 0 ? 'east' : 'west') : ''].join('-').replace(/^-|-$/g, '');
+    out.push({ s: p.s, km, dir, want, near: `${p.g.st} St & ${p.g.av} Ave ${p.g.q}` });
+  }
+  const unchecked = Object.values(S.sites).filter(s => hasPin(s) && !gridOf(s)).length;
+  return { list: out.sort((a, b) => b.km - a.km), checked: pts.length, unchecked };
+}
+const addrMapLink = s => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent((addrList(s.addresses)[0] || s.name) + ', Calgary, AB')}`;
+function pinCheckList() {
+  const r = pinProblems();
+  const d = dialog(`Map pins that look wrong (${r.list.length})`, `<p class="small muted" style="margin-top:0">Checked ${r.checked} pins against the Calgary street grid in their address
+      (e.g. 7121 107 Ave SE should be near 71 St SE). ${r.unchecked ? `${r.unchecked} pins on named roads or outside Calgary can’t be checked this way.` : ''}
+      To fix one: tap <b>Google Maps</b>, right-click (or press and hold) the right building, tap the numbers at the top to copy them, paste them in the box, and tap <b>Save pin</b>.</p>
+    ${r.list.map((x, i) => `<div class="card" style="padding:8px 10px;margin:8px 0"><b>${esc(x.s.name)}</b>${x.s.jobCode ? ` <span class="flag">${esc(x.s.jobCode)}</span>` : ''}
+        <div class="small muted">${esc(addrList(x.s.addresses).join(' / '))}</div>
+        <div class="small"><span class="flag ${x.km > 3 ? 'red' : 'amber'}">${kmTxt(x.km)} off</span> The pin is ${x.dir ? 'about ' + kmTxt(x.km) + ' ' + x.dir + ' of' : 'away from'} where the address should be (near ${esc(x.near)}).
+          ${x.s.pinExact === false ? 'It was estimated from the address.' : ''}</div>
+        <div class="row" style="margin-top:6px;gap:6px"><a class="btn sm" href="${addrMapLink(x.s)}" target="_blank" rel="noopener">Google Maps ↗</a>
+          <input data-pcin="${i}" placeholder="Paste the numbers, e.g. 50.9661, -113.9601" style="flex:1 1 200px">
+          <button class="btn sm primary" type="button" data-pcsave="${i}">Save pin</button>
+          <button class="btn sm" type="button" data-pcok="${i}">Pin is right</button></div></div>`).join('') || '<p>✓ No pins look out of place.</p>'}`,
+    [...(r.list.length ? [{ label: 'Save list for Excel', run: () => csvSave('Map pins to check', [['Site', 'Job code', 'Address', 'Km off', 'Direction', 'Should be near', 'Current pin'], ...r.list.map(x => [x.s.name, x.s.jobCode || '', addrList(x.s.addresses).join(' / '), x.km.toFixed(1), x.dir, x.near, `${x.s.lat}, ${x.s.lon}`])]) }] : []), { label: 'Close', cls: 'primary' }]);
+  $$('[data-pcsave]', d).forEach(b => b.onclick = async () => {
+    const x = r.list[+b.dataset.pcsave], ll = parseLatLon($(`[data-pcin="${b.dataset.pcsave}"]`, d).value);
+    if (!ll) return toast('Couldn’t read that. In Google Maps, right-click the spot and copy the numbers at the top.', 'bad');
+    try { await backend.update('sites/' + x.s.id, { lat: ll.lat, lon: ll.lon, q: null, pinExact: true }); toast('Pin saved: ' + x.s.name); setTimeout(pinCheckList, 300); } catch (e) { toast(errText(e), 'bad'); }
+  });
+  $$('[data-pcok]', d).forEach(b => b.onclick = async () => {
+    const x = r.list[+b.dataset.pcok];
+    try { await backend.update('sites/' + x.s.id, { pinOkAt: `${x.s.lat},${x.s.lon}` }); toast('Marked as right'); setTimeout(pinCheckList, 300); } catch (e) { toast(errText(e), 'bad'); }
+  });
+}
 function dupList() {
   const gs = findDupes();
   const row = x => `<div class="row" style="justify-content:space-between;padding:4px 0"><span class="small"><b>${esc(x.name)}</b>${x.jobCode ? ` <span class="flag">${esc(x.jobCode)}</span>` : ''} <span class="muted">${esc(x.owner || '')}${x.owner ? ' · ' : ''}${esc(addrList(x.addresses).join(' / '))}</span>
@@ -1265,7 +1347,9 @@ function jobCodesCard() {
     Load the assets list exported from Nektar (.csv); you check the matches before anything is saved. You can also type a code on any site with Edit site.</p>
     <input type="file" id="jcImp" accept=".csv,text/csv"></div>
   <div class="card"><h2>Possible duplicate sites</h2><p class="small muted">Finds sites that share a job code, an address, a name, or map pins within ${DUP_M} m. Some are fine (two customers or contracts at one address); you can mark those as separate on purpose.</p>
-    <button class="btn" type="button" id="dupGo">Check for duplicates</button></div>`;
+    <button class="btn" type="button" id="dupGo">Check for duplicates</button></div>
+  <div class="card"><h2>Map pins that look wrong</h2><p class="small muted">Checks each pin against the Calgary street grid in its address, so a site pinned on the wrong side of Stoney Trail shows up. Fix them right from the list.</p>
+    <button class="btn" type="button" id="pinGo">Check map pins</button></div>`;
 }
 
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
@@ -2340,6 +2424,7 @@ function data(p) {
   $('#smNone').onclick = noMapList;
   $('#jcNone').onclick = noCodeList;
   $('#dupGo').onclick = dupList;
+  $('#pinGo').onclick = pinCheckList;
   $('#jcImp').onchange = () => { const f = $('#jcImp').files[0]; $('#jcImp').value = ''; if (f) importJobCodes(f).catch(e => toast(errText(e), 'bad')); };
   $('#smImp').onchange = () => { const fs = [...$('#smImp').files]; $('#smImp').value = ''; importMaps(fs).catch(e => toast(errText(e), 'bad')); };
   $('#imp').onchange = async () => {
