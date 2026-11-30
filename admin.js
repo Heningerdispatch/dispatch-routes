@@ -1219,11 +1219,53 @@ function noCodeList() {
     [...(l.length ? [{ label: 'Save list for Excel', run: () => csvSave('Sites with no job code', [['Site', 'Client', 'Address', 'On a route', 'On call'], ...l.map(s => [s.name, s.owner || '', addrList(s.addresses).join(' / '), onRoute.has(s.id) ? 'Yes' : 'No', s.onCall ? 'Yes' : 'No'])]) }] : []), { label: 'Close', cls: 'primary' }]);
   $$('[data-nc]').forEach(b => b.onclick = () => siteDetail(b.dataset.nc));
 }
+/* ---------- Possible duplicate sites ----------
+   Sites that share a job code, an address, a name, or map pins within 30 m. Some are on purpose (two customers or contracts at one
+   address): "separate on purpose" saves that on the sites (dupOkWith) so the group stops showing, unless a new site joins it. */
+const DUP_M = 30;
+const normAddr = a => normWords(String(a || '').toLowerCase().replace(/\b(calgary|alberta|ab|canada|rocky view county|wheatland county)\b/g, ' ').replace(/\b[a-z]\d[a-z]\s?\d[a-z]\d\b/g, ' ')).join(' ');
+function findDupes() {
+  const sites = Object.values(S.sites), why = {}, parent = {};
+  const root = x => parent[x] === x ? x : (parent[x] = root(parent[x]));
+  sites.forEach(x => { parent[x.id] = x.id; });
+  const okPair = (a, b) => (a.dupOkWith || []).includes(b.id) || (b.dupOkWith || []).includes(a.id);
+  const link = (a, b, reason) => { if (a.id === b.id || okPair(a, b)) return; parent[root(a.id)] = root(b.id); const k = [a.id, b.id].sort().join('|'); (why[k] = why[k] || new Set()).add(reason); };
+  const bucket = (keyFn, reason) => { const m = {}; for (const x of sites) for (const k of keyFn(x)) if (k) (m[k] = m[k] || []).push(x); for (const l of Object.values(m)) for (let i = 1; i < l.length; i++) for (let j = 0; j < i; j++) link(l[i], l[j], reason); };
+  bucket(x => String(x.jobCode || '').toUpperCase().split(/[,\s]+/).filter(Boolean), 'Same job code');
+  bucket(x => addrList(x.addresses).map(normAddr).filter(a => a.length > 4), 'Same address');
+  bucket(x => [normWords(x.name).join(' ')], 'Same name');
+  for (let i = 1; i < sites.length; i++) for (let j = 0; j < i; j++) { const d = metres(sites[i], sites[j]); if (d != null && d <= DUP_M) link(sites[i], sites[j], `Pins ${d} m apart`); }
+  const groups = {};
+  for (const x of sites) { const r = root(x.id); (groups[r] = groups[r] || []).push(x); }
+  return Object.values(groups).filter(g => g.length > 1).map(g => {
+    const reasons = new Set(); for (let i = 1; i < g.length; i++) for (let j = 0; j < i; j++) for (const r of why[[g[i].id, g[j].id].sort().join('|')] || []) reasons.add(r);
+    return { sites: g.sort((a, b) => a.name.localeCompare(b.name)), reasons: [...reasons] };
+  }).sort((a, b) => a.sites[0].name.localeCompare(b.sites[0].name));
+}
+function dupList() {
+  const gs = findDupes();
+  const row = x => `<div class="row" style="justify-content:space-between;padding:4px 0"><span class="small"><b>${esc(x.name)}</b>${x.jobCode ? ` <span class="flag">${esc(x.jobCode)}</span>` : ''} <span class="muted">${esc(x.owner || '')}${x.owner ? ' · ' : ''}${esc(addrList(x.addresses).join(' / '))}</span>
+      <br><span class="muted">${routesOfSite(x.id).map(r => esc(r.label)).join(', ') || 'Not on a route'}${x.mapAt ? ' · has a map' : ''}${x.onCall ? ' · on call' : ''}</span></span><button class="btn sm" type="button" data-dpo="${esc(x.id)}">Open</button></div>`;
+  dialog(`Possible duplicate sites (${gs.length})`, gs.length ? `<p class="small muted">Each group shares a job code, an address, a name, or map pins within ${DUP_M} m. If they’re really one site, keep one: move its routes and map to the one you keep, then delete the other (deleting a site also deletes its visit history, so keep the one with the history).
+      If they’re separate on purpose (two customers or contracts at one address), tap <b>Separate on purpose</b> and the group won’t show again.</p>
+    ${gs.map((g, i) => `<div class="card" style="padding:8px 10px;margin:8px 0">${g.reasons.map(r => `<span class="flag ${/job code|name/i.test(r) ? 'red' : 'amber'}">${esc(r)}</span>`).join(' ')}
+      ${g.sites.map(row).join('<div style="border-top:1px solid var(--line)"></div>')}
+      <p style="margin:6px 0 0"><button class="btn sm" type="button" data-dpok="${i}">✓ Separate on purpose</button></p></div>`).join('')}` : '<p>No possible duplicates found.</p>',
+    [...(gs.length ? [{ label: 'Save list for Excel', run: () => csvSave('Possible duplicate sites', [['Group', 'Why', 'Site', 'Job code', 'Client', 'Address', 'Routes'], ...gs.flatMap((g, i) => g.sites.map(x => [i + 1, g.reasons.join('; '), x.name, x.jobCode || '', x.owner || '', addrList(x.addresses).join(' / '), routesOfSite(x.id).map(r => r.label).join(', ')]))]) }] : []), { label: 'Close', cls: 'primary' }]);
+  $$('[data-dpo]').forEach(b => b.onclick = () => siteDetail(b.dataset.dpo));
+  $$('[data-dpok]').forEach(b => b.onclick = async () => {
+    const g = gs[+b.dataset.dpok], ids = g.sites.map(x => x.id);
+    try { await backend.batch(g.sites.map(x => ({ op: 'update', path: 'sites/' + x.id, data: { dupOkWith: [...new Set([...(x.dupOkWith || []), ...ids.filter(id => id !== x.id)])] } }))); toast('Marked as separate sites'); setTimeout(dupList, 300); }
+    catch (e) { toast(errText(e), 'bad'); }
+  });
+}
 function jobCodesCard() {
   const n = Object.values(S.sites).filter(s => s.jobCode).length;
   return `<div class="card"><h2>Job codes</h2><p class="small muted">${n} of ${Object.keys(S.sites).length} sites have a job code (<button class="link" type="button" id="jcNone">see which sites don’t</button>). The code shows on the crew’s stop, the field ticket and in reports.
     Load the assets list exported from Nektar (.csv); you check the matches before anything is saved. You can also type a code on any site with Edit site.</p>
-    <input type="file" id="jcImp" accept=".csv,text/csv"></div>`;
+    <input type="file" id="jcImp" accept=".csv,text/csv"></div>
+  <div class="card"><h2>Possible duplicate sites</h2><p class="small muted">Finds sites that share a job code, an address, a name, or map pins within ${DUP_M} m. Some are fine (two customers or contracts at one address); you can mark those as separate on purpose.</p>
+    <button class="btn" type="button" id="dupGo">Check for duplicates</button></div>`;
 }
 
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
@@ -2201,6 +2243,7 @@ function data(p) {
   wireCompany();
   $('#smNone').onclick = noMapList;
   $('#jcNone').onclick = noCodeList;
+  $('#dupGo').onclick = dupList;
   $('#jcImp').onchange = () => { const f = $('#jcImp').files[0]; $('#jcImp').value = ''; if (f) importJobCodes(f).catch(e => toast(errText(e), 'bad')); };
   $('#smImp').onchange = () => { const fs = [...$('#smImp').files]; $('#smImp').value = ''; importMaps(fs).catch(e => toast(errText(e), 'bad')); };
   $('#imp').onchange = async () => {
