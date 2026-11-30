@@ -1209,9 +1209,19 @@ async function importJobCodes(file) {
     } catch (e) { $('#jiErr').textContent = errText(e); }
   } }]);
 }
+// Sites with no job code yet: the ones on a route first, then on-call, then the rest.
+function noCodeList() {
+  const onRoute = new Set(S.routes.filter(r => !r.archived && !r.temp).flatMap(r => (r.stops || []).map(x => x.siteId)));
+  const rank = s => onRoute.has(s.id) ? 0 : s.onCall ? 1 : 2;
+  const l = Object.values(S.sites).filter(s => !s.jobCode).sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name));
+  dialog(`Sites with no job code (${l.length})`, l.length ? `<p class="small muted">Sites on a route are listed first. Tap Open, then Edit site, to type the code (e.g. RIV-0009).</p>
+    ${l.map(s => `<div class="row" style="justify-content:space-between;border-bottom:1px solid var(--line);padding:5px 0"><span class="small"><b>${esc(s.name)}</b> <span class="muted">${esc(s.owner || '')}${s.owner ? ' · ' : ''}${esc(addrList(s.addresses)[0] || '')}</span>${onRoute.has(s.id) ? '' : s.onCall ? ' <span class="flag green">On call</span>' : ' <span class="flag">not on a route</span>'}</span><button class="btn sm" type="button" data-nc="${esc(s.id)}">Open</button></div>`).join('')}` : '<p>Every site has a job code.</p>',
+    [...(l.length ? [{ label: 'Save list for Excel', run: () => csvSave('Sites with no job code', [['Site', 'Client', 'Address', 'On a route', 'On call'], ...l.map(s => [s.name, s.owner || '', addrList(s.addresses).join(' / '), onRoute.has(s.id) ? 'Yes' : 'No', s.onCall ? 'Yes' : 'No'])]) }] : []), { label: 'Close', cls: 'primary' }]);
+  $$('[data-nc]').forEach(b => b.onclick = () => siteDetail(b.dataset.nc));
+}
 function jobCodesCard() {
   const n = Object.values(S.sites).filter(s => s.jobCode).length;
-  return `<div class="card"><h2>Job codes</h2><p class="small muted">${n} of ${Object.keys(S.sites).length} sites have a job code. The code shows on the crew’s stop, the field ticket and in reports.
+  return `<div class="card"><h2>Job codes</h2><p class="small muted">${n} of ${Object.keys(S.sites).length} sites have a job code (<button class="link" type="button" id="jcNone">see which sites don’t</button>). The code shows on the crew’s stop, the field ticket and in reports.
     Load the assets list exported from Nektar (.csv); you check the matches before anything is saved. You can also type a code on any site with Edit site.</p>
     <input type="file" id="jcImp" accept=".csv,text/csv"></div>`;
 }
@@ -2190,6 +2200,7 @@ function data(p) {
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
   wireCompany();
   $('#smNone').onclick = noMapList;
+  $('#jcNone').onclick = noCodeList;
   $('#jcImp').onchange = () => { const f = $('#jcImp').files[0]; $('#jcImp').value = ''; if (f) importJobCodes(f).catch(e => toast(errText(e), 'bad')); };
   $('#smImp').onchange = () => { const fs = [...$('#smImp').files]; $('#smImp').value = ''; importMaps(fs).catch(e => toast(errText(e), 'bad')); };
   $('#imp').onchange = async () => {
