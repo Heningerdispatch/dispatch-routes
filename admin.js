@@ -156,7 +156,7 @@ function drawNow() {
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
   app.innerHTML = `<nav class="otabs noprint" role="tablist">${TABS.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
-  $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); drawNow(); });
+  $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
   ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, data }[S.tab] || dash)($('#pane'));
   window.scrollTo(0, y);
@@ -910,6 +910,13 @@ function adRowsHTML() {
         <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
       <div class="row"><button class="btn sm" data-admap="${esc(s.id)}" type="button">Map</button><button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button></div></div>`;
   }).join('') + (list.length > shown.length ? `<p style="padding:10px 12px;margin:0"><button class="btn sm" id="adMore" type="button">Show more</button></p>` : '');
+}
+// Clicking a tab always starts at that tab's main page: all routes, the full address list, the running jobs, a fresh report.
+function tabHome(tab) {
+  if (tab === 'routes') { rsRoute = null; lsSet('dr-rs-route', null); rsFind = ''; }
+  else if (tab === 'dash') { S.viewEventId = null; dashFind = ''; }
+  else if (tab === 'sites') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
+  else if (tab === 'reports') { RP.out = null; }
 }
 function openRoute(rid) { rsRoute = rid; lsSet('dr-rs-route', rid); S.tab = 'routes'; lsSet('dr-admin-tab', 'routes'); window.scrollTo(0, 0); drawNow(); }
 function wireAdRows(p) {
@@ -1667,7 +1674,7 @@ function reports(p) {
 }
 
 /* ---------- Routes ---------- */
-let rsPlan = lsGet('dr-rs-plan', 'sidewalk'), rsRoute = lsGet('dr-rs-route', null), rsFind = '';
+let rsPlan = lsGet('dr-rs-plan', 'sidewalk'), rsRoute = null, rsFind = '';   // opening the app starts at all routes too
 function routeOverviewCard(r) {
   const stops = stopsOf(r);
   const lo = stops.reduce((a, s) => a + (s.lo || 0), 0), hi = stops.reduce((a, s) => a + (s.hi ?? s.lo ?? 0), 0);
