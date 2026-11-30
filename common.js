@@ -1,5 +1,10 @@
 // Shared helpers for the crew app and the office pages.
-export const YARD = { name: 'Heninger Yard 1', address: '4605 1st Street SE, Calgary', lat: 51.01185, lon: -114.06036, q: '4605%201%20St%20SE%2C%20Calgary%2C%20AB' };
+export const YARD = { name: 'Heninger Yard 1', short: 'Yard', address: '4605 1st Street SE, Calgary', lat: 51.01185, lon: -114.06036, q: '4605%201%20St%20SE%2C%20Calgary%2C%20AB' };
+// Sanding trucks load at the City of Calgary Manchester yard (about 3–4 lots per load). Pin is approximate; directions use the address.
+export const SAND_YARD = { name: 'Manchester sand yard (City of Calgary)', short: 'Sand yard', address: '651 25 Ave SE, Calgary', lat: 51.0318, lon: -114.0486, q: '651%2025%20Ave%20SE%2C%20Calgary%2C%20AB' };
+// Where a route starts: its own setting, else sanding routes start at the sand yard and the rest at Yard 1.
+export const baseOf = r => r && (r.base === 'sand' || (!r.base && r.plan === 'sanding')) ? SAND_YARD : YARD;
+export const perLoadOf = r => r && baseOf(r) === SAND_YARD ? (+r.perLoad || 4) : 0;
 export const PLANS = {
   plow: { label: 'Full plow routes', short: 'Plow' },
   drivelanes: { label: 'Drive lane only routes', short: 'Drive lanes' },
@@ -37,8 +42,8 @@ export function addrList(addresses) {
 export const siteQ = s => s.q || ((s.lat != null && s.lon != null) ? `${s.lat},${s.lon}` : encodeURIComponent((addrList(s.addresses)[0] || s.name) + ', AB'));
 export const mapLink = s => `https://www.google.com/maps/search/?api=1&query=${siteQ(s)}`;
 /* Google Maps directions in legs of up to 10 points: yard -> stops -> (last leg back to yard is left out). */
-export function legs(stops) {
-  const pts = [YARD.q, ...stops.map(siteQ)], out = [];
+export function legs(stops, base = YARD) {
+  const pts = [base.q, ...stops.map(siteQ)], out = [];
   for (let a = 0; a < pts.length - 1;) { const b = Math.min(a + 9, pts.length - 1); out.push({ from: a, to: b, url: 'https://www.google.com/maps/dir/' + pts.slice(a, b + 1).join('/') }); a = b; }
   return out;
 }
@@ -185,7 +190,7 @@ function loadLeaflet() {
 }
 const mapViews = {};   // keeps each map's zoom when the screen redraws
 // stops: [{ n, site, state: 'done' | 'onsite' | 'next' | '' }]. Draws numbered pins in route order, from the yard and back.
-export async function drawRouteMap(el, stops, { key, color = '#1d5fa8' } = {}) {
+export async function drawRouteMap(el, stops, { key, color = '#1d5fa8', base = YARD } = {}) {
   if (!el) return null;
   let L;
   try { L = await loadLeaflet(); } catch (e) { el.innerHTML = '<p class="small muted" style="padding:12px">The map needs signal to load. Use the Directions buttons instead.</p>'; return null; }
@@ -194,10 +199,10 @@ export async function drawRouteMap(el, stops, { key, color = '#1d5fa8' } = {}) {
   el._map = map;
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
   const pts = stops.filter(s => s.site && s.site.lat != null && s.site.lon != null);
-  const yard = [YARD.lat, YARD.lon], line = [yard, ...pts.map(s => [s.site.lat, s.site.lon]), yard];
+  const yard = [base.lat, base.lon], line = [yard, ...pts.map(s => [s.site.lat, s.site.lon]), yard];
   L.polyline(line, { color, weight: 3, opacity: 0.75, dashArray: '6 6' }).addTo(map);
   const pin = (label, bg, ring) => L.divIcon({ className: 'rpin', html: `<span style="background:${bg}${ring ? ';box-shadow:0 0 0 4px ' + ring : ''}">${label}</span>`, iconSize: [28, 28], iconAnchor: [14, 14], popupAnchor: [0, -12] });
-  L.marker(yard, { icon: pin('Y', '#1f2a36') }).addTo(map).bindPopup(`<b>${esc(YARD.name)}</b><br>${esc(YARD.address)}`);
+  L.marker(yard, { icon: pin(base === YARD ? 'Y' : 'S', '#1f2a36') }).addTo(map).bindPopup(`<b>${esc(base.name)}</b><br>${esc(base.address)}`);
   pts.forEach(s => {
     const bg = s.state === 'done' ? '#1e7b45' : s.state === 'onsite' ? '#1d5fa8' : s.state === 'wait' ? '#8a96a3' : color;
     L.marker([s.site.lat, s.site.lon], { icon: pin(s.state === 'done' ? '✓' : s.n, bg, s.state === 'next' ? '#f5b301' : ''), zIndexOffset: s.state === 'next' || s.state === 'onsite' ? 1000 : 0 })
