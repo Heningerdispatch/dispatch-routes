@@ -1910,14 +1910,20 @@ function bestOrder(pts, lock) {            // returns indexes into pts; the firs
   return ord;
 }
 function routeCheck(r, lock) {
-  const raw = (r.stops || []).filter(st => S.sites[st.siteId]);
+  const orig = (r.stops || []).filter(st => S.sites[st.siteId]);
+  let raw = orig;
+  if (lock === -1) {                                          // start at the stop farthest from the yard, then work back
+    let f = -1, fk = -1; orig.forEach((st, i) => { const s = S.sites[st.siteId]; if (hasPin(s)) { const k = kmBetween(YARD, s); if (k > fk) { fk = k; f = i; } } });
+    raw = f < 0 ? orig : [orig[f], ...orig.filter((_, i) => i !== f)]; lock = f < 0 ? 0 : 1;
+  }
   const pinnedIdx = raw.map((_, i) => i).filter(i => hasPin(S.sites[raw[i].siteId]));
   const pts = pinnedIdx.map(i => S.sites[raw[i].siteId]);
   const ord = bestOrder(pts, pinnedIdx.filter(i => i < (lock || 0)).length);
-  const now = tourKm(pts), best = tourKm(ord.map(k => pts[k]));
+  const now = tourKm(orig.map(st => S.sites[st.siteId]).filter(hasPin)), best = tourKm(ord.map(k => pts[k]));
   const ns = raw.slice(); ord.forEach((k, slot) => { ns[pinnedIdx[slot]] = raw[pinnedIdx[k]]; });
-  const changed = best < now - 0.05 && ns.some((x, i) => x !== raw[i]);
-  return { raw, ns: changed ? ns : raw, now, best: changed ? best : now, changed, nopin: raw.filter(st => !hasPin(S.sites[st.siteId])).map(st => S.sites[st.siteId]) };
+  const differs = ns.some((x, i) => x !== orig[i]);
+  const changed = differs && (raw !== orig || best < now - 0.05);
+  return { raw: orig, ns: changed ? ns : orig, now, best: changed ? best : now, changed, nopin: orig.filter(st => !hasPin(S.sites[st.siteId])).map(st => S.sites[st.siteId]) };
 }
 /* Stops that sit much closer to another route of the same kind than to anything on their own route. */
 function routeStrays(r) {
@@ -1943,10 +1949,10 @@ function checkRouteForm(r) {
     const strays = routeStrays(r), was = new Map(res.raw.map((st, i) => [st, i + 1]));
     const save = res.now - res.best;
     return `<p class="small muted" style="margin-top:0">Distance is straight-line from Yard 1, around the stops and back to the yard. Real roads are longer, but it’s a fair way to compare two orders.</p>
-      <label class="f">Keep the first stops where they are <span class="muted small">(e.g. sites with a deadline)</span></label>
-      <select id="ckLock">${[...Array(Math.min(stops.length, 20) + 1).keys()].map(n => `<option value="${n}" ${n === lock ? 'selected' : ''}>${n ? (n === 1 ? 'Keep stop 1 first' : `Keep stops 1–${n}`) : 'No, any order'}</option>`).join('')}</select>
+      <label class="f">Where to start <span class="muted small">(keep sites with a deadline first, or start far away and work back)</span></label>
+      <select id="ckLock"><option value="-1" ${lock === -1 ? 'selected' : ''}>Start at the farthest stop and work back toward the yard</option>${[...Array(Math.min(stops.length, 20) + 1).keys()].map(n => `<option value="${n}" ${n === lock ? 'selected' : ''}>${n ? (n === 1 ? 'Keep stop 1 first' : `Keep stops 1–${n}`) : 'No, any order'}</option>`).join('')}</select>
       <div class="card" style="margin-top:12px">${res.changed
-        ? `<b>Now: ${kmTxt(res.now)} · Suggested: ${kmTxt(res.best)}</b><br><span class="small">Saves about ${kmTxt(save)} (${Math.round(save / res.now * 100)}%), roughly ${driveMin(save)} min less driving per trip.</span>`
+        ? `<b>Now: ${kmTxt(res.now)} · Suggested: ${kmTxt(res.best)}</b><br><span class="small">${save > 0.05 ? `Saves about ${kmTxt(save)} (${Math.round(save / res.now * 100)}%), roughly ${driveMin(save)} min less driving per trip.` : save < -0.05 ? `About ${kmTxt(-save)} more driving than now, because of the stops you asked to keep first.` : 'About the same distance.'}</span>`
         : `<b>✓ This order already looks good (${kmTxt(res.now)}).</b> <span class="small muted">I couldn’t find a shorter one.</span>`}</div>
       ${res.changed ? `<p class="f" style="margin-bottom:4px"><b>Suggested order</b></p>${res.ns.map((st, i) => { const s = S.sites[st.siteId], w = was.get(st);
         return `<div class="small" style="padding:3px 0;${w !== i + 1 ? 'font-weight:600' : 'color:var(--muted,#667)'}">${i + 1}. ${esc(s.name)} <span class="muted">${w !== i + 1 ? `(was ${w})` : '(same)'}</span>${hasPin(s) ? '' : ' <span class="flag amber">no pin, left in place</span>'}</div>`; }).join('')}` : ''}
