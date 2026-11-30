@@ -1799,6 +1799,98 @@ function wireAllMap(p) {
   if (box.open) drawAllMap();
 }
 
+/* ---- Route order check ----
+   Distance is straight-line km from Yard 1, around the stops in order, and back to the yard. Roads add roughly a third,
+   but the comparison between two orders still holds. Sites with no map pin stay exactly where they are. */
+const hasPin = s => !!s && s.lat != null && s.lon != null;
+const kmBetween = (a, b) => metres(a, b) / 1000;
+function tourKm(pts) { let k = 0, prev = YARD; for (const q of pts) { k += kmBetween(prev, q); prev = q; } return k + kmBetween(prev, YARD); }
+function bestOrder(pts, lock) {            // returns indexes into pts; the first `lock` stay put
+  const n = pts.length; if (n - lock < 2) return pts.map((_, i) => i);
+  let ord = [...Array(lock).keys()], cur = lock ? pts[lock - 1] : YARD;
+  const left = new Set([...Array(n).keys()].slice(lock));
+  while (left.size) { let bi = -1, bd = Infinity; for (const j of left) { const d = kmBetween(cur, pts[j]); if (d < bd) { bd = d; bi = j; } } ord.push(bi); left.delete(bi); cur = pts[bi]; }
+  const len = o => tourKm(o.map(k => pts[k]));
+  let best = len(ord), better = true, guard = 0;
+  while (better && guard++ < 60) {
+    better = false;
+    for (let i = lock; i < n - 1; i++) for (let j = i + 1; j < n; j++) {        // flip a stretch of the route
+      const t = [...ord.slice(0, i), ...ord.slice(i, j + 1).reverse(), ...ord.slice(j + 1)], k = len(t);
+      if (k < best - 1e-6) { ord = t; best = k; better = true; }
+    }
+    for (let i = lock; i < n; i++) for (let j = lock; j < n; j++) {            // move one stop somewhere else
+      if (i === j) continue; const t = ord.slice(), [x] = t.splice(i, 1); t.splice(j, 0, x); const k = len(t);
+      if (k < best - 1e-6) { ord = t; best = k; better = true; }
+    }
+  }
+  return ord;
+}
+function routeCheck(r, lock) {
+  const raw = (r.stops || []).filter(st => S.sites[st.siteId]);
+  const pinnedIdx = raw.map((_, i) => i).filter(i => hasPin(S.sites[raw[i].siteId]));
+  const pts = pinnedIdx.map(i => S.sites[raw[i].siteId]);
+  const ord = bestOrder(pts, pinnedIdx.filter(i => i < (lock || 0)).length);
+  const now = tourKm(pts), best = tourKm(ord.map(k => pts[k]));
+  const ns = raw.slice(); ord.forEach((k, slot) => { ns[pinnedIdx[slot]] = raw[pinnedIdx[k]]; });
+  const changed = best < now - 0.05 && ns.some((x, i) => x !== raw[i]);
+  return { raw, ns: changed ? ns : raw, now, best: changed ? best : now, changed, nopin: raw.filter(st => !hasPin(S.sites[st.siteId])).map(st => S.sites[st.siteId]) };
+}
+/* Stops that sit much closer to another route of the same kind than to anything on their own route. */
+function routeStrays(r) {
+  const mine = (r.stops || []).map(x => S.sites[x.siteId]).filter(hasPin);
+  const others = S.routes.filter(x => x.id !== r.id && x.plan === r.plan && !x.archived && !x.temp);
+  const out = [];
+  for (const s of mine) {
+    let dIn = Infinity; for (const o of mine) if (o !== s) dIn = Math.min(dIn, kmBetween(s, o));
+    let dOut = Infinity, near = null;
+    for (const x of others) for (const st of x.stops || []) { const o = S.sites[st.siteId]; if (hasPin(o) && o.id !== s.id) { const d = kmBetween(s, o); if (d < dOut) { dOut = d; near = x; } } }
+    if (near && isFinite(dIn) && dOut < dIn / 2 && dIn - dOut > 1.5) out.push({ s, dIn, dOut, near });
+  }
+  return out;
+}
+const kmTxt = k => k < 10 ? k.toFixed(1) + ' km' : Math.round(k) + ' km';
+const driveMin = k => Math.round(k * 1.3 / 35 * 60);      // rough: roads ≈ 1.3× straight line, ≈ 35 km/h in town at night
+function checkRouteForm(r) {
+  const stops = (r.stops || []).filter(st => S.sites[st.siteId]);
+  let lock = 0, res;
+  const out = r.id && running().some(e => evRoutes(e).some(x => x.id === r.id));
+  const body = () => {
+    res = routeCheck(r, lock);
+    const strays = routeStrays(r), was = new Map(res.raw.map((st, i) => [st, i + 1]));
+    const save = res.now - res.best;
+    return `<p class="small muted" style="margin-top:0">Distance is straight-line from Yard 1, around the stops and back to the yard. Real roads are longer, but it’s a fair way to compare two orders.</p>
+      <label class="f">Keep the first stops where they are <span class="muted small">(e.g. sites with a deadline)</span></label>
+      <select id="ckLock">${[...Array(Math.min(stops.length, 20) + 1).keys()].map(n => `<option value="${n}" ${n === lock ? 'selected' : ''}>${n ? (n === 1 ? 'Keep stop 1 first' : `Keep stops 1–${n}`) : 'No, any order'}</option>`).join('')}</select>
+      <div class="card" style="margin-top:12px">${res.changed
+        ? `<b>Now: ${kmTxt(res.now)} · Suggested: ${kmTxt(res.best)}</b><br><span class="small">Saves about ${kmTxt(save)} (${Math.round(save / res.now * 100)}%), roughly ${driveMin(save)} min less driving per trip.</span>`
+        : `<b>✓ This order already looks good (${kmTxt(res.now)}).</b> <span class="small muted">I couldn’t find a shorter one.</span>`}</div>
+      ${res.changed ? `<p class="f" style="margin-bottom:4px"><b>Suggested order</b></p>${res.ns.map((st, i) => { const s = S.sites[st.siteId], w = was.get(st);
+        return `<div class="small" style="padding:3px 0;${w !== i + 1 ? 'font-weight:600' : 'color:var(--muted,#667)'}">${i + 1}. ${esc(s.name)} <span class="muted">${w !== i + 1 ? `(was ${w})` : '(same)'}</span>${hasPin(s) ? '' : ' <span class="flag amber">no pin, left in place</span>'}</div>`; }).join('')}` : ''}
+      ${res.nopin.length ? `<p class="small" style="margin-top:10px"><span class="flag amber">No map pin</span> ${res.nopin.map(s => esc(s.name)).join(', ')}: left where they are. Add a pin to include them.</p>` : ''}
+      ${strays.length ? `<p class="f" style="margin-bottom:4px"><b>Might fit better on another route</b></p>${strays.map(x => `<div class="small" style="padding:3px 0">${esc(x.s.name)}: nearest stop on this route is ${kmTxt(x.dIn)} away, but <b>${esc(x.near.label)}</b> has one ${kmTxt(x.dOut)} away.</div>`).join('')}
+        <p class="small muted">Use Move on the stop to switch it, if the crew and hours work.</p>` : ''}
+      ${res.changed && out ? '<p class="small"><span class="flag amber">Out right now</span> This route is in a running snow event, so the crew will see the new order straight away.</p>' : ''}`;
+  };
+  const d = dialog('Check stop order: ' + r.label, `<div id="ckBody">${body()}</div>`, [{ label: 'Close' }, { label: 'Use this order', cls: 'primary', run: async dd => {
+    if (!res.changed) return toast('Nothing to change', 'bad');
+    try { await backend.update('routes/' + r.id, { stops: res.ns }); dd.close(); toast('New stop order saved'); } catch (e) { toast(errText(e), 'bad'); }
+  } }]);
+  const useBtn = [...$$('#dlgF button')].find(x => x.textContent === 'Use this order');
+  const wire = () => { if (useBtn) useBtn.disabled = !res.changed; const sel = $('#ckLock', d); if (sel) sel.onchange = () => { lock = +sel.value; $('#ckBody', d).innerHTML = body(); wire(); }; };
+  wire();
+}
+function checkAllRoutes() {
+  const rows = S.routes.filter(x => !x.archived && !x.temp && PLANS[x.plan] && (x.stops || []).length > 1).map(r => {
+    const c = routeCheck(r, 0); return { r, c, save: c.now - c.best, strays: routeStrays(r).length };
+  }).sort((a, b) => b.save - a.save);
+  const tot = rows.reduce((t, x) => t + x.save, 0);
+  const d = dialog('Route order check', `<p class="small muted" style="margin-top:0">Straight-line km from Yard 1, around each route and back. Tap a route to see the suggested order and choose whether to use it.</p>
+    <div class="card"><b>${rows.filter(x => x.c.changed).length} of ${rows.length} routes could be shorter</b>${tot > 0.05 ? `<br><span class="small">About ${kmTxt(tot)} less in total, roughly ${driveMin(tot)} min of driving per full callout.</span>` : ''}</div>
+    ${rows.map(x => `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(x.r.label)}</b> <span class="muted small">${esc(PLANS[x.r.plan].short)} · ${(x.r.stops || []).length} stops · ${kmTxt(x.c.now)}</span><br>
+        ${x.c.changed ? `<span class="flag amber">Could save ${kmTxt(x.save)}</span>` : '<span class="flag green">Order looks good</span>'}${x.strays ? `<span class="flag amber">${x.strays} might fit another route</span>` : ''}${x.c.nopin.length ? `<span class="flag red">${x.c.nopin.length} no map pin</span>` : ''}</div>
+      <div class="row"><button class="btn sm" data-ck="${esc(x.r.id)}" type="button">Check</button></div></div>`).join('') || '<p class="muted">No routes with 2 or more stops.</p>'}`, [{ label: 'Close' }]);
+  $$('[data-ck]', d).forEach(b => b.onclick = () => { const r = S.routes.find(x => x.id === b.dataset.ck); d.close(); checkRouteForm(r); });
+}
 function routesTab(p) {
   const r = rsRoute ? S.routes.find(x => x.id === rsRoute && !x.archived) : null;
   if (!r) {
@@ -1808,7 +1900,8 @@ function routesTab(p) {
     p.innerHTML = `<div class="card noprint"><label class="f" for="rsFind" style="margin-top:0">Find a site</label>
         <input id="rsFind" placeholder="Site name, client or address" value="${esc(rsFind)}" autocomplete="off">
         <div id="rsHits">${q ? (hits.map(s => `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(s.name)}</b> <span class="muted small">${esc(s.owner || '')} · ${addrList(s.addresses).map(esc).join(' / ')}</span></div>
-          <div class="row">${S.routes.filter(x => !x.archived && (x.stops || []).some(y => y.siteId === s.id)).map(x => `<button class="btn sm" data-open="${esc(x.id)}" type="button" style="border-color:${esc(x.color || '#1d5fa8')}">${esc(PLANS[x.plan].short)} · ${esc(x.label)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>`).join('') || '<p class="small muted">No sites match.</p>') : ''}</div></div>` + allMapHTML() +
+          <div class="row">${S.routes.filter(x => !x.archived && (x.stops || []).some(y => y.siteId === s.id)).map(x => `<button class="btn sm" data-open="${esc(x.id)}" type="button" style="border-color:${esc(x.color || '#1d5fa8')}">${esc(PLANS[x.plan].short)} · ${esc(x.label)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>`).join('') || '<p class="small muted">No sites match.</p>') : ''}</div>
+        <p class="row" style="margin:10px 0 0"><button class="btn sm" id="rsCheckAll" type="button">🧭 Check stop order on all routes</button></p></div>` + allMapHTML() +
       ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].map(pl => {
         const list = S.routes.filter(x => x.plan === pl && !x.archived);
         const allHidden = list.length && list.every(x => x.hidden);
@@ -1830,6 +1923,7 @@ function routesTab(p) {
       setHidden(S.routes.filter(x => x.plan === b.dataset.hideall && !x.archived).map(x => x.id), b.dataset.to === 'hide')));
     $$('[data-unarch]', p).forEach(b => b.onclick = () => backend.update('routes/' + b.dataset.unarch, { archived: false, hidden: true }).then(() => toast('Route restored (hidden from crews until you show it)')).catch(e => toast(errText(e), 'bad')));
     $$('[data-delrt]', p).forEach(b => twoTap(b, 'Tap again: deletes it and its visits', () => deleteRoute(b.dataset.delrt)));
+    $('#rsCheckAll').onclick = checkAllRoutes;
     wireAllMap(p);
     return;
   }
@@ -1846,7 +1940,7 @@ function routesTab(p) {
         ${s.site.deadline ? `<span class="flag red">${esc(s.site.deadline)}</span>` : ''}${s.site.pinExact === false ? '<span class="flag amber">pin estimated</span>' : ''}${contractTag(s.site) ? `<span class="flag amber">${esc(contractTag(s.site))}: crews don’t see it yet</span>`.replace('yet', /^Ended/.test(contractTag(s.site)) ? 'any more' : 'yet') : ''}</div>
       <div class="row"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-dn="${i}" ${i < stops.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button>
         <button class="btn sm" data-ed="${i}" type="button">Edit</button><button class="btn sm" data-mv="${i}" type="button">Move</button><button class="btn sm danger" data-rm="${i}" type="button">Remove</button></div></div>`).join('') || '<p class="muted" style="padding:12px">No stops yet.</p>'}</div>
-    <p class="row"><button class="btn primary" id="addStop" type="button">+ Add a site to this route</button></p>`;
+    <p class="row"><button class="btn primary" id="addStop" type="button">+ Add a site to this route</button>${stops.length > 2 ? '<button class="btn" id="ckOrder" type="button">🧭 Check stop order</button>' : ''}</p>`;
   const setStops = (ns, msg) => backend.update('routes/' + r.id, { stops: ns }).then(() => toast(msg || 'Saved')).catch(e => toast(errText(e), 'bad'));
   const raw = (r.stops || []).filter(st => S.sites[st.siteId]);
   $$('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up, ns = raw.slice(); [ns[i - 1], ns[i]] = [ns[i], ns[i - 1]]; setStops(ns, 'Moved up'); });
@@ -1855,6 +1949,7 @@ function routesTab(p) {
   $$('[data-ed]').forEach(b => b.onclick = () => siteForm(r, +b.dataset.ed));
   $$('[data-mv]').forEach(b => b.onclick = () => moveForm(r, +b.dataset.mv));
   $('#addStop').onclick = () => addForm(r);
+  if ($('#ckOrder')) $('#ckOrder').onclick = () => checkRouteForm(r);
   $('#editRoute').onclick = () => routeForm(r);
   const box = $('#rsBody .mapbox'), draw = () => drawRouteMap($('#rmap'), stops, { key: 'office-' + r.id, color: r.color });
   let was = box.open;
