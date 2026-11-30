@@ -1883,7 +1883,8 @@ function siteFields(s, st, noHours) {
     <p class="row" style="margin:0 0 6px"><button class="btn sm" id="sFind" type="button">📍 Find the address on the map</button><button class="btn sm" id="sShow" type="button">${s.lat != null ? 'Show / move the pin' : 'Drop a pin myself'}</button></p>
     <div id="sMapPrev" class="rmap" style="height:260px" hidden></div><div class="small muted" id="sMapHelp" hidden>Drag the pin, or tap the map, to put it on the exact spot (the entrance crews use).</div>
     <input id="sPin" placeholder="Or paste a Google Maps link, or “lat, lon”" value="${s.lat != null ? `${s.lat}, ${s.lon}` : ''}" style="margin-top:6px">
-    <div class="small muted">Short “maps.app.goo.gl” links can’t be read here: open the link, then copy the long address from the browser bar.</div>
+    <div class="small muted">Easiest: in Google Maps, <b>right-click the spot</b> (or press and hold on a phone) and tap the numbers at the top to copy them, then paste here.
+      Long Google Maps links work too. Short “maps.app.goo.gl” share links can’t be read: open the link, then copy the long address from the browser bar. Or tap 📍 Find the address on the map.</div>
     ${noHours ? '' : `<div class="two"><div><label class="f">Planned hrs (this route)</label><input id="sLo" inputmode="decimal" value="${st.lo ?? ''}"></div><div><label class="f">Up to hrs (if a range)</label><input id="sHi" inputmode="decimal" value="${st.hi ?? ''}"></div></div>`}
     <label class="f">Services included per month <span class="muted small">(from the contract; leave blank if unlimited. Visits past this are flagged extra billing)</span></label>
     ${(mm => `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${Object.entries(SVC).map(([k, l]) => `<div><label class="small" for="sMax-${k}">${l}</label><input id="sMax-${k}" inputmode="numeric" value="${mm[k] ?? ''}" placeholder="—"></div>`).join('')}</div>`)(s.monthMax && typeof s.monthMax === 'object' ? s.monthMax : {})}
@@ -1896,7 +1897,7 @@ function siteFields(s, st, noHours) {
 }
 function readSite(old) {
   const pin = $('#sPin').value.trim(), ll = pin ? parseLatLon(pin) : null;
-  if (pin && !ll) { toast('Couldn’t read that map pin. Paste the long Google Maps link or “lat, lon”.', 'bad'); return null; }
+  if (pin && !ll) { toast(/goo\.gl|maps\.app/i.test(pin) ? 'Short share links can’t be read: open it, copy the long link from the browser bar, or right-click the spot in Google Maps and copy the numbers.' : 'Couldn’t read that map pin. In Google Maps, right-click the spot and copy the numbers at the top, then paste them here.', 'bad'); return null; }
   const name = $('#sName').value.trim(); if (!name) { toast('Site name is needed', 'bad'); return null; }
   const dms = id => $(id) && $(id).value ? new Date($(id).value + 'T00:00').getTime() : null, from = dms('#sFrom'), to = dms('#sTo');
   if (from && to && to < from) { toast('The contract end date is before the start date', 'bad'); return null; }

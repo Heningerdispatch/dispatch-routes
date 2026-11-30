@@ -43,12 +43,22 @@ export function legs(stops) {
   return out;
 }
 /* Read a Google Maps link or "lat, lon" text and return coordinates, or null. Short maps.app.goo.gl links can't be read here. */
+// Reads a map pin from almost anything Google Maps gives you: a long link (…@51.04,-114.07…, …!3d…!4d…, ?q=…, /search/…, /place/…),
+// "lat, lon" or "lat lon", or degrees/minutes/seconds (51°02'40.9"N 114°04'18.8"W). Alberta only, so a missing minus on the longitude is fixed.
 export function parseLatLon(text) {
-  const s = String(text || '');
-  let m = s.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/) || s.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/) || s.match(/[?&](?:query|q|ll|center|destination)=(-?\d+\.\d+)(?:,|%2C)\s*(-?\d+\.\d+)/) || s.match(/^\s*(-?\d{1,2}\.\d+)\s*,\s*(-?\d{2,3}\.\d+)\s*$/);
-  if (!m) return null;
-  const lat = +m[1], lon = +m[2];
-  return (lat > 40 && lat < 60 && lon < -100 && lon > -125) ? { lat, lon } : null;
+  let s = String(text || '').trim();
+  try { s = decodeURIComponent(s.replace(/\+/g, ' ')); } catch (e) {}
+  const ok = (lat, lon) => { lat = +lat; lon = +lon; if (lon > 100 && lon < 125) lon = -lon; return (lat > 40 && lat < 60 && lon < -100 && lon > -125) ? { lat: +lat.toFixed(6), lon: +lon.toFixed(6) } : null; };
+  // degrees, minutes, seconds
+  const dms = s.match(/(\d{2})°\s*(\d{1,2})['′]\s*([\d.]+)?["″]?\s*([NS])[\s,]+(\d{2,3})°\s*(\d{1,2})['′]\s*([\d.]+)?["″]?\s*([EW])/i);
+  if (dms) { const v = (d, m, x, h) => (+d + +m / 60 + (+x || 0) / 3600) * (/[SW]/i.test(h) ? -1 : 1); return ok(v(dms[1], dms[2], dms[3], dms[4]), v(dms[5], dms[6], dms[7], dms[8])); }
+  const pats = [/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/, /@(-?\d+\.\d+),\s*(-?\d+\.\d+)/, /[?&](?:query|q|ll|center|destination|daddr)=(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/,
+    /\/(?:search|place|dir)\/(-?\d+\.\d+)\s*,\s*(-?\d+\.\d+)/, /^\s*(-?\d{2}\.\d+)\s*[,;\s]\s*(-?\d{2,3}\.\d+)\s*$/];
+  for (const re of pats) { const m = s.match(re); if (m) { const r = ok(m[1], m[2]); if (r) return r; } }
+  // last try: the first pair of decimal numbers that looks like a spot in Alberta
+  const nums = s.match(/-?\d{2,3}\.\d{3,}/g) || [];
+  for (let i = 0; i < nums.length - 1; i++) { const r = ok(nums[i], nums[i + 1]); if (r) return r; }
+  return null;
 }
 
 /* Weather stamp from Environment Canada (free, open data): current conditions at the nearest reporting city
