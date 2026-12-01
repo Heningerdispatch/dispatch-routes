@@ -67,8 +67,8 @@ function start() {
     running().forEach(e => ensureVisits(e.id)); if (S.viewEventId) ensureVisits(S.viewEventId);
     draw();
   }, fail));
-  S.unsubs.push(backend.watchList('routes', [], rs => { S.routes = rs.sort((a, b) => (a.order || 0) - (b.order || 0)); draw(); }, fail));
-  S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); draw(); }, fail));
+  S.unsubs.push(backend.watchList('routes', [], rs => { S.routes = rs.sort((a, b) => (a.order || 0) - (b.order || 0)); draw(); syncAllSiteRoutes(); }, fail));
+  S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); draw(); syncAllSiteRoutes(); }, fail));
   S.unsubs.push(backend.watchList('people', [], ps => { S.people = ps.sort((a, b) => a.name.localeCompare(b.name)); draw(); }, fail));
   // Client calls from the last 45 days, and this month's site visits (to count services per site for contracts with a monthly limit).
   S.unsubs.push(backend.watch('settings/company', d => { S.company = d || {}; if (S.tab === 'data') draw(); }));
@@ -1883,6 +1883,37 @@ function wireAllMap(p) {
   if (box.open) drawAllMap();
 }
 
+/* ---- "All sites" check routes ----
+   A site-check route marked allSites keeps itself filled with every site that's on a regular route, except on-call sites.
+   The office app keeps it up to date: new sites are added at the end, sites taken off every route (or set to on call) drop off. */
+function allSitesWanted() {
+  const seen = new Set(), out = [];
+  for (const r of S.routes) if (!r.archived && !r.temp && r.plan !== 'checks' && PLANS[r.plan])
+    for (const st of r.stops || []) { const s = S.sites[st.siteId]; if (s && !s.onCall && !seen.has(s.id)) { seen.add(s.id); out.push(s.id); } }
+  return out;
+}
+function allSitesStops(r) {
+  const want = allSitesWanted(), wset = new Set(want), cur = (r.stops || []).filter(st => wset.has(st.siteId)), have = new Set(cur.map(st => st.siteId));
+  return [...cur, ...want.filter(id => !have.has(id)).map(id => ({ siteId: id, lo: null, hi: null }))];
+}
+let allSyncT = null;
+function syncAllSiteRoutes() {
+  clearTimeout(allSyncT);
+  allSyncT = setTimeout(() => {
+    // only once routes and sites have both loaded, so a half-loaded list never empties the route
+    if (!Object.keys(S.sites).length || !S.routes.some(r => r.plan !== 'checks' && (r.stops || []).length)) return;
+    for (const r of S.routes.filter(x => x.allSites && !x.archived)) {
+      const next = allSitesStops(r), old = r.stops || [];
+      if (next.length !== old.length || next.some((st, i) => st.siteId !== old[i].siteId)) backend.update('routes/' + r.id, { stops: next }).catch(() => {});
+    }
+  }, 1500);
+}
+async function newAllSitesRoute() {
+  const id = 'checks-all-sites' + (S.routes.some(r => r.id === 'checks-all-sites') ? '-' + Date.now().toString(36) : '');
+  const r = { label: 'All sites (not on call)', plan: 'checks', area: 'Every site on a route', color: '#0f8a7a', members: [], crewLabel: '', allSites: true, order: Math.max(0, ...S.routes.map(x => x.order || 0)) + 1 };
+  try { await backend.set('routes/' + id, { ...r, stops: allSitesStops(r) }); rsPlan = 'checks'; lsSet('dr-rs-plan', 'checks'); rsRoute = id; lsSet('dr-rs-route', id); toast(`Route made with ${allSitesWanted().length} sites`); }
+  catch (e) { toast(errText(e), 'bad'); }
+}
 /* ---- Route order check ----
    Distance is straight-line km from Yard 1, around the stops in order, and back to the yard. Roads add roughly a third,
    but the comparison between two orders still holds. Sites with no map pin stay exactly where they are. */
@@ -2010,13 +2041,14 @@ function routesTab(p) {
         const list = S.routes.filter(x => x.plan === pl && !x.archived);
         const allHidden = list.length && list.every(x => x.hidden);
         return `<div class="row" style="justify-content:space-between;margin-top:14px"><h2 style="margin:0">${esc(PLANS[pl].label)}${allHidden ? ' <span class="flag amber">Hidden from crews</span>' : ''}</h2>
-          <div class="row">${list.length ? `<button class="btn sm" data-hideall="${pl}" data-to="${allHidden ? 'show' : 'hide'}" type="button">${allHidden ? 'Show all' : 'Hide all'}</button>` : ''}<button class="btn sm" data-new="${pl}" type="button">+ New route</button></div></div>
+          <div class="row">${list.length ? `<button class="btn sm" data-hideall="${pl}" data-to="${allHidden ? 'show' : 'hide'}" type="button">${allHidden ? 'Show all' : 'Hide all'}</button>` : ''}${pl === 'checks' && !list.some(x => x.allSites) ? '<button class="btn sm" id="rsAllSites" type="button">+ All sites (not on call)</button>' : ''}<button class="btn sm" data-new="${pl}" type="button">+ New route</button></div></div>
           <div class="grid" style="margin-top:8px">${list.map(routeOverviewCard).join('') || '<p class="muted">No routes yet.</p>'}</div>`;
       }).join('') + archivedHTML();
     const f = $('#rsFind');
     f.oninput = () => { rsFind = f.value; const pos = f.selectionStart; drawNowForce(); const g = $('#rsFind'); if (g) { g.focus(); g.setSelectionRange(pos, pos); } };
     $$('[data-open]', p).forEach(b => b.onclick = () => { rsRoute = b.dataset.open; lsSet('dr-rs-route', rsRoute); window.scrollTo(0, 0); drawNow(); });
     $$('[data-new]', p).forEach(b => b.onclick = () => { rsPlan = b.dataset.new; lsSet('dr-rs-plan', rsPlan); routeForm(null); });
+    if ($('#rsAllSites', p)) $('#rsAllSites', p).onclick = newAllSitesRoute;
     const busy = new Set(running().flatMap(e => evRoutes(e).map(x => x.id)));
     const setHidden = async (ids, hide) => {
       if (hide && ids.some(id => busy.has(id))) return toast('A route in a running snow event can’t be hidden. End that event first.', 'bad');
@@ -2044,7 +2076,7 @@ function routesTab(p) {
         ${s.site.deadline ? `<span class="flag red">${esc(s.site.deadline)}</span>` : ''}${s.site.pinExact === false ? '<span class="flag amber">pin estimated</span>' : ''}${contractTag(s.site) ? `<span class="flag amber">${esc(contractTag(s.site))}: crews don’t see it yet</span>`.replace('yet', /^Ended/.test(contractTag(s.site)) ? 'any more' : 'yet') : ''}</div>
       <div class="row"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-dn="${i}" ${i < stops.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button>
         <button class="btn sm" data-ed="${i}" type="button">Edit</button><button class="btn sm" data-mv="${i}" type="button">Move</button><button class="btn sm danger" data-rm="${i}" type="button">Remove</button></div></div>`).join('') || '<p class="muted" style="padding:12px">No stops yet.</p>'}</div>
-    <p class="row"><button class="btn primary" id="addStop" type="button">+ Add a site to this route</button>${stops.length > 2 ? '<button class="btn" id="ckOrder" type="button">🧭 Check stop order</button>' : ''}</p>`;
+    <p class="row">${r.allSites ? '<span class="small muted" style="flex-basis:100%">This route fills itself with every site on a route, except on-call sites. New sites are added at the end; use Check stop order to put them in a good spot.</span>' : ''}<button class="btn primary" id="addStop" type="button">+ Add a site to this route</button>${stops.length > 2 ? '<button class="btn" id="ckOrder" type="button">🧭 Check stop order</button>' : ''}</p>`;
   const setStops = (ns, msg) => backend.update('routes/' + r.id, { stops: ns }).then(() => toast(msg || 'Saved')).catch(e => toast(errText(e), 'bad'));
   const raw = (r.stops || []).filter(st => S.sites[st.siteId]);
   $$('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up, ns = raw.slice(); [ns[i - 1], ns[i]] = [ns[i], ns[i - 1]]; setStops(ns, 'Moved up'); });
@@ -2266,6 +2298,7 @@ function routeForm(r) {
     <div class="two"><div><label class="f">Starts from</label><select id="rB"><option value="">Automatic (sanding: sand yard, others: Yard 1)</option><option value="yard" ${r.base === 'yard' ? 'selected' : ''}>${esc(YARD.name)}</option><option value="sand" ${r.base === 'sand' ? 'selected' : ''}>${esc(SAND_YARD.name)}</option></select></div>
       <div><label class="f">Lots per load <span class="muted small">(sand yard only)</span></label><input id="rPer" type="number" min="1" max="20" inputmode="numeric" value="${esc(r.perLoad || '')}" placeholder="4"></div></div>
     <p class="small muted" style="margin-top:2px">Used for the crew’s directions and the stop-order check. Crews decide when to fill up; it isn’t added to their stops.</p>
+    <div id="rAllW" ${r.plan === 'checks' ? '' : 'hidden'}><label class="f">Sites on this route</label><select id="rAll"><option value="">I pick the sites</option><option value="1" ${r.allSites ? 'selected' : ''}>Every site on a route, except on-call (kept up to date)</option></select></div>
     <label class="f">Usual crew (they see this route first)</label><div class="checks">${crew.map(p => `<label><input type="checkbox" value="${p.id}" ${(r.members || []).includes(p.id) ? 'checked' : ''}>${esc(p.name)}</label>`).join('')}</div>
     ${isNew ? '' : `<p class="small muted">To retire a route, use “Archive route”: it disappears for crews but stays in old reports.${canDeleteEvents() ? ' “Delete route” removes it for good, including its visits in old reports.' : ''}</p>`}`,
     [{ label: 'Cancel' }, ...(isNew ? [] : [{ label: 'Archive route', cls: 'danger', two: 'Tap again to archive', run: async d => { await backend.update('routes/' + r.id, { archived: true }).catch(e => toast(errText(e), 'bad')); d.close(); rsRoute = null; lsSet('dr-rs-route', null); } }]),
@@ -2274,7 +2307,7 @@ function routeForm(r) {
         const label = $('#rL').value.trim(); if (!label) return toast('Route name is needed', 'bad');
         const members = $$('#dlgB .checks input:checked').map(i => i.value);
         const crewLabel = members.map(id => first(id)).join(members.length > 2 ? ', ' : ' & ').replace(/, ([^,]*)$/, ' & $1');
-        const data = { label, area: $('#rA').value.trim(), machine: $('#rM').value.trim(), color: $('#rC').value, members, crewLabel, plan: $('#rP').value, base: $('#rB').value, perLoad: +$('#rPer').value || null };
+        const data = { label, area: $('#rA').value.trim(), machine: $('#rM').value.trim(), color: $('#rC').value, members, crewLabel, plan: $('#rP').value, base: $('#rB').value, perLoad: +$('#rPer').value || null, allSites: $('#rP').value === 'checks' && $('#rAll').value === '1' };
         if (!isNew && data.plan !== r.plan && running().some(e => (e.routes || []).includes(r.id))) return toast('This route is in a running snow event. End it (or take the route out) before changing its type.', 'bad');
         try {
           if (isNew) { const id = data.plan + '-' + slug(label); await backend.set('routes/' + id, { ...data, order: Math.max(0, ...S.routes.map(x => x.order || 0)) + 1, stops: [] }); rsRoute = id; lsSet('dr-rs-route', id); }
@@ -2283,6 +2316,7 @@ function routeForm(r) {
           d.close(); toast(!isNew && data.plan !== r.plan ? `Route moved to ${PLANS[data.plan].label}` : 'Route saved');
         } catch (e) { toast(errText(e), 'bad'); }
       } }]);
+  $('#rP').addEventListener('change', () => { $('#rAllW').hidden = $('#rP').value !== 'checks'; });
 }
 
 /* ---------- People & PINs ---------- */
