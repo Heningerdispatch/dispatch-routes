@@ -188,6 +188,8 @@ const smapCache = {};
 function wireSiteMaps() {
   $$('[data-smap]').forEach(b => b.onclick = () => { const id = b.dataset.smap, st = S.sites[id] || {};
     mapViewer(st.name || 'Site map', async () => { const c = smapCache[id]; if (!c || c.at !== st.mapAt) smapCache[id] = { at: st.mapAt, list: await loadSiteMaps(p => backend.get(p), st) }; return smapCache[id].list; }); });
+  $$('[data-smapfile]').forEach(b => b.onclick = () => { const st = S.sites[b.dataset.smapfile] || {};
+    mapViewer(st.name || 'Site map', async () => 'maps/' + encodeURIComponent(st.mapFile)); });
 }
 const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
 
@@ -274,7 +276,7 @@ function showPreview() {
     <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${stops.map(s => { const site = s.site;
       return `<li class="stop"><span class="num">${s.n}</span><div class="body"><div class="nm">${esc(site.name)}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
         ${addrList(site.addresses).length ? `<ul class="addrs">${addrList(site.addresses).map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${noteHTML(site)}
-        <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div></div></li>`; }).join('')}</ol>
+        <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? (/\.pdf$/i.test(site.mapFile) ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : `<button type="button" class="link" data-smapfile="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>`) : ''}</div></div></li>`; }).join('')}</ol>
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
     ${mapBox(true, false)}`;
   $('#pvBack').onclick = () => { preview = null; window.scrollTo(0, 0); render(); };
@@ -395,7 +397,7 @@ function stopHTML(s, vs, open, next, checks) {
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
     <div class="nm">${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     ${checks ? `<div class="cws">${crewWorkHTML(s.siteId, checks.crewsOut)}</div>` : ''}${addrs}${noteHTML(site)}
-    <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : ''}</div>
+    <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? (/\.pdf$/i.test(site.mapFile) ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : `<button type="button" class="link" data-smapfile="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>`) : ''}</div>
     ${act}</div></li>`;
 }
 

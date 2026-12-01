@@ -249,33 +249,69 @@ export const loadSiteMaps = (get, site) => Promise.all(mapDocIds(site).map(id =>
 export async function mapViewer(title, load) {
   let ov = document.getElementById('smapView'); if (ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'smapView';
-  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#111;color:#fff;display:flex;flex-direction:column';
-  ov.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;background:#1f2a36">
+  // Full-screen, padded clear of the notch/status bar so Close is always tappable; browser pinch-zoom is
+  // blocked here (touch-action) and handled on the map itself, so the whole screen never blows up.
+  ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#111;color:#fff;display:flex;flex-direction:column;touch-action:pan-x pan-y;overscroll-behavior:contain';
+  const btn = 'font-size:1.3rem;min-width:48px;min-height:44px;border-radius:8px;border:0';
+  ov.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));background:#1f2a36">
+      <button type="button" data-x aria-label="Back to the route" style="${btn};font-size:1rem;padding:0 14px;font-weight:700;background:#f5b301;color:#111">‹ Back</button>
       <b style="flex:1;font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🗺 ${esc(title)}</b>
-      <button type="button" data-z="-1" style="font-size:1.3rem;min-width:44px;min-height:40px;border-radius:8px;border:0">−</button>
-      <button type="button" data-z="1" style="font-size:1.3rem;min-width:44px;min-height:40px;border-radius:8px;border:0">+</button>
-      <button type="button" data-x style="font-size:1rem;min-height:40px;padding:0 14px;border-radius:8px;border:0;font-weight:700">Close</button></div>
+      <button type="button" data-z="-1" aria-label="Zoom out" style="${btn}">−</button>
+      <button type="button" data-z="1" aria-label="Zoom in" style="${btn}">+</button></div>
     <div style="padding:6px 12px;background:#1f2a36;font-size:.9rem;border-top:1px solid #33404d">${legendHTML()}</div>
-    <div id="smapBox" style="flex:1;overflow:auto;-webkit-overflow-scrolling:touch;display:flex;align-items:flex-start;justify-content:center"><p style="padding:20px">Loading the map…</p></div>`;
+    <div id="smapBox" style="flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain"><p style="padding:20px">Loading the map…</p></div>
+    <button type="button" data-x style="position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));${btn};padding:0 18px;font-size:1.05rem;font-weight:700;background:#f5b301;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.5)">✕ Close map</button>`;
   document.body.appendChild(ov);
-  const close = () => { ov.remove(); window.removeEventListener('popstate', close); };
-  ov.querySelector('[data-x]').onclick = () => { if (history.state && history.state.smap) history.back(); else close(); };
+  const noGesture = e => e.preventDefault();   // iPhone: stop Safari's own page zoom while the map is open
+  document.addEventListener('gesturestart', noGesture);
+  const onKey = e => { if (e.key === 'Escape') shut(); };
+  const close = () => { ov.remove(); window.removeEventListener('popstate', close); document.removeEventListener('gesturestart', noGesture); document.removeEventListener('keydown', onKey); window.removeEventListener('resize', size); };
+  const shut = () => { if (history.state && history.state.smap) history.back(); else close(); };
+  ov.querySelectorAll('[data-x]').forEach(b => b.onclick = shut);
+  document.addEventListener('keydown', onKey);
   history.pushState({ smap: true }, ''); window.addEventListener('popstate', close);   // phone back button closes the map
-  let z = 1;
+  const box = ov.querySelector('#smapBox');
+  let z = 1, cur = 0, list = [];
+  // z = 1 fits the whole map on screen; zooming makes it larger than the screen and scrollable
+  const size = () => {
+    const img = box.querySelector('img'); if (!img || !img.naturalWidth) return;
+    const fit = Math.min(box.clientWidth / img.naturalWidth, box.clientHeight / img.naturalHeight);
+    img.style.width = Math.round(img.naturalWidth * fit * z) + 'px'; img.style.height = 'auto';
+    img.style.margin = z === 1 ? '0 auto' : '0';
+  };
+  const zoomTo = (nz, cx, cy) => {   // keep the point under the finger/centre in place
+    nz = Math.max(1, Math.min(5, nz)); if (nz === z) return;
+    cx = cx ?? box.clientWidth / 2; cy = cy ?? box.clientHeight / 2;
+    const fx = (box.scrollLeft + cx) / Math.max(1, box.scrollWidth), fy = (box.scrollTop + cy) / Math.max(1, box.scrollHeight);
+    z = nz; size();
+    box.scrollLeft = fx * box.scrollWidth - cx; box.scrollTop = fy * box.scrollHeight - cy;
+  };
+  ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => zoomTo(z * (+b.dataset.z > 0 ? 1.5 : 1 / 1.5)));
+  // Two-finger pinch zooms just the map
+  let pinch = null;
+  const dist = t => Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  box.addEventListener('touchstart', e => { if (e.touches.length === 2) { const r = box.getBoundingClientRect(); pinch = { d: dist(e.touches), z, cx: (e.touches[0].clientX + e.touches[1].clientX) / 2 - r.left, cy: (e.touches[0].clientY + e.touches[1].clientY) / 2 - r.top }; } }, { passive: true });
+  box.addEventListener('touchmove', e => { if (pinch && e.touches.length === 2) { e.preventDefault(); zoomTo(pinch.z * dist(e.touches) / pinch.d, pinch.cx, pinch.cy); } }, { passive: false });
+  box.addEventListener('touchend', e => { if (e.touches.length < 2) pinch = null; });
+  let lastTap = 0;   // double-tap: zoom in, or back to fit
+  box.addEventListener('click', e => { const now = Date.now(); if (now - lastTap < 300) { const r = box.getBoundingClientRect(); z > 1 ? (z = 1, size()) : zoomTo(2.5, e.clientX - r.left, e.clientY - r.top); lastTap = 0; } else lastTap = now; });
+  window.addEventListener('resize', size);
+  const show = i => {
+    cur = i; z = 1;
+    box.innerHTML = `<img src="${list[i].img}" alt="Site map" style="display:block;max-width:none;user-select:none;-webkit-user-select:none">`;
+    const img = box.querySelector('img'); img.onload = size; if (img.complete) size();
+    ov.querySelectorAll('[data-mt]').forEach(b => { const on = +b.dataset.mt === i; b.style.background = on ? '#f5b301' : '#e9edf1'; b.style.color = '#111'; });
+  };
   try {
-    const got = await load(), list = Array.isArray(got) ? got : got ? [{ img: got, label: '' }] : [], box = ov.querySelector('#smapBox');
+    const got = await load(); list = Array.isArray(got) ? got : got ? [{ img: got, label: '' }] : [];
+    if (!ov.isConnected) return;
     if (!list.length) { box.innerHTML = '<p style="padding:20px">No map for this site yet.</p>'; return; }
     if (list.length > 1) {   // tabs for each map, e.g. one per building
       const tabs = document.createElement('div'); tabs.style.cssText = 'display:flex;gap:6px;padding:8px 12px;background:#1f2a36;overflow-x:auto;border-top:1px solid #33404d';
       tabs.innerHTML = list.map((m, i) => `<button type="button" data-mt="${i}" style="min-height:38px;padding:0 12px;border-radius:8px;border:0;white-space:nowrap;font-weight:700">${esc(m.label || 'Map ' + (i + 1))}</button>`).join('');
       box.before(tabs);
     }
-    const show = i => {
-      box.innerHTML = `<img src="${list[i].img}" alt="Site map" style="width:${z * 100}%;height:auto;display:block;max-width:none">`;
-      ov.querySelectorAll('[data-mt]').forEach(b => { const on = +b.dataset.mt === i; b.style.background = on ? '#f5b301' : '#e9edf1'; b.style.color = '#111'; });
-    };
     ov.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => show(+b.dataset.mt));
-    ov.querySelectorAll('[data-z]').forEach(b => b.onclick = () => { z = Math.max(1, Math.min(4, z + +b.dataset.z)); const img = box.querySelector('img'); if (img) img.style.width = (z * 100) + '%'; });
     show(0);
-  } catch (e) { ov.querySelector('#smapBox').innerHTML = '<p style="padding:20px">The map needs signal to load the first time.</p>'; }
+  } catch (e) { if (ov.isConnected) box.innerHTML = '<p style="padding:20px">The map needs signal to load the first time.</p>'; }
 }

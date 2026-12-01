@@ -1,6 +1,6 @@
 // Offline support: keeps the app's own files and the Firebase library on the phone.
 // Own files: network first (so updates arrive), cached copy when there's no signal. Firebase library: cache first.
-const CACHE = 'dispatch-routes-v2';
+const CACHE = 'dispatch-routes-v3';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const SHELL = ['./', './index.html', './admin.html', './app.css', './backend.js', './backend-firebase.js', './firebase-config.js',
   './common.js', './crew.js', './admin.js', './manifest.webmanifest', './admin.webmanifest', './setup.html', './icon-192.png', './icon-512.png',
