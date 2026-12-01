@@ -41,6 +41,8 @@ export function addrList(addresses) {
 }
 export const siteQ = s => s.q || ((s.lat != null && s.lon != null) ? `${s.lat},${s.lon}` : encodeURIComponent((addrList(s.addresses)[0] || s.name) + ', AB'));
 export const mapLink = s => `https://www.google.com/maps/search/?api=1&query=${siteQ(s)}`;
+// Driving directions from wherever the phone is right now (Google Maps uses the phone's location as the start).
+export const driveLink = s => `https://www.google.com/maps/dir/?api=1&destination=${siteQ(s)}&travelmode=driving`;
 /* Google Maps directions in legs of up to 10 points: yard -> stops -> (last leg back to yard is left out). */
 export function legs(stops, base = YARD) {
   const pts = [base.q, ...stops.map(siteQ)], out = [];
