@@ -252,15 +252,16 @@ export async function mapViewer(title, load) {
   // Full-screen, padded clear of the notch/status bar so Close is always tappable; browser pinch-zoom is
   // blocked here (touch-action) and handled on the map itself, so the whole screen never blows up.
   ov.style.cssText = 'position:fixed;inset:0;z-index:9999;background:#111;color:#fff;display:flex;flex-direction:column;touch-action:pan-x pan-y;overscroll-behavior:contain';
-  const btn = 'font-size:1.3rem;min-width:48px;min-height:44px;border-radius:8px;border:0';
+  const btn = 'font-size:1.3rem;min-width:48px;min-height:44px;border-radius:10px;border:2px solid #fff;font-weight:800;cursor:pointer;box-shadow:0 2px 6px rgba(0,0,0,.45)';
+  const zbtn = btn + ';background:#1d5fa8;color:#fff;font-size:1.6rem;line-height:1';
   ov.innerHTML = `<div style="display:flex;align-items:center;gap:8px;padding:10px 12px;padding-top:max(10px,env(safe-area-inset-top));padding-left:max(12px,env(safe-area-inset-left));padding-right:max(12px,env(safe-area-inset-right));background:#1f2a36">
-      <button type="button" data-x aria-label="Back to the route" style="${btn};font-size:1rem;padding:0 14px;font-weight:700;background:#f5b301;color:#111">‹ Back</button>
+      <button type="button" data-x aria-label="Back to the route" style="${btn};font-size:1.05rem;padding:0 16px;background:#f5b301;color:#111;border-color:#111">‹ Back</button>
       <b style="flex:1;font-size:1.05rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">🗺 ${esc(title)}</b>
-      <button type="button" data-z="-1" aria-label="Zoom out" style="${btn}">−</button>
-      <button type="button" data-z="1" aria-label="Zoom in" style="${btn}">+</button></div>
+      <button type="button" data-z="-1" aria-label="Zoom out" style="${zbtn}">−</button>
+      <button type="button" data-z="1" aria-label="Zoom in" style="${zbtn}">+</button></div>
     <div style="padding:6px 12px;background:#1f2a36;font-size:.9rem;border-top:1px solid #33404d">${legendHTML()}</div>
     <div id="smapBox" style="flex:1;min-height:0;overflow:auto;-webkit-overflow-scrolling:touch;overscroll-behavior:contain"><p style="padding:20px">Loading the map…</p></div>
-    <button type="button" data-x style="position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));${btn};padding:0 18px;font-size:1.05rem;font-weight:700;background:#f5b301;color:#111;box-shadow:0 2px 10px rgba(0,0,0,.5)">✕ Close map</button>`;
+    <button type="button" data-x style="position:absolute;right:max(14px,env(safe-area-inset-right));bottom:max(14px,env(safe-area-inset-bottom));${btn};padding:0 20px;font-size:1.1rem;background:#f5b301;color:#111;border-color:#111;box-shadow:0 3px 12px rgba(0,0,0,.6)">✕ Close map</button>`;
   document.body.appendChild(ov);
   const noGesture = e => e.preventDefault();   // iPhone: stop Safari's own page zoom while the map is open
   document.addEventListener('gesturestart', noGesture);
