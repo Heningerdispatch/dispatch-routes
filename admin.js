@@ -1892,9 +1892,24 @@ function allSitesWanted() {
     for (const st of r.stops || []) { const s = S.sites[st.siteId]; if (s && !s.onCall && !seen.has(s.id)) { seen.add(s.id); out.push(s.id); } }
   return out;
 }
-function allSitesStops(r) {
-  const want = allSitesWanted(), wset = new Set(want), cur = (r.stops || []).filter(st => wset.has(st.siteId)), have = new Set(cur.map(st => st.siteId));
-  return [...cur, ...want.filter(id => !have.has(id)).map(id => ({ siteId: id, lo: null, hi: null }))];
+// New sites go into the spot that adds the least driving (sites with no map pin go at the end).
+function allSitesStops(r, fresh) {
+  const want = allSitesWanted(), wset = new Set(want), have = new Set();
+  const out = fresh ? [] : (r.stops || []).filter(st => wset.has(st.siteId) && (have.add(st.siteId), true));
+  const base = baseOf(r), at = st => S.sites[st.siteId];
+  for (const id of want.filter(id => !have.has(id))) {
+    const st = { siteId: id, lo: null, hi: null }, s = S.sites[id];
+    if (!hasPin(s)) { out.push(st); continue; }
+    let best = out.length, cost = Infinity;
+    for (let i = 0; i <= out.length; i++) {
+      let a = base; for (let j = i - 1; j >= 0; j--) if (hasPin(at(out[j]))) { a = at(out[j]); break; }
+      let b = base; for (let j = i; j < out.length; j++) if (hasPin(at(out[j]))) { b = at(out[j]); break; }
+      const c = kmBetween(a, s) + kmBetween(s, b) - kmBetween(a, b); if (c < cost) { cost = c; best = i; }
+    }
+    out.splice(best, 0, st);
+  }
+  if (fresh) { const tmp = { ...r, stops: out }; const c = routeCheck(tmp, 0); return c.ns; }   // then tidy the whole order
+  return out;
 }
 let allSyncT = null;
 function syncAllSiteRoutes() {
@@ -1911,7 +1926,7 @@ function syncAllSiteRoutes() {
 async function newAllSitesRoute() {
   const id = 'checks-all-sites' + (S.routes.some(r => r.id === 'checks-all-sites') ? '-' + Date.now().toString(36) : '');
   const r = { label: 'All sites (not on call)', plan: 'checks', area: 'Every site on a route', color: '#0f8a7a', members: [], crewLabel: '', allSites: true, order: Math.max(0, ...S.routes.map(x => x.order || 0)) + 1 };
-  try { await backend.set('routes/' + id, { ...r, stops: allSitesStops(r) }); rsPlan = 'checks'; lsSet('dr-rs-plan', 'checks'); rsRoute = id; lsSet('dr-rs-route', id); toast(`Route made with ${allSitesWanted().length} sites`); }
+  try { await backend.set('routes/' + id, { ...r, stops: allSitesStops(r, true) }); rsPlan = 'checks'; lsSet('dr-rs-plan', 'checks'); rsRoute = id; lsSet('dr-rs-route', id); toast(`Route made with ${allSitesWanted().length} sites`); }
   catch (e) { toast(errText(e), 'bad'); }
 }
 /* ---- Route order check ----
@@ -2076,7 +2091,7 @@ function routesTab(p) {
         ${s.site.deadline ? `<span class="flag red">${esc(s.site.deadline)}</span>` : ''}${s.site.pinExact === false ? '<span class="flag amber">pin estimated</span>' : ''}${contractTag(s.site) ? `<span class="flag amber">${esc(contractTag(s.site))}: crews don’t see it yet</span>`.replace('yet', /^Ended/.test(contractTag(s.site)) ? 'any more' : 'yet') : ''}</div>
       <div class="row"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} aria-label="Move up">↑</button><button class="btn sm" data-dn="${i}" ${i < stops.length - 1 ? '' : 'disabled'} aria-label="Move down">↓</button>
         <button class="btn sm" data-ed="${i}" type="button">Edit</button><button class="btn sm" data-mv="${i}" type="button">Move</button><button class="btn sm danger" data-rm="${i}" type="button">Remove</button></div></div>`).join('') || '<p class="muted" style="padding:12px">No stops yet.</p>'}</div>
-    <p class="row">${r.allSites ? '<span class="small muted" style="flex-basis:100%">This route fills itself with every site on a route, except on-call sites. New sites are added at the end; use Check stop order to put them in a good spot.</span>' : ''}<button class="btn primary" id="addStop" type="button">+ Add a site to this route</button>${stops.length > 2 ? '<button class="btn" id="ckOrder" type="button">🧭 Check stop order</button>' : ''}</p>`;
+    <p class="row">${r.allSites ? '<span class="small muted" style="flex-basis:100%">This route fills itself with every site on a route, except on-call sites. New sites are slotted in where they add the least driving. Check stop order now and then to tidy the whole loop.</span>' : ''}<button class="btn primary" id="addStop" type="button">+ Add a site to this route</button>${stops.length > 2 ? '<button class="btn" id="ckOrder" type="button">🧭 Check stop order</button>' : ''}</p>`;
   const setStops = (ns, msg) => backend.update('routes/' + r.id, { stops: ns }).then(() => toast(msg || 'Saved')).catch(e => toast(errText(e), 'bad'));
   const raw = (r.stops || []).filter(st => S.sites[st.siteId]);
   $$('[data-up]').forEach(b => b.onclick = () => { const i = +b.dataset.up, ns = raw.slice(); [ns[i - 1], ns[i]] = [ns[i], ns[i - 1]]; setStops(ns, 'Moved up'); });
