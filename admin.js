@@ -226,7 +226,9 @@ function shiftStarts() {
 // Each snow event / quick job with a completed visit counts once per type. Day Crew 1D counts as plow, sidewalk and sanding; site checks don't count.
 // Drive lanes only, then the full plow that cleans up after it, count as ONE plow service (more drive-lane passes before that full plow join it too).
 const SVC = { plow: 'Plow', sidewalk: 'Sidewalk', sanding: 'Sanding' };
-const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (r.svc ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
+// Other quick-job types: shown on tickets and reports, but not counted toward the monthly plow/sidewalk/sanding services.
+const QJ_EXTRA = { checks: 'Site check', melt: 'Apply ice melt' };
+const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (SVC[r.svc] ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
 function svcInfo(siteId, eid, kind, vis = S.monthVis) {   // vis: that month's visits (reports pass older months)
   const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
@@ -822,7 +824,7 @@ function quickJobCard() {
     <div id="qjWhoBox" ${QJ.whoOpen || QJ.crew.length ? '' : 'hidden'} style="margin-top:6px">
       <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px"><input type="checkbox" data-qjc="${esc(x.id)}" ${QJ.crew.includes(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div></div>
     ${reasonFields('qjRs', QJ.reason, QJ.note)}
-    <label class="f" for="qjSvc">Counts as <span class="muted small">(for the monthly service count on contracts)</span></label><select id="qjSvc"><option value="">Not contract work: don’t count it</option>${Object.entries(SVC).map(([k, l]) => `<option value="${k}" ${QJ.svc === k ? 'selected' : ''}>${l} service</option>`).join('')}</select>
+    <label class="f" for="qjSvc">Counts as <span class="muted small">(plow, sidewalk and sanding count toward the monthly service count on contracts)</span></label><select id="qjSvc"><option value="">Not contract work: don’t count it</option>${Object.entries(SVC).map(([k, l]) => `<option value="${k}" ${QJ.svc === k ? 'selected' : ''}>${l} service</option>`).join('')}${Object.entries(QJ_EXTRA).map(([k, l]) => `<option value="${k}" ${QJ.svc === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
     ${whenField('qjCall', QJ.call || null)}
     <div class="err" id="qjErr"></div>
     <button class="btn go" id="qjGo" type="button">Start quick job</button></div>`;
@@ -1354,7 +1356,7 @@ function jobCodesCard() {
 
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
-const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection' };
+const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application' };
 const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
   : r.plan === 'quick' ? (r.svc ? [SVC_LONG[r.svc]] : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
 /* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
