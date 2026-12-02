@@ -126,13 +126,18 @@ function watchVisits() {
    download every picture. Pictures taken on this phone are kept in memory for the thumbnails. */
 let flagUnsub = null;
 const photoMem = {}, photoBusy = {};
+const photoCount = v => PHOTO_SLOTS.filter(([k]) => photoMem[v.id + '~' + k] || ((S.pflags || {})[v.id] || {})[k]).length;
+// Ice melt typed in on site is kept on the phone until Complete, so a screen refresh doesn't lose it.
+const MELT = 'dr-melt';
+const meltDraft = vid => (lsGet(MELT, {}) || {})[vid] || {};
+function setMelt(vid, patch) { const all = lsGet(MELT, {}) || {}; all[vid] = { ...(all[vid] || {}), ...patch }; lsSet(MELT, all); }
 function photosHTML(v, edit) {
   const f = (S.pflags || {})[v.id] || {};
   return `<div class="photos">${PHOTO_SLOTS.map(([k, t]) => { const key = v.id + '~' + k, img = photoMem[key], has = !!(f[k] || img), busy = photoBusy[key];
     const inner = busy ? '<span class="phi">⏳</span><span class="pht">Saving…</span>'
-      : img ? `<img src="${img}" alt="${t} photo"><span class="pht">✓ ${t}${edit ? ' · retake' : ''}</span>`
-      : has ? `<span class="phi">✓</span><span class="pht">${t} saved${edit ? ' · retake' : ''}</span>`
-      : `<span class="phi">📷</span><span class="pht">${t} photo</span>`;
+      : img ? `<img src="${img}" alt="${t} photo"><span class="pht">✓ Photo${edit ? ' · retake' : ''}</span>`
+      : has ? `<span class="phi">✓</span><span class="pht">Photo saved${edit ? ' · retake' : ''}</span>`
+      : `<span class="phi">📷</span><span class="pht">Add photo</span>`;
     return edit ? `<label class="ph ${has ? 'got' : ''}">${inner}<input type="file" accept="image/*" data-photo="${esc(v.id)}" data-slot="${k}" hidden></label>`
       : `<span class="ph ${has ? 'got' : ''}">${inner}</span>`; }).join('')}</div>`;
 }
@@ -140,16 +145,16 @@ function wirePhotos(vById) {
   $$('input[data-photo]').forEach(inp => inp.onchange = async () => {
     const file = inp.files && inp.files[0]; if (!file) return;
     const v = vById(inp.dataset.photo), slot = inp.dataset.slot; if (!v) return;
-    const key = v.id + '~' + slot, site = S.sites[v.siteId] || {}, label = (PHOTO_SLOTS.find(x => x[0] === slot) || [, ''])[1];
+    const key = v.id + '~' + slot, site = S.sites[v.siteId] || {}, label = 'Photo';
     photoBusy[key] = true; render();
     try {
-      const img = await shrinkPhoto(file, `${site.name || ''} · ${label} · ${new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
+      const img = await shrinkPhoto(file, `${site.name || ''} · ${new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
       photoMem[key] = img;
       const base = { eventId: v.eventId, routeId: v.routeId, siteId: v.siteId, by: myId() };
       // Saved in the background: with no signal they wait on the phone and send when it's back.
       save(backend.set('photos/' + key, { ...base, visitId: v.id, slot, img, at: Date.now() }));
       save(backend.set('photoflags/' + v.id, { ...base, [slot]: Date.now() }, { merge: true }));
-      toast(`📷 ${label} photo saved`);
+      toast('📷 Photo saved');
     } catch (e) { toast(e.message || 'Couldn’t use that photo', 'bad'); }
     delete photoBusy[key]; render();
   });
@@ -365,6 +370,11 @@ function showRoute() {
   const checkBar = checks ? `<div class="card" style="padding:10px 12px"><b>Site checks</b> <span class="muted small">· ${crewsOut ? `${readyN} ready to check · ${waitN} waiting on crews · ${doneN} checked` : `No crews out on these sites: all ${stops.length} are ready to check`}</span>
       ${crewsOut ? `<div class="row" style="margin-top:8px;gap:6px">${[['done', `Ready to check (${readyN})`], ['todo', `Waiting on crews (${waitN})`], ['all', 'All my sites']].map(([k, l]) => `<button class="btn sm ${checkFilter === k ? 'primary' : ''}" data-cf="${k}" type="button">${l}</button>`).join('')}</div>
       <div class="small muted" style="margin-top:6px">Your phone buzzes when crews finish one of your sites. Keep this screen open.</div>` : ''}</div>` : '';
+  // After a site is completed, the orange "Drive to next stop" button sits right under it.
+  const lastV = open ? null : (S.visits || []).filter(v => v.routeId === r.id && v.status === 'done' && stops.some(x => x.siteId === v.siteId)).sort((a, b) => (b.endMs || 0) - (a.endMs || 0))[0];
+  const justDone = lastV ? lastV.siteId : null;
+  const driveNextHTML = !justDone ? '' : next ? `<li class="drivenext"><a class="btn go full" target="_blank" rel="noopener" href="${esc(driveLink(next.site))}">🚗 Drive to next stop: ${esc(next.site.name)} ↗</a></li>`
+    : doneN === stops.length ? `<li class="drivenext"><a class="btn full" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${baseOf(r).q}&travelmode=driving">🚗 All done: drive back to ${esc(baseOf(r) === YARD ? YARD.name : baseOf(r).name)} ↗</a></li>` : '';
   $('#title').textContent = r.label;
   const keepScroll = window.scrollY, home = lsGet(HOME, null), homeR = isHelping() && S.routes.find(x => x.id === home.routeId);
   app.innerHTML = `${searchHTML()}${reasonBanner(S.event)}${callBanner(S.event, r.id)}${notesHTML(S.event, r)}${isHelping() ? `<div class="banner info helpbar"><span>You’re doing a site on <b>${esc(r.label)}</b>.</span>${homeR ? `<button class="btn sm" id="goHome" type="button">← Back to ${esc(homeR.label)}</button>` : ''}</div>` : ''}<div class="card rhead" style="--c:${esc(r.color || '#1d5fa8')}">
@@ -372,12 +382,10 @@ function showRoute() {
       <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
       <div class="prog"><b>${doneN} of ${stops.length} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
-      ${!open && next ? `<a class="btn go full" style="margin-top:8px" target="_blank" rel="noopener" href="${esc(driveLink(next.site))}">🚗 Drive to next stop: ${esc(next.site.name)} ↗</a>` : ''}
-      ${doneN === stops.length && stops.length ? `<a class="btn full" style="margin-top:8px" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${YARD.q}&travelmode=driving">🚗 Drive back to ${esc(YARD.name)} ↗</a>` : ''}
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
-    <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : checks ? shown : tonight).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null)).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
+    <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : checks ? shown : tonight).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null) + (s.siteId === justDone ? driveNextHTML : '')).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
     ${mapBox(lsGet('dr-map-bottom', true), checks && crewsOut ? 'checks' : true)}`;
   window.scrollTo(0, keepScroll);
@@ -425,10 +433,14 @@ function stopHTML(s, vs, open, next, checks) {
   let act = '';
   if (mine) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
+    const needPh = checks ? 0 : Math.max(0, 2 - photoCount(mine)), md = meltDraft(mine.id);
+    const block = left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === 2 ? '2 photos' : '1 more photo'}` : !nf ? 'Confirm Nektar Daily Log & FLHA' : '';
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
-      ${photosHTML(mine, true)}
-      <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Task &amp; FLHA</label>
-      <div class="acts"><button type="button" class="btn ${left || !nf ? '' : 'go'} full" data-complete ${left || !nf ? 'disabled' : ''}>${left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : !nf ? 'Confirm Nektar Task & FLHA' : 'Complete site'}</button>
+      ${checks ? '' : photosHTML(mine, true)}
+      ${checks ? '' : `<div class="melt"><label for="melt-${esc(mine.id)}">Ice melt applied</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="melt-${esc(mine.id)}" data-melt="${esc(mine.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(md.amt ?? '')}" style="flex:1 1 auto;min-width:0">
+        <select data-meltu="${esc(mine.id)}" style="flex:0 0 auto;width:auto"><option value="kg" ${md.unit !== 'bin' ? 'selected' : ''}>kg</option><option value="bin" ${md.unit === 'bin' ? 'selected' : ''}>% of a bin</option></select></div></div>`}
+      <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Daily Log &amp; FLHA</label>
+      <div class="acts"><button type="button" class="btn ${block ? '' : 'go'} full" data-complete ${block ? 'disabled' : ''}>${block || 'Complete site'}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
@@ -467,12 +479,17 @@ function wireStops(stops, vOf, open) {
     const nf = li.querySelector('[data-nf]');
     if (nf) { const go = () => save(backend.update(path, { nfMs: mine.nfMs ? null : Date.now() })); nf.onclick = go; nf.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } }; }
     const cb = li.querySelector('[data-complete]');
+    const mi = li.querySelector('[data-melt]'), mu = li.querySelector('[data-meltu]');
+    if (mi) mi.oninput = () => setMelt(mi.dataset.melt, { amt: mi.value === '' ? null : mi.value });
+    if (mu) mu.onchange = () => setMelt(mu.dataset.meltu, { unit: mu.value });
     if (cb && !cb.disabled) twoTap(cb, 'Tap again to lock', async () => {
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
-      const endMs = Date.now(), geo = await getGeo();
-      save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew }));
+      const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};
+      const melt = md.amt != null && md.amt !== '' && +md.amt >= 0 ? { amt: +md.amt, unit: md.unit === 'bin' ? 'bin' : 'kg' } : null;
+      save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}) }));
+      if (mine) { const all = lsGet(MELT, {}) || {}; delete all[mine.id]; lsSet(MELT, all); }
       toast(`✓ ${s.site.name} done`);
-      setTimeout(() => { const nx = $('li.stop.next'); if (nx) nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 300);
+      setTimeout(() => { const nx = $('li.drivenext') || $('li.stop.next'); if (nx) nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 400);
     });
     const cx = li.querySelector('[data-cancel]');
     if (cx) twoTap(cx, 'Tap again to cancel this visit', () => save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: me })));

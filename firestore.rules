@@ -121,7 +121,7 @@ service cloud.firestore {
         && resource.data.status == 'open'
         && request.resource.data.status in ['open', 'done', 'cancelled']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo'])
+             .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo', 'melt'])
         && (request.resource.data.status == 'open' || request.resource.data.endBy == me()));
     }
   }
