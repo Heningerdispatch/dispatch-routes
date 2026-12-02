@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 
 const app = $('#app');
@@ -1388,7 +1388,8 @@ function ticketHTML(vs) {
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
-    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
+    <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>
+    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>`;
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
@@ -1429,12 +1430,32 @@ async function openTickets(src, title) {
       .svc th { text-align: left; font-size: 10px; text-transform: uppercase; letter-spacing: .04em; color: #4a5866; border-bottom: 1.5px solid #2f5a1f; padding: 4px 6px 4px 0 }
       .svc td { vertical-align: top; padding: 6px 6px 6px 0; border-bottom: 1px solid #dde3e8 } .svc tr { break-inside: avoid; page-break-inside: avoid }
       .m { color: #5b6773; font-size: 10px; margin-top: 2px }
+      .phg { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px } .phg figure { margin: 0; break-inside: avoid } .phg img { width: 100%; height: 2.6in; object-fit: contain; background: #f2f4f6; border: 1px solid #c9d1d9; display: block }
+      .phg figcaption { font-size: 10px; color: #4a5866; margin-top: 2px } body.two .phg { grid-template-columns: repeat(4, 1fr) } body.two .phg img { height: 1.1in } #phNote { font-size: 13px; opacity: .85 }
       footer { margin-top: 12px; border-top: 1px solid #c9d1d9; padding-top: 6px }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
-    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button>
+    </style></head><body class="${two ? 'two' : ''}"><div class="bar"><b>${list.length} field ticket${list.length > 1 ? 's' : ''}</b><button class="p" onclick="print()">Print / Save as PDF</button><span id="phNote">Loading photos…</span>
       <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
       ${list.map(g => ticketHTML(g)).join('')}</body></html>`);
     w.document.close();
+    // Photos load after the tickets show, so a big batch opens quickly; wait for "Photos loaded" before printing.
+    const doc = w.document, note = doc.getElementById('phNote'), byId = {}, got = {};
+    list.flat().forEach(v => { byId[v.id] = v; });
+    const ids = Object.keys(byId);
+    try {
+      for (let i = 0; i < ids.length; i += 30) {
+        for (const ph of await backend.list('photos', [['visitId', 'in', ids.slice(i, i + 30)]])) got[ph.id] = ph;
+        if (note) note.textContent = `Loading photos… ${Math.min(ids.length, i + 30)} of ${ids.length} visits`;
+      }
+      let n = 0;
+      doc.querySelectorAll('.pho').forEach(el => {
+        const vids = el.dataset.vids.split(','), items = [];
+        for (const vid of vids) for (const [k, t] of PHOTO_SLOTS) { const ph = got[vid + '~' + k]; if (!ph || !ph.img) continue; n++;
+          items.push(`<figure><img src="${ph.img}" alt="${t}"><figcaption>${t}${vids.length > 1 && byId[vid] ? ' · ' + esc(t12(byId[vid].startMs)) : ''}</figcaption></figure>`); }
+        if (items.length) el.innerHTML = `<h2>Photos</h2><div class="phg">${items.join('')}</div>`;
+      });
+      if (note) note.textContent = n ? `✓ ${n} photo${n > 1 ? 's' : ''} loaded` : 'No photos on these visits';
+    } catch (e) { if (note) note.textContent = 'Photos couldn’t load: ' + errText(e); }
   } catch (e) { w.document.body.innerHTML = '<p style="padding:20px">Couldn’t make the tickets: ' + esc(errText(e)) + '</p>'; }
 }
 /* Crew hours timesheets: one page per person, with the logo, their shifts, sites worked (with job codes), totals and sign-off lines. */

@@ -86,6 +86,27 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'crew', 'by', 'at']));
     }
 
+    // Before / after photos (small JPEGs, max 2 per visit). Crews add or retake them on their route while the snow event runs.
+    match /photos/{id} {
+      allow read: if isCrew();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() || (isCrew()
+        && request.resource.data.by == me()
+        && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
+        && request.resource.data.slot in ['before', 'after']
+        && request.resource.data.img is string && request.resource.data.img.size() < 700000
+        && request.resource.data.keys().hasOnly(['visitId', 'eventId', 'routeId', 'siteId', 'slot', 'img', 'by', 'at']));
+    }
+    // Which photos each visit has (so phones don't have to download the pictures to know).
+    match /photoflags/{id} {
+      allow read: if isCrew();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() || (isCrew()
+        && request.resource.data.by == me()
+        && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
+        && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'by', 'before', 'after']));
+    }
+
     // Site visits. Crews may start a visit for the running snow event, tick it off and complete it,
     // or cancel a visit they started by mistake. Once done or cancelled, only admins can change or delete it.
     match /visits/{id} {

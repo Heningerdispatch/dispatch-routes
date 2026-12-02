@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 
 const app = $('#app');
@@ -112,7 +112,47 @@ function watchVisits() {
     if (sig === lastSig && S.route) return;
     lastSig = sig; render();
   });
-  S.unsubs.push(() => { if (visitUnsub) visitUnsub(); visitUnsub = null; visitFor = null; });
+  if (flagUnsub) flagUnsub();
+  let lastFlags = null;
+  flagUnsub = backend.watchList('photoflags', [['eventId', '==', want]], fs => {
+    S.pflags = Object.fromEntries(fs.map(f => [f.id, f]));
+    const sig = JSON.stringify(fs.map(f => [f.id, f.before, f.after]).sort());
+    if (sig !== lastFlags) { lastFlags = sig; if (S.route) render(); }
+  }, () => {});
+  S.unsubs.push(() => { if (visitUnsub) visitUnsub(); visitUnsub = null; visitFor = null; if (flagUnsub) flagUnsub(); flagUnsub = null; });
+}
+/* ---------- Before / after photos ----------
+   The picture itself is in photos/{visitId}~{slot}; photoflags/{visitId} just says which ones exist, so phones don't
+   download every picture. Pictures taken on this phone are kept in memory for the thumbnails. */
+let flagUnsub = null;
+const photoMem = {}, photoBusy = {};
+function photosHTML(v, edit) {
+  const f = (S.pflags || {})[v.id] || {};
+  return `<div class="photos">${PHOTO_SLOTS.map(([k, t]) => { const key = v.id + '~' + k, img = photoMem[key], has = !!(f[k] || img), busy = photoBusy[key];
+    const inner = busy ? '<span class="phi">⏳</span><span class="pht">Saving…</span>'
+      : img ? `<img src="${img}" alt="${t} photo"><span class="pht">✓ ${t}${edit ? ' · retake' : ''}</span>`
+      : has ? `<span class="phi">✓</span><span class="pht">${t} saved${edit ? ' · retake' : ''}</span>`
+      : `<span class="phi">📷</span><span class="pht">${t} photo</span>`;
+    return edit ? `<label class="ph ${has ? 'got' : ''}">${inner}<input type="file" accept="image/*" data-photo="${esc(v.id)}" data-slot="${k}" hidden></label>`
+      : `<span class="ph ${has ? 'got' : ''}">${inner}</span>`; }).join('')}</div>`;
+}
+function wirePhotos(vById) {
+  $$('input[data-photo]').forEach(inp => inp.onchange = async () => {
+    const file = inp.files && inp.files[0]; if (!file) return;
+    const v = vById(inp.dataset.photo), slot = inp.dataset.slot; if (!v) return;
+    const key = v.id + '~' + slot, site = S.sites[v.siteId] || {}, label = (PHOTO_SLOTS.find(x => x[0] === slot) || [, ''])[1];
+    photoBusy[key] = true; render();
+    try {
+      const img = await shrinkPhoto(file, `${site.name || ''} · ${label} · ${new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`);
+      photoMem[key] = img;
+      const base = { eventId: v.eventId, routeId: v.routeId, siteId: v.siteId, by: myId() };
+      // Saved in the background: with no signal they wait on the phone and send when it's back.
+      save(backend.set('photos/' + key, { ...base, visitId: v.id, slot, img, at: Date.now() }));
+      save(backend.set('photoflags/' + v.id, { ...base, [slot]: Date.now() }, { merge: true }));
+      toast(`📷 ${label} photo saved`);
+    } catch (e) { toast(e.message || 'Couldn’t use that photo', 'bad'); }
+    delete photoBusy[key]; render();
+  });
 }
 /* Site checks: a check route shows how the crews did each of its sites in the last 24 hours, in any snow event. */
 const CHECK_MS = 24 * 3600e3;
@@ -386,13 +426,15 @@ function stopHTML(s, vs, open, next, checks) {
   if (mine) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
+      ${photosHTML(mine, true)}
       <label class="conf ${nf ? 'got' : ''}" data-nf role="checkbox" tabindex="0" aria-checked="${nf}"><span class="box">${nf ? '✓' : ''}</span>Nektar Task &amp; FLHA</label>
       <div class="acts"><button type="button" class="btn ${left || !nf ? '' : 'go'} full" data-complete ${left || !nf ? 'disabled' : ''}>${left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : !nf ? 'Confirm Nektar Task & FLHA' : 'Complete site'}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
     const blocked = open ? `Finish ${esc((S.sites[open.siteId] || {}).name || 'the open site')} first` : '';
-    act = (lines ? `<div class="visits">${lines}</div>` : '') +
+    const lastDone = done[done.length - 1];
+    act = (lines ? `<div class="visits">${lines}</div>` : '') + (lastDone && !checks && S.event && lastDone.eventId === S.event.id ? photosHTML(lastDone, true) : '') +
       (done.length ? `<div class="acts"><button type="button" class="link" data-start ${open ? 'disabled' : ''}>${open ? blocked : '+ Start another visit'}</button></div>`
         : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !open ? 'go' : ''} full" data-start ${wait ? 'data-wait' : ''} ${open ? 'disabled' : ''}>${open ? blocked : checks ? 'Start check' : 'Start site'}</button></div>`);
   }
@@ -405,6 +447,7 @@ function stopHTML(s, vs, open, next, checks) {
 
 function wireStops(stops, vOf, open) {
   const me = myId();
+  wirePhotos(id => (S.visits || []).find(v => v.id === id));
   $$('li.stop').forEach(li => {
     const s = stops.find(x => x.siteId === li.dataset.site); if (!s) return;
     const mine = open && open.siteId === s.siteId ? open : null;

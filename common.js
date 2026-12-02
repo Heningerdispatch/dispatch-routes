@@ -318,3 +318,29 @@ export async function mapViewer(title, load) {
     show(0);
   } catch (e) { if (ov.isConnected) box.innerHTML = '<p style="padding:20px">The map needs signal to load the first time.</p>'; }
 }
+
+/* ---------- Site photos ----------
+   Two per visit (before / after). Shrunk to a small JPEG on the phone (about 100–250 KB) and stamped with the site and time,
+   so they fit in the database without a paid storage plan. */
+export const PHOTO_SLOTS = [['before', 'Before'], ['after', 'After']];
+export async function shrinkPhoto(file, stamp) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('That file isn’t a photo the phone can open.')); i.src = url; });
+    let out = '';
+    for (const [max, q] of [[1280, 0.62], [1100, 0.52], [900, 0.45], [700, 0.4]]) {
+      const k = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+      if (stamp) {
+        const fs = Math.max(13, Math.round(Math.min(w, h) / 28)), pad = Math.round(fs * 0.45), bh = fs + pad * 2;
+        x.fillStyle = 'rgba(0,0,0,.62)'; x.fillRect(0, h - bh, w, bh);
+        x.fillStyle = '#fff'; x.font = `600 ${fs}px system-ui, -apple-system, sans-serif`; x.textBaseline = 'middle';
+        x.fillText(stamp, pad, h - bh / 2, w - pad * 2);
+      }
+      out = c.toDataURL('image/jpeg', q);
+      if (out.length < 330000) break;
+    }
+    return out;
+  } finally { URL.revokeObjectURL(url); }
+}
