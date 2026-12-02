@@ -382,6 +382,7 @@ function showRoute() {
       <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
       <div class="prog"><b>${doneN} of ${stops.length} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
+      <div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="swRoute">🔄 Switch route / see other jobs</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button></div>
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
@@ -571,3 +572,9 @@ $('#menuBtn').onclick = () => {
   $('#menu').showModal();
 };
 $('#menuClose').onclick = () => $('#menu').close();
+// Same as the menu items, as buttons on the route screen so crews can find them.
+document.addEventListener('click', e => {
+  const t = e.target.closest && e.target.closest('#swRoute, #swCrew'); if (!t) return;
+  if (t.id === 'swRoute') { preview = null; lsSet(PICK, null); lsSet(HOME, null); window.scrollTo(0, 0); render(); }
+  else { lsSet(crewKey(), null); window.scrollTo(0, 0); render(); }
+});
