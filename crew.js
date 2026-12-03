@@ -292,8 +292,27 @@ const photoMem = {}, photoBusy = {};
 const photoCount = v => PHOTO_SLOTS.filter(([k]) => photoMem[v.id + '~' + k] || ((S.pflags || {})[v.id] || {})[k]).length;
 // Ice melt typed in on site is kept on the phone until Complete, so a screen refresh doesn't lose it.
 const MELT = 'dr-melt';
-const meltDraft = vid => (lsGet(MELT, {}) || {})[vid] || {};
+const meltDraft = vid => (lsGet(MELT, {}) || {})[vid] || { unit: lsGet('dr-melt-unit', 'bags') };
 function setMelt(vid, patch) { const all = lsGet(MELT, {}) || {}; all[vid] = { ...(all[vid] || {}), ...patch }; lsSet(MELT, all); }
+// By hand: quarter bags (¼, ½, ¾, full bag, then more in ¼ steps). Tractor spreader: quarter bins (a bin holds 3 bags).
+const qtr = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); return (w ? String(w) : '') + ['', '¼', '½', '¾'][f] || '0'; };
+const meltAmt = (amt, unit) => unit === 'bins' ? `${qtr(amt)} bin${amt > 1 ? 's' : ''} (${qtr(amt * 3)} bag${amt * 3 > 1 ? 's' : ''})` : `${qtr(amt)} bag${amt > 1 ? 's' : ''}`;
+function meltHTML(vid) {
+  const md = meltDraft(vid), unit = md.unit === 'bins' ? 'bins' : 'bags', amt = md.unit === unit && md.amt != null ? +md.amt : null, word = unit === 'bins' ? 'bin' : 'bag';
+  return `<label>Ice melt applied</label>
+    <div class="seg"><button type="button" data-mu="bags" class="${unit === 'bags' ? 'on' : ''}">✋ By hand (bags)</button><button type="button" data-mu="bins" class="${unit === 'bins' ? 'on' : ''}">🚜 Spreader (bins)</button></div>
+    <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, 'Full']].map(([v, l]) => `<button type="button" data-mv="${v}" class="${amt === v ? 'on' : ''}">${l} ${word}</button>`).join('')}</div>
+    <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, unit)) : unit === 'bins' ? 'More than a bin? Tap + ¼' : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
+    ${amt ? '<button type="button" class="link small" data-mclr>Clear (no ice melt)</button>' : ''}`;
+}
+function wireMelt(box) {
+  const vid = box.dataset.meltbox, md = () => meltDraft(vid), redraw = () => { box.innerHTML = meltHTML(vid); wireMelt(box); };
+  $$('[data-mu]', box).forEach(b => b.onclick = () => { const u = b.dataset.mu; lsSet('dr-melt-unit', u); setMelt(vid, { unit: u, amt: md().unit === u ? md().amt : null }); redraw(); });
+  const unit = () => md().unit === 'bins' ? 'bins' : 'bags', cur = () => md().unit === unit() && md().amt != null ? +md().amt : 0;
+  $$('[data-mv]', box).forEach(b => b.onclick = () => { setMelt(vid, { unit: unit(), amt: +b.dataset.mv }); redraw(); });
+  $$('[data-ms]', box).forEach(b => b.onclick = () => { const n = Math.max(0, Math.round((cur() + +b.dataset.ms) * 4) / 4); setMelt(vid, { unit: unit(), amt: n || null }); redraw(); });
+  const c = $('[data-mclr]', box); if (c) c.onclick = () => { setMelt(vid, { amt: null }); redraw(); };
+}
 function photosHTML(v, edit) {
   const f = (S.pflags || {})[v.id] || {};
   return `<div class="photos">${PHOTO_SLOTS.map(([k, t]) => { const key = v.id + '~' + k, img = photoMem[key], has = !!(f[k] || img), busy = photoBusy[key];
@@ -615,8 +634,7 @@ function stopHTML(s, vs, open, next, checks) {
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
       ${flhaBlock(mine)}
       ${checks ? '' : photosHTML(mine, true)}
-      ${checks ? '' : `<div class="melt"><label for="melt-${esc(mine.id)}">Ice melt applied</label><div class="row" style="gap:6px;flex-wrap:nowrap"><input id="melt-${esc(mine.id)}" data-melt="${esc(mine.id)}" type="number" inputmode="decimal" min="0" step="any" placeholder="0" value="${esc(md.amt ?? '')}" style="flex:1 1 auto;min-width:0">
-        <select data-meltu="${esc(mine.id)}" style="flex:0 0 auto;width:auto"><option value="kg" ${md.unit !== 'bin' ? 'selected' : ''}>kg</option><option value="bin" ${md.unit === 'bin' ? 'selected' : ''}>% of a bin</option></select></div></div>`}
+      ${checks ? '' : `<div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>`}
       <div class="acts"><button type="button" class="btn ${block ? '' : 'go'} full" data-complete ${block ? 'disabled' : ''}>${block || 'Complete site'}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
@@ -658,13 +676,11 @@ function wireStops(stops, vOf, open) {
     const nf = li.querySelector('[data-nf]');
     if (nf) { const go = () => save(backend.update(path, { nfMs: mine.nfMs ? null : Date.now() })); nf.onclick = go; nf.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } }; }
     const cb = li.querySelector('[data-complete]');
-    const mi = li.querySelector('[data-melt]'), mu = li.querySelector('[data-meltu]');
-    if (mi) mi.oninput = () => setMelt(mi.dataset.melt, { amt: mi.value === '' ? null : mi.value });
-    if (mu) mu.onchange = () => setMelt(mu.dataset.meltu, { unit: mu.value });
+    const mb = li.querySelector('[data-meltbox]'); if (mb) wireMelt(mb);
     if (cb && !cb.disabled) twoTap(cb, 'Tap again to lock', async () => {
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
       const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};
-      const melt = md.amt != null && md.amt !== '' && +md.amt >= 0 ? { amt: +md.amt, unit: md.unit === 'bin' ? 'bin' : 'kg' } : null;
+      const melt = md.amt != null && md.amt !== '' && +md.amt > 0 && (md.unit === 'bags' || md.unit === 'bins') ? { amt: +md.amt, unit: md.unit } : null;
       save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}) }));
       if (mine) { const all = lsGet(MELT, {}) || {}; delete all[mine.id]; lsSet(MELT, all); }
       toast(`✓ ${s.site.name} done`);
