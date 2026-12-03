@@ -151,20 +151,23 @@ function flhaSave(v, f, sigImgs) {
   const tasks = flhaTasks(f);
   f = { ...f, tasks, task: tasks.join(' + '), rows: (f.rows || []).map(r => ({ h: String(r.h || '').trim(), c: String(r.c || '').trim(), s: r.s || '', l: r.l || '' })).filter(flhaRowOk),
     muster: String(f.muster || '').trim(), at: Date.now(), by: myId() };
+  delete f.ppe;   // the old PPE checklist; PPE is one confirm tap now
   if (sigImgs && Object.keys(sigImgs).length) {
     // New signatures: keep any still-valid ones from where this FLHA's signatures were, add the new ones.
     const list = Object.entries(sigImgs).map(([id, x]) => ({ id, name: personName(id), img: x.img, at: x.at }));
     save(backend.set('sigs/' + v.id, { visitId: v.id, eventId: v.eventId, routeId: v.routeId, siteId: v.siteId, by: myId(), list, keep: f.sigFrom && f.sigFrom !== v.id ? f.sigFrom : null }));
     f.sigFrom = v.id;
   }
+  f = JSON.parse(JSON.stringify(f));   // the live database refuses empty (undefined) fields
   save(backend.update('visits/' + v.id, { flha: f }));
   const last = lsGet(FLHA_LAST, {}) || {}; last[f.task] = { rows: f.rows, alone: f.alone, muster: f.muster, erp: f.erp }; lsSet(FLHA_LAST, last);
   v.flha = f; toast(flhaDone(f) ? '📋 FLHA saved and signed' : '📋 FLHA saved'); render();
 }
 function flhaSame(v) {
   const p = prevFlha(v); if (!p) return flhaForm(v);
-  const { tasks, task, alone, ppeOk, ppe, muster, erp, rows, signed, sigFrom } = p.flha;
-  const f = { tasks: tasks || [task], task, alone, ppeOk: ppeOk !== false, ppe, muster, erp, rows, same: true, sameAs: p.siteId, signed: signed || [], sigFrom: sigFrom || null };
+  // A copy of the last site's FLHA, saved as this site's own FLHA (its own time, number and printout), keeping the signatures.
+  const { tasks, task, alone, ppeOk, muster, erp, rows, signed, sigFrom } = p.flha;
+  const f = { tasks: tasks || [task], task, alone: alone || 'No', ppeOk: ppeOk !== false, muster: muster || '', erp: erp || 'Yes', rows: rows || [], same: true, sameAs: p.siteId, signed: signed || [], sigFrom: sigFrom || null };
   if (!flhaSigned(f)) { flhaSave(v, f); return flhaForm(v); }      // someone new on the crew still has to sign
   flhaSave(v, f);
 }
