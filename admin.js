@@ -217,12 +217,14 @@ function flhaTab(p) {
   $('#flSaveMap').onclick = () => save({ taskByPlan: Object.fromEntries(plans.map(([k]) => [k, $('#flp_' + k).value])), taskBySvc: Object.fromEntries(svcs.map(([k]) => [k, $('#fls_' + k).value])) });
 }
 // One FLHA on its own page (safety copy), printed from the field ticket window.
-function flhaPageHTML(v, tno) {
+const flhaNos = (vs, tno) => { const w = vs.filter(v => flhaOk(v.flha)), base = tno.replace(/^FT-/, 'FLHA-');
+  return Object.fromEntries(w.map((v, i) => [v.id, w.length > 1 ? `${base}-${i + 1}` : base])); };
+function flhaPageHTML(v, tno, fno) {
   const f = v.flha, site = S.sites[v.siteId] || { name: v.siteId }, r = routeById(v.routeId), cfg = S.flha;
   const sigs = (f.signed || []).length ? `<div class="sgs" data-sigfrom="${esc(f.sigFrom || '')}" data-signed="${esc((f.signed || []).join(','))}"><span class="m">Signed by: ${(f.signed || []).map(id => esc(pname(id))).join(', ')}</span></div>` : '<p class="m">No signatures recorded.</p>';
   return `<section class="tk flpage">
     ${coHeaderHTML()}
-    <div class="ttl"><h1>Field level hazard assessment</h1><div><b>${esc(tno.replace(/^FT-/, 'FLHA-'))}</b><br>${esc(new Date(v.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
+    <div class="ttl"><h1>Field level hazard assessment</h1><div><b>${esc(fno || tno.replace(/^FT-/, 'FLHA-'))}</b><br>${esc(new Date(v.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <table class="site"><tr><th>Site</th><td><b>${esc(site.name)}</b></td><th>Job code</th><td>${esc(site.jobCode || '')}</td></tr>
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Route</th><td>${esc(r ? r.label : '')}</td></tr>
       <tr><th>Completed</th><td>${esc(t12(f.at || v.startMs))} <span class="m">(site started ${esc(t12(v.startMs))})</span></td><th>Weather</th><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr></table>
@@ -240,9 +242,9 @@ function flhaPageHTML(v, tno) {
 }
 // FLHA as text for reports, and as a block for field tickets.
 const flhaText = f => !f ? '' : `${f.task}: ` + (f.rows || []).filter(flhaRowOk).map(r => `${r.h} (${r.c}, ${r.s}, ${r.l})`).join('; ');
-function flhaTicketHTML(v) {
+function flhaTicketHTML(v, fno) {
   const f = v.flha; if (!f || !flhaOk(f)) return '';
-  return `<div class="fl"><b>FLHA</b> · ${esc(f.task)} · ${esc(t12(f.at || v.startMs))}
+  return `<div class="fl"><b>FLHA${fno ? ' ' + esc(fno) : ''}</b> · ${esc(f.task)} · ${esc(t12(f.at || v.startMs))}
     <div class="m">Working alone: ${esc(f.alone)} · PPE: ${f.ppeOk ? 'all confirmed' : esc((f.ppe || []).join(', ') || 'not confirmed')} · Muster point: ${esc(f.muster || '')} · Emergency plan discussed: ${esc(f.erp)}</div>
     <table class="flt"><thead><tr><th>Hazard</th><th>Control</th><th>Severity</th><th>Likelihood</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map(r => `<tr><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(r.s)}</td><td>${esc(r.l)}</td></tr>`).join('')}</tbody></table>
     ${(f.signed || []).length ? `<div class="sgs" data-sigfrom="${esc(f.sigFrom || '')}" data-signed="${esc((f.signed || []).join(','))}"><span class="m">Signed by: ${(f.signed || []).map(id => esc(pname(id))).join(', ')}</span></div>` : ''}</div>`;
@@ -1468,7 +1470,7 @@ function coHeaderHTML() {
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
-  const edited = vs.some(v => v.editedBy);
+  const edited = vs.some(v => v.editedBy), fnos = flhaNos(vs, ticketNo(v0));
   return `<section class="tk">
     ${coHeaderHTML()}
     <div class="ttl"><h1>Field ticket</h1><div><b>${esc(ticketNo(v0))}</b><br>${esc(new Date(v0.startMs).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
@@ -1484,9 +1486,9 @@ function ticketHTML(vs) {
     </tbody></table>
     ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
     ${vs.some(v => flhaOk(v.flha)) ? `<div class="flnote">✓ A field level hazard assessment (FLHA) was completed and signed by the crew at ${vs.length > 1 ? 'each visit' : 'this visit'}.</div>
-      <div class="flhasec"><h2>Hazard assessment (FLHA)</h2>${vs.map(flhaTicketHTML).join('')}</div>` : ''}
+      <div class="flhasec"><h2>Hazard assessment (FLHA)</h2>${vs.map(v => flhaTicketHTML(v, fnos[v.id])).join('')}</div>` : ''}
     <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>
-    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>` + vs.filter(v => flhaOk(v.flha)).map(v => flhaPageHTML(v, ticketNo(v0))).join('');
+    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>` + vs.filter(v => flhaOk(v.flha)).map(v => flhaPageHTML(v, ticketNo(v0), fnos[v.id])).join('');
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
