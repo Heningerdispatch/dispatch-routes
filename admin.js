@@ -42,7 +42,7 @@ backend.onAuth(async user => {
 });
 
 function loginView() {
-  app.innerHTML = `<div class="login"><div class="brand"><b>Office sign-in</b><span class="muted">Dispatch Routes</span></div>
+  app.innerHTML = `<div class="login"><div class="brand"><img src="logo.png" alt="Heninger Landscaping" style="height:96px;width:auto;display:block;margin:0 auto 8px"><b>Office sign-in</b><span class="muted">Heninger Landscaping</span></div>
     <label class="f" for="em">Email</label><input id="em" type="email" autocomplete="username">
     <label class="f" for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
     <div class="err" id="err"></div><button class="btn primary full" id="go" type="button">Sign in</button>

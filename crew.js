@@ -32,9 +32,9 @@ backend.onAuth(async user => {
 
 /* ---------- Sign in ---------- */
 async function showLogin() {
-  $('#title').textContent = 'Dispatch Routes';
+  $('#title').textContent = 'HL';
   app.innerHTML = `<div class="login">
-    <div class="brand"><b>Dispatch Routes</b><span class="muted">Heninger Landscaping</span></div>
+    <div class="brand"><img src="logo.png" alt="Heninger Landscaping" style="height:96px;width:auto;display:block;margin:0 auto 8px"><b>Sign in</b><span class="muted">Heninger Landscaping</span></div>
     <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="crew">Crew</button><button role="tab" aria-selected="false" data-t="office">Office</button></div>
     <div id="lcrew">
       <label class="f" for="who">Your name</label>
@@ -402,7 +402,7 @@ function render() {
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
     S.event = null; watchVisits();
-    $('#title').textContent = 'Dispatch Routes';
+    $('#title').textContent = 'HL';
     app.innerHTML = `<div class="card" style="margin-top:20px"><h2>No snow event running</h2><p>The office starts each snow event. When it starts, your route shows here and you can start sites.</p><p class="muted small">Signed in as ${esc(personName(myId()))}.</p></div>` + browseHTML();
     wireBrowse();
     return;

@@ -238,3 +238,5 @@ ol.stops li.drivenext { list-style: none; margin: -4px 0 12px; padding: 0; borde
 #flhaDlg .sigrow > span:first-child { flex: 1; font-weight: 700 }
 #flhaDlg .sigrow img { height: 34px; max-width: 120px; object-fit: contain }
 #sigDlg canvas { width: 100%; height: 200px; border: 2px dashed #9aa7b4; border-radius: 10px; background: #fff; touch-action: none; display: block }
+/* Logo in the top bar (on a white chip so it shows on the dark bar) */
+header.top .hdlogo { height: 30px; width: auto; background: #fff; border-radius: 6px; padding: 2px 4px; flex: none; margin-right: 8px }

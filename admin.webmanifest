@@ -1,11 +1,11 @@
 {
-  "name": "Dispatch Routes \u2013 Office",
-  "short_name": "Office",
+  "name": "HL Office",
+  "short_name": "HL Office",
   "description": "Heninger Landscaping office dashboard",
   "start_url": "./admin.html",
   "scope": "./",
   "display": "standalone",
-  "background_color": "#1f2a36",
+  "background_color": "#ffffff",
   "theme_color": "#1f2a36",
   "icons": [
     {
