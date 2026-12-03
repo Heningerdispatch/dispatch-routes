@@ -149,7 +149,7 @@ function routeTimes(root, baseId) {
 }
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
-const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['people', 'People & PINs'], ['flha', 'FLHA'], ['data', 'Import & backup']];
+const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
@@ -174,7 +174,8 @@ function flhaTab(p) {
   const svcs = [['plow', 'Quick job: Plow'], ['sidewalk', 'Quick job: Sidewalk'], ['sanding', 'Quick job: Sanding'], ['melt', 'Quick job: Apply ice melt'], ['checks', 'Quick job: Site check']];
   const tsel = (id, val) => `<select id="${id}">${c.tasks.map(t => `<option ${t === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const g = c.general || {};
-  p.innerHTML = `<div class="card"><h2>FLHA (field level hazard assessment)</h2>
+  p.innerHTML = `<div class="card"><h2>Safety forms</h2><p class="small muted" style="margin:0">Forms crews fill out in the app. More safety forms will be added here.</p></div>
+    <div class="card"><h2>FLHA (field level hazard assessment)</h2>
       <p class="small muted">Crews fill one out at every site before they can complete it: what they’re doing there, the general questions (one tap confirms all PPE), at least ${FLHA_MIN} hazards with a control and a rating, and everyone on the crew signs with a finger.
       It starts with the usual hazards for the task (below), or the last ones that phone used for that task. From the second site on, they can tap “No change: same FLHA”.
       Crews can also type their own hazard or control. Each visit’s FLHA prints on its field ticket.</p></div>
@@ -313,7 +314,7 @@ const SVC = { plow: 'Plow', sidewalk: 'Sidewalk', sanding: 'Sanding' };
 const QJ_EXTRA = { checks: 'Site check', melt: 'Apply ice melt' };
 // Quick job: what the crew is doing (task) and how it's billed, picked separately.
 const QJ_TASKS = [['plow', 'Plowing'], ['sidewalk', 'Sidewalk clearing'], ['sanding', 'Sanding'], ['melt', 'Ice melt only'], ['checks', 'Site check'], ['other', 'Other snow & ice work']];
-const QJ_BILL = [['contract', 'Contract service: counts toward the monthly services'], ['extra', 'Extra billing: bill on top of the contract'], ['nocharge', 'No charge: call-back or warranty'], ['none', 'Not Contract - On Call Basis']];
+const QJ_BILL = [['contract', 'Contract service: counts toward the monthly services'], ['extra', 'Extra billing: bill on top of the contract'], ['nocharge', 'No charge: call-back or warranty'], ['none', 'Not on a Contract - On Call Basis']];
 const BILL_NOTE = { extra: 'Extra service: billed separately', nocharge: 'No charge' };
 const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (SVC[r.svc] && (!r.bill || r.bill === 'contract') ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
