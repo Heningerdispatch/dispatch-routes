@@ -316,7 +316,7 @@ export async function mapViewer(title, load) {
     }
     ov.querySelectorAll('[data-mt]').forEach(b => b.onclick = () => show(+b.dataset.mt));
     show(0);
-  } catch (e) { if (ov.isConnected) box.innerHTML = '<p style="padding:20px">The map needs signal to load the first time.</p>'; }
+  } catch (e) { if (ov.isConnected) box.innerHTML = '<p style="padding:20px;line-height:1.5"><b>Couldn’t load the map: weak or no signal.</b><br>Tap ‹ Back and try again when you have signal. Once a map has opened with signal, it opens without signal after that. The app also fetches the next stops’ maps ahead while you have signal.</p>'; }
 }
 
 /* ---------- Site photos ----------

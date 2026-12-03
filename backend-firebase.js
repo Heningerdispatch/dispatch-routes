@@ -5,7 +5,7 @@ import {
   createUserWithEmailAndPassword, signOut, updatePassword, sendPasswordResetEmail
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
-  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, getDocs,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, getDoc, getDocFromCache, getDocs,
   setDoc, updateDoc, deleteDoc, onSnapshot, query, where, writeBatch, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
 import { firebaseConfig } from './firebase-config.js';
@@ -44,6 +44,8 @@ export const backend = {
   changePassword(pw) { return updatePassword(auth.currentUser, pw); },
   resetPassword(email) { return sendPasswordResetEmail(auth, email); },
   async get(path) { return clean(await getDoc(doc(db, path))); },
+  // The copy saved on this phone (no network); null if it was never loaded here.
+  async getCached(path) { try { return clean(await getDocFromCache(doc(db, path))); } catch (e) { return null; } },
   async list(coll, wheres) { return (await getDocs(q(coll, wheres))).docs.map(clean); },
   watch(path, cb, onErr) { return onSnapshot(doc(db, path), { includeMetadataChanges: true }, s => cb(clean(s), meta(s)), e => onErr && onErr(e)); },
   watchList(coll, wheres, cb, onErr) { return onSnapshot(q(coll, wheres), { includeMetadataChanges: true }, s => cb(s.docs.map(clean), meta(s)), e => onErr && onErr(e)); },

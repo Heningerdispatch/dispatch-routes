@@ -177,21 +177,21 @@ function flhaTab(p) {
   p.innerHTML = `<div class="card"><h2>Safety forms</h2><p class="small muted" style="margin:0">Forms crews fill out in the app. More safety forms will be added here.</p></div>
     <div class="card"><h2>FLHA (field level hazard assessment)</h2>
       <p class="small muted">Crews fill one out at every site before they can complete it: what they’re doing there, the general questions (one tap confirms all PPE), at least ${FLHA_MIN} hazards with a control and a rating, and everyone on the crew signs with a finger.
-      It starts with the usual hazards for the task (below), or the last ones that phone used for that task. From the second site on, they can tap “No change: same FLHA”.
+      The night’s first FLHA starts blank, so the crew fills it all in. From the second site on, they can tap “No change: same FLHA”, or “Something changed” to start from the last site’s FLHA and sign again.
       Crews can also type their own hazard or control. Each visit’s FLHA prints on its field ticket.</p></div>
     <div class="card"><h2>Lists</h2><p class="small muted">One item per line. Changes reach crews’ phones right away.</p>
       <div class="two">${FL_LISTS.map(([k, l, h]) => `<div><label class="f">${l}</label><textarea id="fl_${k}" rows="${Math.min(12, Math.max(4, c[k].length + 1))}" style="width:100%">${esc(c[k].join('\n'))}</textarea>${h ? `<div class="small muted">${h}</div>` : ''}</div>`).join('')}</div>
       <p class="row"><button class="btn primary" id="flSaveLists" type="button">Save lists</button><button class="btn" id="flReset" type="button">Put back the standard lists</button></p></div>
-    <div class="card"><h2>General answers to start with</h2><div class="two">
+    <div class="card" hidden><h2>General answers to start with</h2><div class="two">
       <div><label class="f">Working alone</label><select id="flAlone">${['No', 'Yes'].map(x => `<option ${g.alone === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label class="f">Muster point</label><input id="flMuster" value="${esc(g.muster || '')}"></div>
       <div><label class="f">Emergency response plan discussed</label><select id="flErp">${['Yes', 'No'].map(x => `<option ${g.erp === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
     </div><p class="row"><button class="btn primary" id="flSaveGen" type="button">Save</button></p></div>
-    <div class="card"><h2>Which task each route starts with</h2><div class="two">
+    <div class="card" hidden><h2>Which task each route starts with</h2><div class="two">
       ${plans.map(([k, l]) => `<div><label class="f">${l}</label>${tsel('flp_' + k, c.taskByPlan[k])}</div>`).join('')}
       ${svcs.map(([k, l]) => `<div><label class="f">${l}</label>${tsel('fls_' + k, c.taskBySvc[k])}</div>`).join('')}
     </div><p class="row"><button class="btn primary" id="flSaveMap" type="button">Save</button></p></div>
-    <div class="card"><h2>Usual hazards for each task</h2><p class="small muted">What a crew’s FLHA starts with the first time they do that task on a phone. They can change it on site.</p>
+    <div class="card" hidden><h2>Usual hazards for each task</h2><p class="small muted">What a crew’s FLHA starts with the first time they do that task on a phone. They can change it on site.</p>
       <label class="f">Task</label><select id="flT">${c.tasks.map(t => `<option ${t === S.flT ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>
       <div id="flRows"></div>
       <p class="row"><button class="btn" id="flAddRow" type="button">+ Add a hazard</button><button class="btn primary" id="flSaveRows" type="button">Save usual hazards</button></p></div>`;

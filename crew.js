@@ -215,10 +215,15 @@ function signPad(name) {
 }
 function flhaForm(v) {
   const cfg = S.flha, r = S.routes.find(x => x.id === v.routeId), site = S.sites[v.siteId] || {};
-  let F = v.flha ? JSON.parse(JSON.stringify(v.flha)) : flhaStart([]);   // crews must tick their task(s) themselves
+  // The night's first FLHA starts completely blank (nothing saved from other nights); after that, "Something changed"
+  // starts from the last site's FLHA so only the changes need doing, and everyone signs again.
+  const prevF = !v.flha && prevFlha(v);
+  let F = v.flha ? JSON.parse(JSON.stringify(v.flha))
+    : prevF ? { ...JSON.parse(JSON.stringify(prevF.flha)), signed: [], sigFrom: null, at: null }
+    : { tasks: [], alone: '', ppeOk: false, muster: '', erp: '', rows: [], signed: [], sigFrom: null };
   F.tasks = flhaTasks(F); delete F.same; delete F.sameAs; if (F.ppeOk == null) F.ppeOk = !!v.flha;
   while (F.rows.length < FLHA_MIN) F.rows.push({ h: '', c: '', s: '', l: '' });
-  const sigImgs = {}; let edited = !!v.flha;
+  const sigImgs = {}; let edited = true;   // never auto-fill hazards: crews pick them
   let d = document.getElementById('flhaDlg');
   if (!d) { d = document.createElement('dialog'); d.id = 'flhaDlg'; d.innerHTML = '<div class="dh">FLHA</div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
   const opts = (list, val) => { const l = [...list]; if (val && !l.includes(val)) l.push(val);
@@ -388,9 +393,20 @@ function buzzNotes(ev, r) {
   if (at && at > lsGet(k, 0)) { lsSet(k, at); toast('📝 New note from the office'); try { navigator.vibrate && navigator.vibrate([200, 100, 200]); } catch (e) {} }
 }
 const smapCache = {};
+// A site map: the copy saved on the phone if there is one (works with no signal), else the server, giving up after 15 s.
+const withTimeout = (p, ms) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error('slow')), ms))]);
+async function getMapDoc(path) { const c = backend.getCached ? await backend.getCached(path).catch(() => null) : null; return c || withTimeout(backend.get(path), 15000); }
+// While there's signal, quietly fetch the maps for the next couple of stops so they open without signal on site.
+const smapAhead = new Set();
+function prefetchMaps(siteIds) {
+  if (navigator.onLine === false) return;
+  for (const id of siteIds) { const st = S.sites[id]; if (!st || !st.mapAt || smapAhead.has(id + st.mapAt) || (smapCache[id] && smapCache[id].at === st.mapAt)) continue;
+    smapAhead.add(id + st.mapAt);
+    withTimeout(loadSiteMaps(p => backend.get(p), st), 30000).then(list => { smapCache[id] = { at: st.mapAt, list }; }).catch(() => smapAhead.delete(id + st.mapAt)); }
+}
 function wireSiteMaps() {
   $$('[data-smap]').forEach(b => b.onclick = () => { const id = b.dataset.smap, st = S.sites[id] || {};
-    mapViewer(st.name || 'Site map', async () => { const c = smapCache[id]; if (!c || c.at !== st.mapAt) smapCache[id] = { at: st.mapAt, list: await loadSiteMaps(p => backend.get(p), st) }; return smapCache[id].list; }); });
+    mapViewer(st.name || 'Site map', async () => { const c = smapCache[id]; if (!c || c.at !== st.mapAt) smapCache[id] = { at: st.mapAt, list: await loadSiteMaps(getMapDoc, st) }; return smapCache[id].list; }); });
   $$('[data-smapfile]').forEach(b => b.onclick = () => { const st = S.sites[b.dataset.smapfile] || {};
     mapViewer(st.name || 'Site map', async () => 'maps/' + encodeURIComponent(st.mapFile)); });
 }
@@ -549,6 +565,7 @@ function showRoute() {
     ${mapBox(lsGet('dr-map-bottom', true), checks && crewsOut ? 'checks' : true)}`;
   window.scrollTo(0, keepScroll);
   wireStops(stops, vOf, open); wireSearch(); wireSiteMaps();
+  { const i = next ? stops.indexOf(next) : -1; prefetchMaps([open && open.siteId, ...(i >= 0 ? stops.slice(i, i + 3) : []).map(x => x.siteId)].filter(Boolean)); }
   $$('[data-cf]').forEach(b => b.onclick = () => { checkFilter = b.dataset.cf; lsSet('dr-check-filter', checkFilter); render(); });
   wireMap(stops.map(s => ({ ...s, state: open && open.siteId === s.siteId ? 'onsite' : isDone(s) ? 'done' : next && next.siteId === s.siteId ? 'next' : !ready(s) ? 'wait' : '' })), 'run-' + r.id, r.color, true, baseOf(r));
   if ($('#goHome')) $('#goHome').onclick = () => { lsSet(PICK, home); lsSet(HOME, null); window.scrollTo(0, 0); render(); };
