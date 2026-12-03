@@ -313,7 +313,7 @@ const SVC = { plow: 'Plow', sidewalk: 'Sidewalk', sanding: 'Sanding' };
 const QJ_EXTRA = { checks: 'Site check', melt: 'Apply ice melt' };
 // Quick job: what the crew is doing (task) and how it's billed, picked separately.
 const QJ_TASKS = [['plow', 'Plowing'], ['sidewalk', 'Sidewalk clearing'], ['sanding', 'Sanding'], ['melt', 'Ice melt only'], ['checks', 'Site check'], ['other', 'Other snow & ice work']];
-const QJ_BILL = [['contract', 'Contract service: counts toward the monthly services'], ['extra', 'Extra billing: bill on top of the contract'], ['nocharge', 'No charge: call-back or warranty'], ['none', 'Not contract work: don’t count it']];
+const QJ_BILL = [['contract', 'Contract service: counts toward the monthly services'], ['extra', 'Extra billing: bill on top of the contract'], ['nocharge', 'No charge: call-back or warranty'], ['none', 'Not Contract - On Call Basis']];
 const BILL_NOTE = { extra: 'Extra service: billed separately', nocharge: 'No charge' };
 const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (SVC[r.svc] && (!r.bill || r.bill === 'contract') ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
@@ -604,7 +604,7 @@ function routeDetail(rid, eid) {
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
   const again = () => routeDetail(rid, eid);
-  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets', run: () => openTickets(visitsOf(eid).filter(v => v.routeId === rid), `${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
+  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
@@ -1489,6 +1489,22 @@ function ticketHTML(vs) {
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
+// "What do you want to print?" before opening the tickets window (the window can still switch).
+const TK_MODES = [['tickets', 'Field tickets', 'For clients and invoices. Says an FLHA was done, without the details.'], ['flha', 'FLHAs', 'Safety records: one page per site visit, with hazards and signatures.'],
+  ['combined', 'Both, on one page', 'The field ticket with the FLHA on it, for insurance claims or disputes.'], ['separate', 'Both, separate pages', 'Each field ticket followed by its FLHA page.']];
+function printChooser(src, title, mode) {
+  let m = mode || lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === m)) m = 'tickets';
+  const photos = lsGet('dr-tk-photos', true) !== false;
+  const d = dialog('What do you want to print?', `${TK_MODES.map(([k, l, h]) => `<label class="pick" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;cursor:pointer">
+      <input type="radio" name="tkm" value="${k}" ${m === k ? 'checked' : ''} style="width:auto;margin-top:3px"><span><b>${l}</b><br><span class="small muted">${h}</span></span></label>`).join('')}
+    <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input type="checkbox" id="tkPho" ${photos ? 'checked' : ''} style="width:auto"> Include photos <span class="small muted">(untick for field tickets without photos)</span></label>`,
+    [{ label: 'Cancel' }, { label: 'Open for printing', cls: 'primary', run: dd => {
+      const pick = (dd.querySelector('input[name=tkm]:checked') || {}).value || 'tickets';
+      lsSet('dr-tk-mode', pick); lsSet('dr-tk-photos', !!dd.querySelector('#tkPho').checked); dd.close();
+      openTickets(src, (title || '').replace(/^Field tickets/, TK_MODES.find(x => x[0] === pick)[1]));
+    } }]);
+  return d;
+}
 async function openTickets(src, title) {
   const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to open the tickets', 'bad'); return; }
   w.document.write('<p style="font:16px system-ui;padding:20px">Making field tickets…</p>');
@@ -1654,7 +1670,8 @@ const RTYPES = [
   ['billing', 'Billing by client', 'One month, for one client or all clients: services per site by type, what the contract includes, and extra billing.'],
   ['hours', 'Crew hours', 'Shifts by person (everyone or one person) over a date or range: sign-on, first and last site, time on site, totals. To check against time cards.'],
   ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
-  ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.']];
+  ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
+  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.']];
 const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const RP = { type: lsGet('dr-rp-type', 'event'), eventId: null, routeId: '', siteId: '', siteQ: '', from: dateVal(new Date(d0().setDate(1))), to: dateVal(d0()), day: dateVal(d0()), dFrom: dateVal(d0()), dTo: dateVal(d0()), person: '', month: dateVal(d0()).slice(0, 7), client: '', out: null, busy: false };
 const dayMs = v => new Date(v + 'T00:00').getTime();
@@ -1743,6 +1760,25 @@ async function rpAllSites() {
   return { title: 'All sites · ' + RP.from + ' to ' + RP.to, file: 'All sites ' + RP.from + ' to ' + RP.to, cols: VCOLS, rows,
     notes: [`${ids.length} sites visited · ${L.inRange.filter(v => v.status === 'done').length} completed visits${noVisit ? ` · ${noVisit} sites on a route had no visit` : ''}`],
   };
+}
+async function rpFlha() {
+  if (RP.dTo < RP.dFrom) RP.dTo = RP.dFrom;
+  const from = dayMs(RP.dFrom), to = nextDay(RP.dTo), L = await loadVisits(from, to);
+  let vs = L.inRange.filter(v => v.status === 'done').sort((a, b) => a.startMs - b.startMs);
+  if (RP.person) vs = vs.filter(v => (v.crew || [v.startBy]).includes(RP.person));
+  const missing = vs.filter(v => !flhaOk(v.flha));
+  if (RP.missOnly) vs = missing;
+  const rows = vs.map(v => { const f = v.flha, ok = flhaOk(f), site = S.sites[v.siteId] || { name: v.siteId }, r = routeById(v.routeId);
+    return { v, bad: !ok, c: [day(v.startMs), t12(v.startMs), { t: site.name, b: true }, site.jobCode || '', r ? r.label : '', (v.crew || [v.startBy]).map(pname).join(', '),
+      ok ? (f.tasks && f.tasks.length ? f.tasks : [f.task]).join(' + ') : { t: 'No FLHA', b: true },
+      ok ? (f.rows || []).filter(flhaRowOk).map(x => `${x.h} → ${x.c} (${x.s}, ${x.l})`).join('; ') : '',
+      ok ? `${f.alone === 'Yes' ? 'Working alone · ' : ''}PPE ${f.ppeOk !== false ? '✓' : '✗'} · Muster: ${f.muster || ''} · ERP ${f.erp}` : '',
+      ok ? (f.signed || []).map(pname).join(', ') : '', ok ? { t: 'FLHA', vid: v.id, csv: 'Yes' } : ''] }; });
+  const people = new Set(vs.flatMap(v => v.crew || [v.startBy]));
+  return { title: `FLHAs · ${day(from)}${RP.dTo !== RP.dFrom ? ' to ' + day(to - 1) : ''}${RP.person ? ' · ' + pname(RP.person) : ''}`, file: `FLHAs ${RP.dFrom} to ${RP.dTo}`, flhaPrint: true,
+    notes: [`${vs.length - (RP.missOnly ? vs.length : missing.length)} of ${RP.missOnly ? missing.length + ' missing' : vs.length} visits have an FLHA${missing.length && !RP.missOnly ? ` · ${missing.length} missing (marked)` : ''} · ${people.size} crew member${people.size === 1 ? '' : 's'}`,
+      'Visits from before the FLHA was added to the app won’t have one.'],
+    cols: ['Date', 'Time', 'Site', 'Job code', 'Route', 'Crew', 'Tasks', 'Hazards → controls (severity, likelihood)', 'General', 'Signed by', 'Print'], rows, visits: vs.filter(v => flhaOk(v.flha)) };
 }
 async function rpDay() {
   if (RP.dTo < RP.dFrom) RP.dTo = RP.dFrom;
@@ -1868,7 +1904,7 @@ async function rpTiming() {
     notes: ['Actual = first site start to last site complete (no drive out from or back to the yard). Planned = the planned hours on the route’s stops (middle of any range). + means it took longer than planned.'],
     cols: ['Date', 'Event', 'Route', 'Trigger', 'Sites done', 'Planned hrs', 'Actual hrs', 'Hrs on site', 'Over / under', 'First start', 'Last done', 'Crew', 'Machine'], rows };
 }
-const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming };
+const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha };
 
 function rpFilters() {
   // From / To with quick picks. Pick the same date in both for one day.
@@ -1886,6 +1922,8 @@ function rpFilters() {
       <select id="rpSite" style="margin-top:6px"><option value="">All sites</option>${opts.map(s => `<option value="${esc(s.id)}" ${RP.siteId === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select>${range}`;
   }
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
+  if (t === 'flha') return rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+    <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
   if (t === 'hours') return `<label class="f" style="margin-top:0">Person</label><select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${range}`;
   if (t === 'billing') {
     const ms = Array.from({ length: 13 }, (_, i) => { const d = d0(); d.setDate(1); d.setMonth(d.getMonth() - i); return mKey(d.getTime()); });
@@ -1919,19 +1957,20 @@ function reports(p) {
   const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
   p.innerHTML = `<div class="card noprint"><div class="row" style="gap:6px">${RTYPES.map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div>
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
-      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 Field tickets (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
+      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 ${RP.out.flhaPrint ? 'Print FLHAs' : 'Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
   const set = (k, v, rerun) => { RP[k] = v; if (rerun) { RP.out = null; drawNowForce(); } };
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
   if ($('#rprint')) $('#rprint').onclick = () => window.print();
-  if ($('#rtk')) $('#rtk').onclick = () => openTickets(RP.out.visits, 'Field tickets · ' + RP.out.title);
+  if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
-  $$('[data-tk]', p).forEach(b => b.onclick = () => openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), 'Field ticket'));
+  $$('[data-tk]', p).forEach(b => b.onclick = () => { if (RP.out && RP.out.flhaPrint) lsSet('dr-tk-mode', 'flha'); openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), RP.out && RP.out.flhaPrint ? 'FLHA' : 'Field ticket'); });
   const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
   on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId'); on('rpPerson', 'person');
+  if ($('#rpMiss')) $('#rpMiss').onchange = e => { RP.missOnly = e.target.checked; };
   $$('[data-rk]', p).forEach(el => el.addEventListener('change', () => { RP[el.dataset.rk] = el.value; }));
   $$('[data-rq]', p).forEach(b => b.onclick = () => {
     const t = d0(); let f = new Date(t), e = new Date(t), k = b.dataset.rq;
