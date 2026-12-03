@@ -344,3 +344,37 @@ export async function shrinkPhoto(file, stamp) {
     return out;
   } finally { URL.revokeObjectURL(url); }
 }
+
+/* ---------- FLHA (field level hazard assessment) ----------
+   One per site visit. The office edits the lists in the office app (FLHA tab, saved in meta/flha); these are the starting lists.
+   A visit's FLHA: { task, alone, ppe: [], muster, erp, rows: [{ h, c, s, l }], same, at, by }. At least 3 hazard rows are required. */
+export const FLHA_DEFAULT = {
+  tasks: ['Sidewalk Clear', 'Plowing', 'Sanding', 'Ice Melt Only', 'Site Check'],
+  taskByPlan: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', drivelanes: 'Plowing', sanding: 'Sanding', day: 'Plowing', checks: 'Site Check' },
+  taskBySvc: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', sanding: 'Sanding', melt: 'Ice Melt Only', checks: 'Site Check' },
+  hazards: ['1. Slip, Trips, & Falls', '2. Extreme Weather', '3. Traffic & Pedestrian Hazards', '4. Pinch Points, Rotating, Flying Debris', '5. Crushing & Entanglement',
+    '6. Lifting and Repetitive Motion', '7. Handling Materials - De-Icer', '8. Loading & Unloading Equipment', '9. Working Alone'],
+  controls: ['3-Point Contact', 'Barricades, Alarms, & Mirrors', 'Equipment Operating Procedures', 'High Visibility Clothing', 'Personal Protective Equipment',
+    'Safe Driving Management', 'Safe Lifting Procedures', 'Situational Awareness', 'Working Alone Procedures'],
+  sev: ['1 Minor', '2 Serious', '3 Major'],
+  like: ['A Likely', 'B Possible', 'C Remote'],
+  ppe: ['Hi-vis vest / jacket', 'Safety boots', 'Gloves', 'Ice cleats', 'Safety glasses', 'Hearing protection'],
+  defaults: {
+    'Sidewalk Clear': [{ h: '1. Slip, Trips, & Falls', c: '3-Point Contact', s: '1 Minor', l: 'B Possible' }, { h: '4. Pinch Points, Rotating, Flying Debris', c: 'Equipment Operating Procedures', s: '2 Serious', l: 'C Remote' }, { h: '6. Lifting and Repetitive Motion', c: 'Safe Lifting Procedures', s: '1 Minor', l: 'C Remote' }],
+    'Plowing': [{ h: '3. Traffic & Pedestrian Hazards', c: 'Situational Awareness', s: '2 Serious', l: 'B Possible' }, { h: '1. Slip, Trips, & Falls', c: '3-Point Contact', s: '1 Minor', l: 'B Possible' }, { h: '2. Extreme Weather', c: 'Safe Driving Management', s: '2 Serious', l: 'C Remote' }],
+    'Sanding': [{ h: '7. Handling Materials - De-Icer', c: 'Personal Protective Equipment', s: '1 Minor', l: 'B Possible' }, { h: '8. Loading & Unloading Equipment', c: 'Equipment Operating Procedures', s: '2 Serious', l: 'C Remote' }, { h: '1. Slip, Trips, & Falls', c: '3-Point Contact', s: '1 Minor', l: 'B Possible' }],
+    'Ice Melt Only': [{ h: '7. Handling Materials - De-Icer', c: 'Personal Protective Equipment', s: '1 Minor', l: 'B Possible' }, { h: '1. Slip, Trips, & Falls', c: '3-Point Contact', s: '1 Minor', l: 'B Possible' }, { h: '6. Lifting and Repetitive Motion', c: 'Safe Lifting Procedures', s: '1 Minor', l: 'C Remote' }],
+    'Site Check': [{ h: '1. Slip, Trips, & Falls', c: '3-Point Contact', s: '1 Minor', l: 'B Possible' }, { h: '3. Traffic & Pedestrian Hazards', c: 'High Visibility Clothing', s: '2 Serious', l: 'C Remote' }, { h: '9. Working Alone', c: 'Working Alone Procedures', s: '1 Minor', l: 'C Remote' }]
+  },
+  general: { alone: 'No', ppe: ['Hi-vis vest / jacket', 'Safety boots', 'Gloves'], muster: 'Truck', erp: 'Yes' }
+};
+export const FLHA_MIN = 3;
+export const flhaCfg = m => { const c = { ...FLHA_DEFAULT }; if (m) for (const k of Object.keys(FLHA_DEFAULT)) if (m[k] != null) c[k] = m[k]; return c; };
+export const flhaRowOk = r => r && r.h && r.c && r.s && r.l;
+// A visit's FLHA can hold several tasks (tasks: [...]); task is them joined, for display. ppeOk: crew confirmed all PPE with one tap.
+// signed: ids of crew who signed; the pictures are in sigs/{sigFrom} (sigFrom = the visit where they signed; "no change" reuses it).
+export const flhaOk = f => !!f && (f.rows || []).filter(flhaRowOk).length >= FLHA_MIN && !!f.alone && !!f.erp && !!String(f.muster || '').trim() && !!f.task && (f.ppeOk !== false);
+// "1. Slip, Trips, & Falls" + "2 Serious" + "C Remote" -> rating "2C Remote"
+export const flhaRating = r => !r || !r.s ? '' : `${String(r.s).split(' ')[0]}${String(r.l || '').split(' ')[0]} ${String(r.l || '').split(' ').slice(1).join(' ')}`.trim();
+export const flhaTasks = f => f ? (f.tasks && f.tasks.length ? f.tasks : f.task ? [f.task] : []) : [];
+export function flhaTask(cfg, r) { return (r && r.plan === 'quick' ? cfg.taskBySvc[r.svc] : cfg.taskByPlan[r && r.plan]) || cfg.tasks[0] || ''; }

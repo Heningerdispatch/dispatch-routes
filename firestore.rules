@@ -107,6 +107,16 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'by', 'before', 'after']));
     }
 
+    // FLHA signatures (small pictures), kept apart from the visit so phones watching a route don't download them.
+    match /sigs/{id} {
+      allow read: if isCrew();
+      allow delete: if isAdmin();
+      allow create, update: if isAdmin() || (isCrew()
+        && request.resource.data.by == me()
+        && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
+        && request.resource.data.keys().hasOnly(['visitId', 'eventId', 'routeId', 'siteId', 'by', 'list', 'keep']));
+    }
+
     // Site visits. Crews may start a visit for the running snow event, tick it off and complete it,
     // or cancel a visit they started by mistake. Once done or cancelled, only admins can change or delete it.
     match /visits/{id} {
@@ -121,7 +131,7 @@ service cloud.firestore {
         && resource.data.status == 'open'
         && request.resource.data.status in ['open', 'done', 'cancelled']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo', 'melt'])
+             .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo', 'melt', 'flha'])
         && (request.resource.data.status == 'open' || request.resource.data.endBy == me()));
     }
   }
