@@ -1705,7 +1705,7 @@ function vFlags(v, site, stop, svcs) {
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
 const qtrTxt = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); return (w ? String(w) : '') + ['', '¼', '½', '¾'][f] || '0'; };
 const meltText = v => { const m = v && v.melt; if (!m || m.amt == null) return '';
-  if (m.unit === 'bags') return `${qtrTxt(m.amt)} bag${m.amt > 1 ? 's' : ''} (by hand)`;
+  if (m.unit === 'bags') return `${qtrTxt(m.amt)} bag${m.amt > 1 ? 's' : ''}`;
   if (m.unit === 'bins') return `${qtrTxt(m.amt)} bin${m.amt > 1 ? 's' : ''} = ${qtrTxt(m.amt * 3)} bags (spreader)`;
   return m.unit === 'bin' ? `${m.amt}% of a bin` : `${m.amt} kg`; };
 const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Ice melt', 'FLHA', 'GPS', 'Flags', 'Field ticket'];

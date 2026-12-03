@@ -292,25 +292,23 @@ const photoMem = {}, photoBusy = {};
 const photoCount = v => PHOTO_SLOTS.filter(([k]) => photoMem[v.id + '~' + k] || ((S.pflags || {})[v.id] || {})[k]).length;
 // Ice melt typed in on site is kept on the phone until Complete, so a screen refresh doesn't lose it.
 const MELT = 'dr-melt';
-const meltDraft = vid => (lsGet(MELT, {}) || {})[vid] || { unit: lsGet('dr-melt-unit', 'bags') };
+const meltDraft = vid => (lsGet(MELT, {}) || {})[vid] || { unit: 'bags' };
 function setMelt(vid, patch) { const all = lsGet(MELT, {}) || {}; all[vid] = { ...(all[vid] || {}), ...patch }; lsSet(MELT, all); }
-// By hand: quarter bags (¼, ½, ¾, full bag, then more in ¼ steps). Tractor spreader: quarter bins (a bin holds 3 bags).
+// Ice melt in bags, by hand or spreader: ¼, ½, ¾, full bag, then more in ¼ steps.
 const qtr = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); return (w ? String(w) : '') + ['', '¼', '½', '¾'][f] || '0'; };
 const meltAmt = (amt, unit) => unit === 'bins' ? `${qtr(amt)} bin${amt > 1 ? 's' : ''} (${qtr(amt * 3)} bag${amt * 3 > 1 ? 's' : ''})` : `${qtr(amt)} bag${amt > 1 ? 's' : ''}`;
 function meltHTML(vid) {
-  const md = meltDraft(vid), unit = md.unit === 'bins' ? 'bins' : 'bags', amt = md.unit === unit && md.amt != null ? +md.amt : null, word = unit === 'bins' ? 'bin' : 'bag';
-  return `<label>Ice melt applied</label>
-    <div class="seg"><button type="button" data-mu="bags" class="${unit === 'bags' ? 'on' : ''}">✋ By hand (bags)</button><button type="button" data-mu="bins" class="${unit === 'bins' ? 'on' : ''}">🚜 Spreader (bins)</button></div>
-    <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, 'Full']].map(([v, l]) => `<button type="button" data-mv="${v}" class="${amt === v ? 'on' : ''}">${l} ${word}</button>`).join('')}</div>
-    <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, unit)) : unit === 'bins' ? 'More than a bin? Tap + ¼' : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
+  const md = meltDraft(vid), amt = md.unit === 'bags' && md.amt != null ? +md.amt : null;
+  return `<label>Ice melt applied <span class="muted small">(by hand or spreader, in bags)</span></label>
+    <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, 'Full']].map(([v, l]) => `<button type="button" data-mv="${v}" class="${amt === v ? 'on' : ''}">${l} bag</button>`).join('')}</div>
+    <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, 'bags')) : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
     ${amt ? '<button type="button" class="link small" data-mclr>Clear (no ice melt)</button>' : ''}`;
 }
 function wireMelt(box) {
   const vid = box.dataset.meltbox, md = () => meltDraft(vid), redraw = () => { box.innerHTML = meltHTML(vid); wireMelt(box); };
-  $$('[data-mu]', box).forEach(b => b.onclick = () => { const u = b.dataset.mu; lsSet('dr-melt-unit', u); setMelt(vid, { unit: u, amt: md().unit === u ? md().amt : null }); redraw(); });
-  const unit = () => md().unit === 'bins' ? 'bins' : 'bags', cur = () => md().unit === unit() && md().amt != null ? +md().amt : 0;
-  $$('[data-mv]', box).forEach(b => b.onclick = () => { setMelt(vid, { unit: unit(), amt: +b.dataset.mv }); redraw(); });
-  $$('[data-ms]', box).forEach(b => b.onclick = () => { const n = Math.max(0, Math.round((cur() + +b.dataset.ms) * 4) / 4); setMelt(vid, { unit: unit(), amt: n || null }); redraw(); });
+  const cur = () => md().unit === 'bags' && md().amt != null ? +md().amt : 0;
+  $$('[data-mv]', box).forEach(b => b.onclick = () => { setMelt(vid, { unit: 'bags', amt: +b.dataset.mv }); redraw(); });
+  $$('[data-ms]', box).forEach(b => b.onclick = () => { const n = Math.max(0, Math.round((cur() + +b.dataset.ms) * 4) / 4); setMelt(vid, { unit: 'bags', amt: n || null }); redraw(); });
   const c = $('[data-mclr]', box); if (c) c.onclick = () => { setMelt(vid, { amt: null }); redraw(); };
 }
 function photosHTML(v, edit) {
