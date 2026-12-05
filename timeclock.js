@@ -133,6 +133,9 @@ export function calcSheet(person, P, punches, leave, ts, H = null) {
 }
 
 // Bank hours free to book: the balance from approved pay periods, less days off in lieu already booked in periods not approved yet.
+// All leave we know of (this year, plus the pay period on screen), for bank checks.
+const bankLeave = () => (T.yleave || []).concat((T.leave || []).filter(l => !(T.yleave || []).some(y => y.id === l.id)));
+const bankBooked = x => { const fin = new Set(T.tsheets.filter(t => t.personId === x.id && t.fin).map(t => t.period)); return bankLeave().filter(l => l.personId === x.id && l.kind === 'banked' && !fin.has(periodOf(atMid(l.day).getTime() + 12 * HR, T.cfg.anchor).key)).reduce((a, l) => a + (+l.hrs || 0), 0); };
 export function bankFree(person, tsheets, leave, anchor) {
   const b = bankInfo(person, tsheets, anchor), fin = new Set(tsheets.filter(x => x.personId === person.id && x.fin).map(x => x.period));
   const booked = (leave || []).filter(l => l.personId === person.id && l.kind === 'banked' && !fin.has(periodOf(atMid(l.day).getTime() + 12 * HR, anchor).key)).reduce((a, l) => a + (+l.hrs || 0), 0);
@@ -813,7 +816,7 @@ function alsoOff(r) {
 }
 function reqLine(r) {
   const x = OX.people().find(y => y.id === r.personId), tot = (r.days || []).length * (+r.hrs || 0), extra = [];
-  const v = x ? vacInfo(x, T.yleave, r.from.slice(0, 4)) : null, free = x ? bankFree(x, T.tsheets, T.yleave, T.cfg.anchor) : 0;
+  const v = x ? vacInfo(x, T.yleave, r.from.slice(0, 4)) : null, free = x ? bankFree(x, T.tsheets, bankLeave(), T.cfg.anchor) : 0;
   if (x) extra.push(`${v.per ? `${h2(v.left)} h vacation left` : 'no vacation hours set'}${r.kind === 'vacation' && v.per && tot > v.left ? ' <span class="tag red">not enough</span>' : ''} · ${h2(free)} h banked${r.kind === 'banked' && tot > free ? ' <span class="tag red">not enough</span>' : ''}`);
   const off = alsoOff(r); if (off.length) extra.push(`also off: ${esc(off.join(', '))}`);
   if (x) { const h = sheetOf(x).s.worked; if (r.days.some(k => T.P.days.includes(k)) && h >= T.cfg.warnHrs) extra.push(`${h2(h)} h worked this pay period`); }
@@ -839,7 +842,7 @@ async function decide(kind, id) {
     } }]);
   if (r.days.some(k => locked(r.personId, atMid(k).getTime()))) return toast('Part of that is in an approved or closed pay period.', 'bad');
   const pick = document.querySelector(`[data-lrk="${id}"]`), lk = pick ? pick.value : r.kind in LEAVE ? r.kind : 'unpaid', ids = r.days.map(() => OX.backend.newId());
-  if (lk === 'banked') { const x = OX.people().find(y => y.id === r.personId), free = x ? bankFree(x, T.tsheets, T.yleave, T.cfg.anchor) : 0; if (r.days.length * (+r.hrs || 0) > free + 0.001) return toast(`Only ${h2(free)} h in their bank`, 'bad'); }
+  if (lk === 'banked') { const x = OX.people().find(y => y.id === r.personId), free = x ? bankFree(x, T.tsheets, bankLeave(), T.cfg.anchor) : 0; if (r.days.length * (+r.hrs || 0) > free + 0.001) return toast(`Only ${h2(free)} h in their bank`, 'bad'); }
   try {
     await OX.backend.batch([...r.days.map((k, i) => ({ op: 'set', path: 'leave/' + ids[i], data: { personId: r.personId, day: k, kind: lk, hrs: +r.hrs, note: r.note || '', by: OX.me(), at: Date.now(), reqId: id } })),
       { op: 'update', path: 'leavereq/' + id, data: { status: 'approved', by: OX.me(), at2: Date.now(), leaveIds: ids, seen: null, ...(lk !== r.kind ? { asKind: lk } : {}) } }]);
@@ -1012,11 +1015,15 @@ function leaveForm(pid, kind) {
       const ks = []; for (let dd = atMid(a); ymd(dd) <= b; dd = addDays(dd, 1)) if (!wk || (dd.getDay() % 6)) ks.push(ymd(dd));
       if (!ks.length) return toast('No days in that range', 'bad'); if (ks.length > 31) return toast('Enter at most 31 days at a time', 'bad');
       if (ks.some(k => locked(who, atMid(k).getTime()))) return toast('Part of that is in an approved or closed pay period.', 'bad');
+      if (kind === 'banked') {   // a day off in lieu can't take more than is in their bank
+        const x = OX.people().find(y => y.id === who), free = x ? bankFree(x, T.tsheets, bankLeave(), T.cfg.anchor) : 0;
+        if (ks.length * hrs > free + 0.001) return toast(`Only ${h2(free)} h in ${x ? x.name.split(' ')[0] + '’s' : 'their'} bank. Enter ${h2(free)} h or less, or use vacation or unpaid for the rest.`, 'bad');
+      }
       const note = $('#lvN').value.trim();
       try { await OX.backend.batch(ks.map(k => ({ op: 'set', path: 'leave/' + OX.backend.newId(), data: { personId: who, day: k, kind, hrs, note, by: OX.me(), at: Date.now() } })));
         toast(`Added ${ks.length} day${ks.length > 1 ? 's' : ''} of ${LEAVE[kind].toLowerCase()}`); if (T.sheet) openSheet(T.sheet); else d.close(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  const showBank = () => { const x = OX.people().find(y => y.id === $('#lvP').value); $('#lvBank').textContent = $('#lvK').value === 'banked' && x ? `${x.name.split(' ')[0]} has ${h2(bankInfo(x, T.tsheets, T.cfg.anchor).bal)} banked hours (approved periods). Taken 1 hour for 1 hour, paid at regular rate.` : ''; };
+  const showBank = () => { const x = OX.people().find(y => y.id === $('#lvP').value); $('#lvBank').innerHTML = $('#lvK').value === 'banked' && x ? `<b>${esc(x.name.split(' ')[0])} has ${h2(bankFree(x, T.tsheets, bankLeave(), T.cfg.anchor))} h free in their bank</b> (after days off in lieu already booked).` : ''; };
   $('#lvP').onchange = $('#lvK').onchange = showBank; showBank();
 }
 function shiftForm() {
@@ -1044,17 +1051,18 @@ async function approve(pid, level) {
   const x = OX.people().find(y => y.id === pid), { s, mine } = sheetOf(x);
   if (level === 'fin' && mine.some(pending)) return toast('OK or refuse the waiting clock-ins first', 'bad');
   if (level === 'fin' && mine.some(p => p.status === 'open')) return toast(`${x.name.split(' ')[0]} is still clocked in. Set the clock-out first.`, 'bad');
+  if (level === 'fin' && s.bankUsed > bankInfo(x, T.tsheets, T.cfg.anchor).bal + 0.001) return toast(`${x.name.split(' ')[0]} has ${h2(s.bankUsed)} h of days off in lieu but only ${h2(bankInfo(x, T.tsheets, T.cfg.anchor).bal)} h in the bank. Change the extra to vacation or unpaid first.`, 'bad');
   const snap = JSON.parse(JSON.stringify({ ...s, weeks: undefined }));
   try { await saveTs(pid, level === 'fin' ? { fin: { by: OX.me(), at: Date.now() }, snap } : { ops: { by: OX.me(), at: Date.now() } }); toast(level === 'fin' ? 'Approved and locked' : 'Operations OK saved'); } catch (e) { toast(errText(e), 'bad'); }
 }
 async function approveAll(rows) {
   let ok = 0; const skip = [];
   for (const r of rows) {
-    if (r.mine.some(pending) || r.mine.some(p => p.status === 'open')) { skip.push(r.x.name.split(' ')[0]); continue; }
+    if (r.mine.some(pending) || r.mine.some(p => p.status === 'open') || r.s.bankUsed > bankInfo(r.x, T.tsheets, T.cfg.anchor).bal + 0.001) { skip.push(r.x.name.split(' ')[0]); continue; }
     const snap = JSON.parse(JSON.stringify({ ...r.s, weeks: undefined }));
     try { await saveTs(r.x.id, { fin: { by: OX.me(), at: Date.now() }, snap }); ok++; } catch (e) { skip.push(r.x.name.split(' ')[0]); }
   }
-  toast(`Approved ${ok}${skip.length ? `. Not yet: ${skip.join(', ')} (still clocked in or waiting for an OK)` : ''}`, skip.length ? 'bad' : '');
+  toast(`Approved ${ok}${skip.length ? `. Not yet: ${skip.join(', ')} (still clocked in, waiting for an OK, or more days off in lieu than their bank)` : ''}`, skip.length ? 'bad' : '');
 }
 
 function openSheet(pid, quiet) {
@@ -1080,7 +1088,7 @@ function openSheet(pid, quiet) {
       ${['sick', 'vacation', 'holiday', 'bankUsed', 'payout', 'unpaid'].map(k => s[k] ? `<tr><td>${esc({ sick: 'Sick', vacation: 'Vacation', holiday: 'Stat holiday pay (regular rate)', bankUsed: 'Day off in lieu (banked, 1×)', payout: 'Bank paid out (1.5×)', unpaid: 'Unpaid / other (not paid)' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>` : '').join('')}
       <tr><td><b>Total paid hours</b></td><td style="text-align:right"><b>${h2(s.paid)}</b></td></tr></tbody></table>
     ${(s.stat || []).map(r => `<p class="small">🍁 ${esc(statTxt(r))}</p>`).join('')}${holidaysIn(P).length && !T.H && t.pay !== 'salary' ? '<p class="small muted">Working out stat holiday pay…</p>' : ''}
-    ${s.ot || b.bal || t.ot === 'bank' ? `<div class="card" style="margin-top:10px;padding:10px"><b>Banked overtime</b> · balance from approved periods: <b>${h2(b.bal)} h</b>
+    ${s.ot || b.bal || t.ot === 'bank' ? `<div class="card" style="margin-top:10px;padding:10px"><b>Banked overtime</b> · balance from approved periods: <b>${h2(b.bal)} h</b>${(fr => { const booked = b.bal - fr; return ` · free to book: <b>${h2(fr)} h</b>${bankBooked(x) > b.bal + 0.001 ? ` <span class="tag red">overdrawn: ${h2(bankBooked(x))} h of days off in lieu booked</span>` : ''}`; })(bankFree(x, T.tsheets, bankLeave(), T.cfg.anchor))}
       ${b.lots.map(l => `<div class="small">${esc(l.what)}: ${h2(l.left)} h${l.exp ? ` · use by ${esc(day(l.exp))}` : ''}${l.exp && l.exp < Date.now() + 30 * DAY ? ' <span class="tag amber">use or pay out soon</span>' : ''}</div>`).join('')}
       ${lock ? '' : `${s.ot ? `<p class="small" style="margin:6px 0 2px">This period: <b>${h2(s.banked)} h</b> banked, <b>${h2(s.otPaid)} h</b> paid at 1.5×. Pick Pay or Bank for each day in the table above${t.ot === 'bank' ? ' (they’re set to bank by default)' : ' (they’re set to be paid by default)'}.</p>
         <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" data-otall="bank">Bank all overtime</button><button class="btn sm" type="button" data-otall="pay">Pay all overtime</button>
