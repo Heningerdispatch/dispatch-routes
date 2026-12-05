@@ -1,15 +1,15 @@
 // User groups: who can do what. Each person has one group (people/{id}.group). Settings live in meta/groups and are edited by the Owner.
 // The office app is open to groups with `office`; everyone can use the crew app (clock, routes, purchase orders).
 export const GROUPS = [
-  { id: 'owner', name: 'Owner', office: true, limit: null, poAll: true, poBooks: true, poReceive: true, manage: true, assets: true, tickets: true, po: true, contracts: true, time: true },
-  { id: 'cfo', name: 'CFO', office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: false },
-  { id: 'office', name: 'Office Manager', office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true },
-  { id: 'ops', name: 'Operations Manager', office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: true },
-  { id: 'shop', name: 'Shop Foreman', office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false },
-  { id: 'crew', name: 'Crew', office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false }
+  { id: 'owner', name: 'Owner', office: true, limit: null, poAll: true, poBooks: true, poReceive: true, manage: true, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
+  { id: 'cfo', name: 'CFO', office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: false, sforms: false },
+  { id: 'office', name: 'Office Manager', office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
+  { id: 'ops', name: 'Operations Manager', office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: true, sforms: true },
+  { id: 'shop', name: 'Shop Foreman', office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
+  { id: 'crew', name: 'Crew', office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
 ];
 // What each setting means (shown in the Groups card).
-export const GROUP_FLAGS = [['office', 'Office app'], ['po', 'Purchasing'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['poAll', 'Sees all POs'], ['poReceive', 'Receives orders'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['tickets', 'Edits field tickets'], ['manage', 'Changes groups']];
+export const GROUP_FLAGS = [['office', 'Office app'], ['po', 'Purchasing'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['poAll', 'Sees all POs'], ['poReceive', 'Receives orders'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['tickets', 'Edits field tickets'], ['sforms', 'Safety forms'], ['manage', 'Changes groups']];
 export function groupsCfg(m) {
   return GROUPS.map(g => { const o = (m && m.groups && m.groups[g.id]) || {}; return { ...g, ...o, id: g.id }; });
 }
@@ -22,7 +22,7 @@ export const limitTxt = l => l == null ? 'No limit' : l > 0 ? '$' + Number(l).to
 /* ---------- Modules not yet turned on for staff ----------
    A module that isn't "launched" (meta/groups.launched[mod]) is only visible to the Owner (Jody), so it can be tried on real data
    first. Once launched, each group's own setting decides. */
-export const MODULES = [['po', 'Purchasing (POs)'], ['assets', 'Assets, work orders & pre-use inspections'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['tickets', 'Editing field tickets']];
+export const MODULES = [['po', 'Purchasing (POs)'], ['assets', 'Assets, work orders & pre-use inspections'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['tickets', 'Editing field tickets'], ['sforms', 'Safety forms (office)']];
 export const isOwner = p => !!p && (groupId(p) === 'owner' || /^jody\b/i.test((p.name || '').trim()));
 export const launchedOf = m => ({ ...((m && m.launched) || {}) });
 export const canUse = (m, cfg, p, mod) => !!p && (isOwner(p) || (!!launchedOf(m)[mod] && !!groupOf(cfg, p)[mod]));

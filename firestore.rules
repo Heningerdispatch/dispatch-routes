@@ -264,5 +264,37 @@ service cloud.firestore {
         && request.resource.data.diff(resource.data).affectedKeys()
              .hasOnly(['startMs', 'endMs', 'status', 'melt', 'crew', 'tkNote', 'editedBy', 'editedMs', 'edits', 'orig']);
     }
+      // ---------- Safety module ----------
+    // Safety forms: the office reads and writes them. A crew member can read a safety meeting they're asked to sign,
+    // and can send an incident report from the crew app (marked fromCrew); the office finishes it.
+    match /sforms/{id} {
+      allow read: if isAdmin() || (isCrew() && me() in resource.data.get('ask', []));
+      allow create: if isAdmin() || (isCrew() && request.resource.data.type == 'incident' && request.resource.data.by == me() && request.resource.data.data.fromCrew == true);
+      allow update, delete: if isAdmin();
+    }
+    // Signatures given on a crew member's own phone (safety meetings, documents): only their own.
+    match /sfsigs/{id} {
+      allow read: if isCrew();
+      allow create, update: if isAdmin() || (isCrew() && request.resource.data.pid == me() && id == request.resource.data.formId + '_' + me());
+      allow delete: if isAdmin();
+    }
+    match /sdocsigs/{id} {
+      allow read: if isCrew();
+      allow create, update: if isAdmin() || (isCrew() && request.resource.data.pid == me());
+      allow delete: if isAdmin();
+    }
+    // Documents (HSE manual, policies) and their file pieces: everyone signed in can read; the office uploads.
+    match /sdocs/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
+    match /sfiles/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
+    match /sfileparts/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
+    // Training, tickets & certificates: office only.
+    match /sfcerts/{id} { allow read, write: if isAdmin(); }
+    // Safety quiz: the office sends it; a crew member sees their own and saves their own result.
+    match /sfquizask/{pid} { allow read: if isAdmin() || (isCrew() && pid == me()); allow write: if isAdmin(); }
+    match /sfquiz/{id} {
+      allow read: if isAdmin() || (isCrew() && resource.data.pid == me());
+      allow create: if isAdmin() || (isCrew() && request.resource.data.pid == me());
+      allow update, delete: if isAdmin();
+    }
   }
 }

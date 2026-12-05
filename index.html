@@ -18,11 +18,16 @@
   <img src="logo.png" alt="" class="hdlogo">
   <h1 id="title">HL</h1>
   <span class="net" id="net" hidden><i></i><span>Online</span></span>
+  <button type="button" id="incBtn" hidden aria-label="Report an incident">⚠️</button>
+  <button type="button" id="docBtn" hidden aria-label="Safety manual and documents">📘</button>
   <button type="button" id="eqBtn" hidden aria-label="Equipment: pre-use inspection, report a problem, work orders">🔧</button>
   <button type="button" id="poBtn" hidden aria-label="Purchase orders">🧾 POs</button>
   <button type="button" id="menuBtn" hidden aria-haspopup="true">Menu</button>
 </div></header>
 <div id="clock"></div>
+<div id="signbar" hidden></div>
+<div id="docbar" hidden></div>
+<div id="quizbar" hidden></div>
 <main id="app" class="wrap"><p class="muted" style="margin-top:30px">Loading…</p></main>
 <dialog id="menu"><div class="dh">Menu</div><div class="db" id="menuBody"></div><div class="df"><button class="btn" type="button" id="menuClose">Close</button></div></dialog>
 <script type="module" src="crew.js"></script>

@@ -5,6 +5,10 @@ import {
   crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
+import { startCrewSign } from './safetyforms.js';
+import { startCrewDocs } from './safetydocs.js';
+import { startCrewQuiz } from './quiz.js';
+import { crewIncident } from './crewincident.js';
 import { groupsCfg, canUse } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
@@ -26,7 +30,7 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
-  $('#menuBtn').hidden = !user; $('#poBtn').hidden = $('#eqBtn').hidden = true; $('#net').hidden = !user;
+  $('#menuBtn').hidden = !user; $('#poBtn').hidden = $('#eqBtn').hidden = true; if (!user) $('#docBtn').hidden = $('#incBtn').hidden = true; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (!S.ident || S.ident.active === false) {
@@ -110,6 +114,10 @@ function startWatches() {
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
   S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
+  S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));
+  S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people }));
+  S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
+  crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }
@@ -449,6 +457,7 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
   $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
+  const sf = ok('sforms'); $('#incBtn').hidden = $('#docBtn').hidden = !sf; ['signbar', 'docbar', 'quizbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
 function render() {
   crewMods();
@@ -770,6 +779,7 @@ $('#menuBtn').onclick = () => {
   b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (started ' + esc(dayTime(S.event.startMs)) + ')' : ''}</p>
     <div class="acts">
       ${S.event && S.route ? '<button class="btn full" data-m="route" type="button">Change route</button><button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
+      <button class="btn full danger" data-m="incident" type="button">⚠️ Report an incident</button>
       ${canEditTickets() ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
       ${installEvt ? '<button class="btn full" data-m="install" type="button">Install app on this phone</button>' : ''}
       <button class="btn full danger" data-m="out" type="button">Sign out</button>
@@ -781,6 +791,7 @@ $('#menuBtn').onclick = () => {
     if (m === 'route') { preview = null; lsSet(PICK, null); lsSet(HOME, null); render(); }
     if (m === 'crew') { lsSet(crewKey(), null); render(); }
     if (m === 'tickets') recentTickets();
+    if (m === 'incident') crewIncident({ backend, me: myId, people: () => S.people, sites: () => S.sites || {} });
     if (m === 'install' && installEvt) { installEvt.prompt(); installEvt = null; }
     if (m === 'out') { preview = null; backend.signOut(); }
   });
@@ -789,6 +800,7 @@ $('#menuBtn').onclick = () => {
 $('#menuClose').onclick = () => $('#menu').close();
 $('#poBtn').onclick = () => crewPOs();
 $('#eqBtn').onclick = () => equipMenu();
+$('#incBtn').onclick = () => crewIncident({ backend, me: myId, people: () => S.people, sites: () => S.sites || {} });
 // Same as the menu items, as buttons on the route screen so crews can find them.
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('#swRoute, #swCrew'); if (!t) return;

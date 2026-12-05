@@ -73,7 +73,7 @@ export function equipMenu() {
   const shopOpen = canShop() ? W.wos.filter(isOpen) : [];
   dlg('Equipment', `<div class="acts" style="display:grid;gap:8px">
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
-      <button class="btn full" id="eqRep" type="button">⚠️ Report a problem</button>
+      <button class="btn full" id="eqRep" type="button">⚠️ Report a problem / request a repair</button>
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
   $('#eqPre').onclick = () => preuseForm();
@@ -415,4 +415,17 @@ function printPreuseBlank() {
   printWin('Pre-use inspection', head('Pre-use inspection', 'Unit # ________ &nbsp; Date ________ &nbsp; Operator ____________') + `<div class="meta"><div>Job / location: ________</div><div>Hours: ________</div><div>Odometer: ________</div></div>
     <p>✓ = checked and OK &nbsp; ✗ = defect (describe below)</p><div class="cols">${Object.values(PREUSE).map(([n, items]) => `<table><thead><tr><th>${esc(n)}</th><th class="r">✓</th><th class="r">✗</th></tr></thead><tbody>${items.map(i => `<tr><td>${esc(i)}</td><td class="r"></td><td class="r"></td></tr>`).join('')}</tbody></table>`).join('')}</div>
     <h2>Defects</h2><div class="line"></div><div class="line"></div><div class="sig"><div>Operational status: ____________</div><div>Signature: ____________</div><div></div></div>`);
+}
+
+/* ---------- Office: Fleet & Shop → Pre-use inspections (last 45 days) ---------- */
+export function preTab(p) {
+  const rows = W.pre;
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Pre-use inspections</h2><p class="small muted" style="margin:2px 0 0">Done on the HL crew app (🔧 button) before each unit is used. Defects open a work order by themselves. Last 45 days; older ones are in Reports.</p></div>
+      <button class="btn primary" type="button" id="ptNew">+ Pre-use inspection</button></div>
+    ${rows.length ? `<div class="tscroll" style="margin-top:10px"><table class="t"><thead><tr><th>When</th><th>Unit</th><th>Checklist</th><th>By</th><th>Result</th><th>Work order</th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td style="white-space:nowrap">${esc(new Date(r.at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td><b>${esc(r.unit || '')}</b></td><td>${esc((PREUSE[r.kind] || [r.kind])[0] || '')}</td><td>${esc(pn(r.by))}</td>
+        <td>${(r.fails || []).length ? `<span class="tag red">⚠️ ${r.fails.length} defect${r.fails.length === 1 ? '' : 's'}</span> <span class="small">${esc(r.fails.join(', '))}</span>` : r.status && r.status !== 'Operational' ? `<span class="tag amber">${esc(r.status)}</span>` : '<span class="tag green">✓ OK</span>'}</td>
+        <td>${r.woId ? `<button class="link" type="button" data-ptwo="${r.woId}">WO ${esc(String(r.woNo || ''))}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No pre-use inspections in the last 45 days.</p>'}</div>`;
+  $('#ptNew', p).onclick = () => preuseForm();
+  $$('[data-ptwo]', p).forEach(b => b.onclick = () => openWO(b.dataset.ptwo));
 }
