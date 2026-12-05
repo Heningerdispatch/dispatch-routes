@@ -61,5 +61,5 @@ export const backend = {
     return b.commit();
   },
   serverTime: () => serverTimestamp(),
-  newId(coll) { return doc(collection(db, coll)).id; }
+  newId(coll) { return doc(collection(db, coll || 'ids')).id; }   // any collection name works for a random id
 };
