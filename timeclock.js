@@ -333,6 +333,13 @@ function photoStep(done) {
     done({ sf: ok ? null : sf, face: { d, ok }, why: ok ? [] : ['face'] });
   });
 }
+// A clock-in or clock-out the database refused: say so plainly instead of a toast that's easy to miss.
+function saveFailed(what, e) {
+  const perm = /permission|insufficient/i.test((e && (e.code || e.message)) || '');
+  crewDlg(`Your ${what} wasn’t saved`, perm
+    ? `<p>The database refused it. The office needs to update the app’s security rules (setup.html → Copy rules → Firebase → Rules → Publish).</p><p class="small muted">Tell the office the time you tried: ${esc(t12(Date.now()))}.</p>`
+    : `<p>${esc(errText(e))}</p><p class="small muted">Try again. If it keeps happening, tell the office the time you tried: ${esc(t12(Date.now()))}.</p>`, [{ label: 'OK' }]);
+}
 async function clockIn() {
   const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
@@ -346,7 +353,7 @@ async function clockIn() {
   if (why.includes('early')) base.reqStart = later.ms;
   const write = (req, sf, face, ref) => {
     const id = CX.backend.newId(), rec = { ...base, req, selfie: !!sf, ...(face ? { face } : {}) };
-    CX.backend.set('punches/' + id, rec).catch(e => toast(errText(e), 'bad'));
+    CX.backend.set('punches/' + id, rec).catch(e => { C.punches = C.punches.filter(p => p.id !== id); drawClock(); saveFailed('clock-in', e); });
     if (sf) CX.backend.set('selfies/' + id, { personId: CX.me(), data: sf, at: now }).catch(() => {});
     if (ref) { ref.punchId = id; CX.backend.set('faces/' + CX.me(), ref).then(() => { C.face = ref; }).catch(() => {}); }
     notePhone(CX.me());
@@ -381,7 +388,7 @@ async function clockOut() {
   const data = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed' };
   const save = outReq => {
     const d2 = { ...data, outReq, outDev: devId() }; notePhone(CX.me());
-    CX.backend.update('punches/' + o.id, d2).catch(e => toast(errText(e), 'bad'));
+    CX.backend.update('punches/' + o.id, d2).catch(e => { C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); });
     C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock();
     toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
   };
