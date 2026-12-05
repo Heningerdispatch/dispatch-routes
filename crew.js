@@ -1,10 +1,15 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
-import { startClock, stopClock } from './timeclock.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
+import { startClock, stopClock } from './timeclock.js';
+import { groupsCfg, canUse } from './groups.js';
+import { startPO, crewPOs, poBadge } from './purchasing.js';
+import { startAssets } from './assets.js';
+import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
+import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet } from './workorders.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -21,7 +26,7 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
-  $('#menuBtn').hidden = !user; $('#net').hidden = !user;
+  $('#menuBtn').hidden = !user; $('#poBtn').hidden = $('#eqBtn').hidden = true; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (!S.ident || S.ident.active === false) {
@@ -98,7 +103,13 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
-  // Time clock: only shows for the people picked in the office's Time settings.
+  S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); }, () => {}));
+  S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
+  S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
+  S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
+    changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
+  // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
+  S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }
@@ -434,7 +445,13 @@ function wireSiteMaps() {
 const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
 
 /* ---------- Screens ---------- */
+// POs and equipment buttons only for people whose group has them, and only once the module is turned on for staff (Owner always).
+function crewMods() {
+  const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
+  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
+}
 function render() {
+  crewMods();
   clearInterval(tick); tick = null;
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
@@ -753,6 +770,7 @@ $('#menuBtn').onclick = () => {
   b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (started ' + esc(dayTime(S.event.startMs)) + ')' : ''}</p>
     <div class="acts">
       ${S.event && S.route ? '<button class="btn full" data-m="route" type="button">Change route</button><button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
+      ${canEditTickets() ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
       ${installEvt ? '<button class="btn full" data-m="install" type="button">Install app on this phone</button>' : ''}
       <button class="btn full danger" data-m="out" type="button">Sign out</button>
     </div>
@@ -762,12 +780,15 @@ $('#menuBtn').onclick = () => {
     const m = x.dataset.m; $('#menu').close();
     if (m === 'route') { preview = null; lsSet(PICK, null); lsSet(HOME, null); render(); }
     if (m === 'crew') { lsSet(crewKey(), null); render(); }
+    if (m === 'tickets') recentTickets();
     if (m === 'install' && installEvt) { installEvt.prompt(); installEvt = null; }
     if (m === 'out') { preview = null; backend.signOut(); }
   });
   $('#menu').showModal();
 };
 $('#menuClose').onclick = () => $('#menu').close();
+$('#poBtn').onclick = () => crewPOs();
+$('#eqBtn').onclick = () => equipMenu();
 // Same as the menu items, as buttons on the route screen so crews can find them.
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('#swRoute, #swCrew'); if (!t) return;

@@ -1,0 +1,194 @@
+// Bring history over from Nektar: its "TasksList" CSV exports (one per form) plus the AssetsList exports.
+// Records of Work + Request for Repairs → closed work orders on each unit; Pre-Trip → pre-use history; Fuel Log → fuel history;
+// Daily Log, FLHA and Toolbox Meeting → a searchable Nektar history. Photos and signatures stay in Nektar (the export only has their IDs).
+import { $, $$, esc, day, t12, toast, errText } from './common.js';
+import { assetList, importFiles as importAssets } from './assets.js';
+import { PREUSE, preuseFor } from './checklists.js';
+
+const DAY = 864e5;
+const N = { fuel: [], unsubs: [] };
+let CX = null;
+export const fuelFor = assetId => N.fuel.filter(f => f.assetId === assetId).sort((a, b) => b.at - a.at);
+export function startNektar(ctx) {
+  CX = ctx; N.unsubs.forEach(u => u()); N.unsubs = [];
+  N.unsubs.push(ctx.backend.watchList('fuel', [], fs => { N.fuel = fs; }, () => {}));
+  return () => N.unsubs.forEach(u => u());
+}
+
+/* ---------- CSV ---------- */
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; } else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  const good = rows.filter(r => r.some(x => x.trim())); if (!good.length) return [];
+  const head = good[0].map(h => h.trim());
+  return good.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').trim()])));
+}
+const KIND = { row: 'Records of work', rfr: 'Requests for repairs', preuse: 'Pre-trip inspections', fuel: 'Fuel logs', daily: 'Daily logs', flha: 'FLHAs', toolbox: 'Toolbox meetings', assets: 'Asset lists' };
+function kindOf(h) {
+  if (h.includes('Work Order #') && h.includes('Tech Hours')) return 'row';
+  if (h.includes('Trip Timing')) return 'preuse';
+  if (h.includes('QTY (litres)')) return 'fuel';
+  if (h.includes('Hazard 1')) return 'flha';
+  if (h.includes('Task Code 1')) return 'daily';
+  if (h.includes('Topics 1') || h.includes('Meeting Date')) return 'toolbox';
+  if (h.includes('Image of Defect 1') && h.includes('Operational Status')) return 'rfr';
+  if (h.includes('Unit #') && !h.includes('Task Summary')) return 'assets';
+  return null;
+}
+const mdy = s => { const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
+const noonOf = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
+const num = s => { const n = parseFloat(String(s || '').replace(/,/g, '')); return isFinite(n) ? n : null; };
+const yes = s => /^(true|yes)$/i.test(String(s || '').trim());
+const nIds = (r, cols) => cols.filter(c => r[c]).length;
+function assetOf(r) {
+  const L = assetList(), no = r['Asset Number'];
+  let a = no && L.find(x => String(x.nektarNo) === no);
+  if (!a) { const u = String(r['Unit #'] || r['Asset Identifier'] || '').split(/[\s•]+/)[0].toUpperCase(); a = u && L.find(x => (x.unit || '').toUpperCase() === u); }
+  return a || null;
+}
+
+/* ---------- Pre-trip columns → our pre-use checklists ---------- */
+const PRE_COLS = {
+  truck: ['Fuel / Oil / Antifreeze / Brake Fluid', 'Exhaust', 'Mirrors & Horn', 'Wipers / Washers / Windshield', 'Lights', 'Tires & Wheel Nuts', 'Brakes / Steering', '5th Wheel Ball Lock'],
+  trailer: ['Receiver Hitch Secured (Pin)', 'Receiver Ball', 'Hitch Secure Locked', 'Hitch Safety Chains Criss-Crossed', 'T - Lights', 'T - Tires & Wheel Nuts', 'Electrical Plug Connectors', 'Deck Condition', 'Load Secured', 'Loading Ramp Secured'],
+  heavy: ['Belts / Hoses / Air Filter / Wires / Cables / Terminals', 'Fuel / Oil / Coolant / Hydraulic Oil / Transmission Oil', 'Mirrors / Horn / Lights / Strobes', 'Hydraulic Cylinders / Rods / Pin Locks', 'Hydraulic Hoses / Lines / Fittings', 'Tires / Wheels / Tracks / Axles / Sprockets / Rollers', 'Drive / Steering / Braking / Turret Rotate', 'Unit Starts / Instrument or System Warnings', 'Lift Arms / Boom / Dipper / Attachment', 'Accessories / Auxiliary Controls'],
+  mower: ['MG - Body', 'MG - Engine Oil', 'MG - Hydraulic Oil', 'MG - Belts', 'MG - Tires', 'MG - Switches/Handles', 'MG - Deck', 'MG - Starter/Pull Cord', 'MG - Leaks'],
+  push: ['PM - Body', 'PM - Oil', 'PM - Pull Cord', 'PM - Tires', 'PM - Switches/Handles', 'PM - Collection Bag', 'PM - Blade', 'PM - Primer Bulb', 'PM - Leaks'],
+  trimmer: ['TB - Body', 'TB - Switches/Handles', 'TB - Primer Bulb', 'TB - Head Trimmer', 'TB - Nilon Line', 'TB - Pull Cord', 'TB - Leaks'],
+  washer: ['P - Body', 'P - Oil', 'P - Hoses', 'P - Tires', 'P - Nozzle', 'P - Heater', 'P - Starter', 'P - Pull Cord', 'P - Leaks'],
+  saw: ['TC - Body', 'Switches/Handles', 'Oil', 'Pull Cord', 'Chain', 'Leaks'],
+  attach: ['Body', 'Pins/Couplers', 'Bolts/Fasteners', 'Springs', 'Weld Points', 'Brush/Cutting Edges', 'Corrosion', 'Hoses', 'Hydraulic Cylinders'],
+  sander: ['S - Body', 'S - Chain', 'S - Grease Points', 'S - Spiner', 'S - Bearings', 'S - Tarp', 'S - Lights']
+};
+
+/* ---------- Turn rows into documents ---------- */
+function build(byKind) {
+  const docs = [], miss = {}, note = [];
+  const missing = (k, r) => { const u = String(r['Unit #'] || r['Asset Identifier'] || r['Asset Number']).split(' • ')[0]; (miss[k] = miss[k] || new Set()).add(u); };
+  const imp = { by: 'Nektar import', at: Date.now(), what: 'Imported from Nektar' };
+  // Records of work, each with the crew's repair request when one matches (same unit, request up to 45 days before).
+  const rows = (byKind.row || []).map(r => ({ r, a: assetOf(r), k: mdy(r['Task Date']) })).filter(x => x.k);
+  const rfrs = (byKind.rfr || []).map(r => ({ r, a: assetOf(r), k: mdy(r['Task Date']), used: false })).filter(x => x.k);
+  const newest = Math.max(0, ...[...rows, ...rfrs].map(x => noonOf(x.k)));
+  rows.sort((x, y) => x.k.localeCompare(y.k));
+  for (const x of rows) {
+    if (!x.a) { missing('row', x.r); continue; }
+    const at = noonOf(x.k), rep = rfrs.filter(f => !f.used && f.a && f.a.id === x.a.id && noonOf(f.k) <= at && at - noonOf(f.k) <= 45 * DAY).sort((p, q) => q.k.localeCompare(p.k))[0];
+    if (rep) rep.used = true;
+    const astat = x.r['Operational Status'] || 'Operational', notes = x.r['Comments'] || '';
+    const photos = nIds(x.r, ['Repair 1', 'Repair 2', 'Repair 3', 'Repair 4', 'Repair 5']), inv = nIds(x.r, ['Invoice 1', 'Invoice 2', 'Invoice 3', 'Invoice 4', 'Invoice 5']);
+    const meter = num(x.a.cat === 'Trucks' ? x.r['Kilometers'] : x.r['Hours']) ?? num(x.r['Kilometers']) ?? num(x.r['Hours']);
+    const open = astat !== 'Operational' && !rows.some(y => y.a && y.a.id === x.a.id && y.k > x.k);
+    docs.push(['wos/n-' + x.r['Task Summary'], { no: x.r['Work Order #'] || 'Nektar', assetId: x.a.id, unit: x.a.unit, kind: 'repair', src: rep ? 'report' : 'shop', pri: 'normal',
+      status: open ? (/part/i.test(notes) ? 'parts' : 'progress') : 'closed', title: (rep ? rep.r['Comments'] : notes).split('\n')[0].slice(0, 90) || 'Repair', desc: rep ? rep.r['Comments'] : '',
+      by: rep ? rep.r['Recorded By'] : x.r['Recorded By'], at: rep ? noonOf(rep.k) : at, astat: rep ? rep.r['Operational Status'] : '', tech: null, due: '', repairs: [], nPhotos: 0,
+      work: { by: x.r['Recorded By'], at, tech: num(x.r['Tech Hours']), meter, notes, astat },
+      checked: yes(x.r['Service Mgr Check']) ? { by: 'Nektar', at } : null, imported: true,
+      nektar: { repairPhotos: photos, invoicePhotos: inv, reportPhotos: rep ? nIds(rep.r, ['Image of Defect 1', 'Image of Defect 2', 'Image of Defect 3']) : 0 }, log: [imp] }]);
+  }
+  // Requests with no record of work: recent ones stay open for the shop; older ones are filed as closed.
+  for (const f of rfrs.filter(f => !f.used)) {
+    if (!f.a) { missing('rfr', f.r); continue; }
+    const at = noonOf(f.k), recent = newest - at <= 45 * DAY && f.r['Operational Status'] !== 'Operational' || newest - at <= 21 * DAY;
+    docs.push(['wos/n-' + f.r['Task Summary'], { no: 'RFR ' + f.k.slice(5), assetId: f.a.id, unit: f.a.unit, kind: 'repair', src: 'report', pri: f.r['Operational Status'] === 'Non Operational' ? 'high' : 'normal',
+      status: recent ? 'new' : 'closed', title: (f.r['Comments'] || 'Repair request').split('\n')[0].slice(0, 90), desc: f.r['Comments'] || '', by: f.r['Recorded By'], at, astat: f.r['Operational Status'] || '',
+      tech: null, due: '', repairs: [], nPhotos: 0, imported: true, nektar: { reportPhotos: nIds(f.r, ['Image of Defect 1', 'Image of Defect 2', 'Image of Defect 3']) },
+      log: [imp, ...(recent ? [] : [{ by: 'Nektar import', at: Date.now(), what: 'No record of work found in Nektar: filed as closed' }])] }]);
+    if (recent) note.push(`${f.a.unit} ${f.k}: ${(f.r['Comments'] || '').slice(0, 60)}`);
+  }
+  for (const r of byKind.preuse || []) {
+    const a = assetOf(r), k = mdy(r['Task Date']); if (!k) continue; if (!a) { missing('preuse', r); continue; }
+    const counts = Object.entries(PRE_COLS).map(([kk, cols]) => [kk, cols.filter(c => yes(r[c])).length]).sort((p, q) => q[1] - p[1]);
+    const own = preuseFor(a), ownN = (counts.find(c => c[0] === own) || [own, -1])[1], kind = PRE_COLS[own] && !(counts[0][1] > ownN) ? own : counts[0][1] ? counts[0][0] : (PRE_COLS[own] ? own : 'push');
+    const labels = PREUSE[kind][1], cols = PRE_COLS[kind], st = (r['Operational Status'] || 'Operational').trim(), meter = num(a.cat === 'Trucks' ? r['DVI Odometer'] : r['DEI Hours']);
+    docs.push(['preuse/n-' + r['Task Summary'], { assetId: a.id, unit: a.unit, kind, day: k, at: noonOf(k) + (/post/i.test(r['Trip Timing']) ? 5 * 3600e3 : -4 * 3600e3), by: r['Recorded By'], geo: null,
+      job: [r['Job Name'], r['Trip Timing'].replace(/^\d+\s*/, '')].filter(Boolean).join(' · '), meter, meterKind: a.cat === 'Trucks' ? 'km' : 'hrs',
+      items: cols.map((c, i) => ({ t: labels[i] || c, ok: yes(r[c]) ? true : null })), fails: [], defects: r['Defects'] || '', status: st, woId: null, woNo: null, imported: true,
+      nPhotos: nIds(r, ['Image of Defect 1', 'Image of Defect 2']) }]);
+  }
+  for (const r of byKind.fuel || []) {
+    const a = assetOf(r), k = mdy(r['Task Date']); if (!k) continue; if (!a) { missing('fuel', r); continue; }
+    docs.push(['fuel/n-' + r['Task Summary'], { assetId: a.id, unit: a.unit, day: k, at: noonOf(k), by: r['Recorded By'], litres: num(r['QTY (litres)']), odo: num(r['ODO']), hours: num(r['Hour Meter']), note: r['Comments'] || '', receipts: nIds(r, ['Receipt Image 1', 'Receipt Image 2']), imported: true }]);
+  }
+  const sites = Object.values(CX.sites() || {}), siteOf = no => { const n = String(no || '').toUpperCase(); return n && sites.find(s => String(s.jobCode || '').toUpperCase() === n) || null; };
+  const emps = (r, n) => Array.from({ length: n }, (_, i) => r['Employee ' + (i + 1)]).filter(Boolean);
+  for (const r of byKind.daily || []) {
+    const k = mdy(r['Task Date']); if (!k) continue; const s = siteOf(r['Job Number']);
+    docs.push(['nlog/n-' + r['Task Summary'], { kind: 'daily', day: k, at: r['Start Time'] ? Date.parse(r['Start Time']) || noonOf(k) : noonOf(k), by: r['Recorded By'], job: r['Job Name'], jobNo: r['Job Number'], siteId: s ? s.id : null,
+      d: { task: [r['Task Code 1'], r['Task Code 1 Name']].filter(Boolean).join(': '), people: num(r['Number of Personnel on Site']), weather: r['Weather & Tempature'], material: [r['Material QTY 1'], r['Material U of M 1'], r['Material Used 1']].filter(Boolean).join(' '),
+        crew: emps(r, 5), signed: nIds(r, ['Employee Signature 1', 'Employee Signature 2', 'Employee Signature 3', 'Employee Signature 4', 'Employee Signature 5']), comments: r['Additional Comments'], supervisor: r['Supervisor'] } }]);
+  }
+  for (const r of byKind.flha || []) {
+    const k = mdy(r['Task Date']); if (!k) continue; const s = siteOf(r['Job Number']);
+    docs.push(['nlog/n-' + r['Task Summary'], { kind: 'flha', day: k, at: noonOf(k), by: r['Recorded By'], job: r['Job Name'], jobNo: r['Job Number'], siteId: s ? s.id : null,
+      d: { task: r['Task 1'], alone: r['Working Alone'], ppe: r['PPE'], muster: r['Muster Point'], erp: r['Emergency Response Plan'],
+        hazards: [['Hazard 1', 'Priority 1'], ['Hazard 1B', 'Priority 1B'], ['Hazard 1C', 'Priority 1C']].filter(([h]) => r[h]).map(([h, p]) => r[h] + (r[p] ? ' (' + r[p] + ')' : '')),
+        crew: emps(r, 8), signed: nIds(r, Array.from({ length: 8 }, (_, i) => 'Employee Signature ' + (i + 1))), supervisor: r['Supervisor'], reviewed: yes(r['Reviewed by Supervisor']) } }]);
+  }
+  for (const r of byKind.toolbox || []) {
+    const k = mdy(r['Meeting Date']) || mdy(r['Task Date']); if (!k) continue;
+    docs.push(['nlog/n-' + r['Task Summary'], { kind: 'toolbox', day: k, at: noonOf(k), by: r['Recorded By'], job: r['Job Name'], jobNo: r['Job Number'], siteId: null,
+      d: { topics: [1, 2, 3, 4, 5, 6].map(i => r['Topics ' + i]).filter(Boolean), notes: r['Meeting Notes'], action: r['Further Action'], supervisor: r['Supervisor Name'], reviewed: yes(r['Supervisor Review Completed']) } }]);
+  }
+  return { docs, miss, note };
+}
+
+export async function importNektar(files) {
+  const byKind = {}, assetFiles = [], skipped = [];
+  for (const f of files) {
+    const text = await f.text(), rows = parseCSV(text.replace(/^﻿/, '')); if (!rows.length) { skipped.push(f.name); continue; }
+    const k = kindOf(Object.keys(rows[0]));
+    if (k === 'assets') assetFiles.push(f); else if (k) (byKind[k] = byKind[k] || []).push(...rows); else skipped.push(f.name);
+  }
+  if (assetFiles.length && !Object.keys(byKind).length) return importAssets(assetFiles);
+  if (!assetList().length) return toast('Import the asset lists first (Assets tab), so history can be matched to each unit', 'bad');
+  const { docs, miss, note } = build(byKind), cnt = p => docs.filter(([path]) => path.startsWith(p)).length;
+  const wos = docs.filter(([p]) => p.startsWith('wos/')), openW = wos.filter(([, d]) => d.status !== 'closed');
+  CX.dialog('Import Nektar history', `<table class="t">${Object.entries(byKind).map(([k, r]) => `<tr><td>${esc(KIND[k])}</td><td style="text-align:right">${r.length}</td></tr>`).join('')}</table>
+    <p>This adds: <b>${wos.length} work orders</b> (${openW.length} still open), <b>${cnt('preuse/')} pre-use inspections</b>, <b>${cnt('fuel/')} fuel fills</b>, <b>${cnt('nlog/')}</b> daily logs, FLHAs and toolbox meetings.</p>
+    ${note.length ? `<p class="small"><b>Repair requests with no record of work yet</b> (added as open work orders):<br>${note.map(esc).join('<br>')}</p>` : ''}
+    ${Object.keys(miss).length ? `<div class="banner warn small">Units not in the asset list (skipped): ${Object.entries(miss).map(([k, s]) => `${esc(KIND[k])}: ${esc([...s].join(', '))}`).join('; ')}</div>` : ''}
+    ${assetFiles.length ? '<p class="small muted">Asset list files: import those in the Assets tab.</p>' : ''}${skipped.length ? `<p class="small muted">Not recognised: ${esc(skipped.join(', '))}</p>` : ''}
+    <p class="small muted">Photos, receipts and signatures stay in Nektar; the export only lists them. Importing the same files again updates these records rather than doubling them.</p>`,
+    [{ label: 'Cancel' }, { label: 'Import', cls: 'primary', run: async d => {
+      try {
+        for (let i = 0; i < docs.length; i += 400) await CX.backend.batch(docs.slice(i, i + 400).map(([path, data]) => ({ op: 'set', path, data })));
+        d.close(); toast(`Imported ${docs.length} records from Nektar`);
+      } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+}
+
+/* ---------- Office: Nektar history (daily logs, FLHAs, toolbox meetings) ---------- */
+const H = { kind: 'daily', q: '', from: '', to: '', list: null };
+export function historyCard() {
+  return `<div class="card"><h2>Nektar history</h2><p>Brings Nektar’s exports into HL: <b>Records of work, Request for repairs, Pre-trip inspections, Fuel logs, Daily logs, FLHAs, Toolbox meetings</b> (and asset lists). Pick them all at once; HL works out which is which.</p>
+    <input type="file" id="nkImp" accept=".csv,text/csv" multiple> <button class="btn" id="nkView" type="button">Browse daily logs, FLHAs & toolbox meetings</button></div>`;
+}
+export function wireHistory(p) {
+  const i = $('#nkImp', p); if (i) i.onchange = () => { const fs = [...i.files]; i.value = ''; if (fs.length) importNektar(fs).catch(e => toast(errText(e), 'bad')); };
+  const v = $('#nkView', p); if (v) v.onclick = () => browse();
+}
+async function browse() {
+  if (!H.list) { H.list = await CX.backend.list('nlog'); H.list.sort((a, b) => b.at - a.at); }
+  const q = H.q.toLowerCase(), rows = H.list.filter(x => x.kind === H.kind).filter(x => (!H.from || x.day >= H.from) && (!H.to || x.day <= H.to))
+    .filter(x => !q || [x.job, x.jobNo, x.by, JSON.stringify(x.d)].join(' ').toLowerCase().includes(q));
+  const sum = x => x.kind === 'daily' ? `${x.d.task || ''}${x.d.material ? ' · ' + x.d.material : ''}${x.d.weather ? ' · ' + x.d.weather + '°' : ''}` : x.kind === 'flha' ? `${x.d.task || ''} · ${x.d.hazards.join('; ')}` : x.d.topics.slice(0, 3).join('; ');
+  const d = CX.dialog('Nektar history', `<div class="row" style="gap:6px;flex-wrap:wrap">${[['daily', 'Daily logs'], ['flha', 'FLHAs'], ['toolbox', 'Toolbox meetings']].map(([k, l]) => `<button class="btn sm ${H.kind === k ? 'primary' : ''}" data-hk="${k}" type="button">${l} (${H.list.filter(x => x.kind === k).length})</button>`).join('')}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input type="date" id="hkF" value="${H.from}" style="width:auto"><input type="date" id="hkT" value="${H.to}" style="width:auto"><input id="hkQ" placeholder="Search site, job #, person, task" value="${esc(H.q)}" style="flex:1 1 160px;width:auto"><button class="btn sm" id="hkCsv" type="button">CSV</button></div>
+    <p class="small muted">${rows.length} shown${rows.length > 300 ? ' (first 300)' : ''}</p>
+    <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site / job</th><th>By</th><th>Details</th></tr></thead><tbody>${rows.slice(0, 300).map(x => `<tr><td style="white-space:nowrap">${esc(day(x.at))}${x.kind === 'daily' ? '<div class="small muted">' + esc(t12(x.at)) + '</div>' : ''}</td><td>${esc(x.job || '')}<div class="small muted">${esc(x.jobNo || '')}</div></td><td>${esc(x.by)}</td>
+      <td class="small">${esc(sum(x))}${x.d.crew && x.d.crew.length ? `<div class="muted">Crew: ${esc(x.d.crew.join(', '))}</div>` : ''}${x.d.comments || x.d.notes ? `<div>${esc(x.d.comments || x.d.notes)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None. Import the Nektar exports first.</td></tr>'}</tbody></table></div>`, [{ label: 'Close' }]);
+  $$('[data-hk]', d).forEach(b => b.onclick = () => { H.kind = b.dataset.hk; browse(); });
+  $('#hkF', d).onchange = () => { H.from = $('#hkF', d).value; browse(); }; $('#hkT', d).onchange = () => { H.to = $('#hkT', d).value; browse(); };
+  $('#hkQ', d).onchange = () => { H.q = $('#hkQ', d).value; browse(); };
+  $('#hkCsv', d).onclick = () => {
+    const qq = v => `"${String(v ?? '').replace(/"/g, '""')}"`, out = [['Date', 'Site', 'Job #', 'By', 'Details', 'Crew', 'Comments'].map(qq).join(','), ...rows.map(x => [x.day, x.job, x.jobNo, x.by, sum(x), (x.d.crew || []).join('; '), x.d.comments || x.d.notes || ''].map(qq).join(','))];
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\r\n')], { type: 'text/csv' })); a.download = `nektar-${H.kind}.csv`; a.click();
+  };
+}

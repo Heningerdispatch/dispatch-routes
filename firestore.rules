@@ -208,5 +208,61 @@ service cloud.firestore {
     match /payrates/{pid} {
       allow read, write: if isAdmin();
     }
+
+    // ---------- Purchasing, assets, work orders (modules on trial: the app shows them only to the Owner until turned on) ----------
+    function grp() { return get(/databases/$(database)/documents/people/$(me())).data.get('group', ''); }
+    // Crews add purchase orders, receipt photos, work orders, problem reports and pre-use inspections; the office manages the rest.
+    match /pos/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
+    match /pophotos/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
+    match /vendors/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
+    match /assets/{id} {
+      allow read: if isCrew();
+      allow create, update: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']);
+      allow delete: if isAdmin();
+    }
+    match /wos/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
+    match /wophotos/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
+    match /preuse/{id} {
+      allow read, create: if isCrew();
+      allow update, delete: if isAdmin();
+    }
+    // Nektar history (fuel logs and other records), imported by the office.
+    match /fuel/{id} {
+      allow read: if isCrew();
+      allow write: if isAdmin();
+    }
+    match /nlog/{id} {
+      allow read: if isCrew();
+      allow write: if isAdmin();
+    }
+    // Contracts and month-end billing: office only.
+    match /contracts/{id} {
+      allow read, write: if isAdmin();
+    }
+    // PO and work order numbers: anyone signed in takes the next number.
+    match /meta/{id} {
+      allow write: if isCrew() && id in ['poSeq', 'woSeq'];
+    }
+    // The Shop Foreman (crew app) can fix a completed field ticket: times, ice melt, crew and the ticket note, with a reason kept.
+    match /visits/{id} {
+      allow update: if isCrew() && grp() in ['owner', 'office', 'ops', 'shop']
+        && request.resource.data.diff(resource.data).affectedKeys()
+             .hasOnly(['startMs', 'endMs', 'status', 'melt', 'crew', 'tkNote', 'editedBy', 'editedMs', 'edits', 'orig']);
+    }
   }
 }

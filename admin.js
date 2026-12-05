@@ -5,6 +5,14 @@ import {
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
 } from './common.js';
 import { initTime, timeTab } from './timeclock.js';
+import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
+import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS } from './assets.js';
+import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
+import { maintFor } from './checklists.js';
+import { startNektar, fuelFor, historyCard, wireHistory } from './nektar.js';
+import { startContracts, contractsTab } from './contracts.js';
+import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse } from './groups.js';
+import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
@@ -77,7 +85,16 @@ function start() {
   S.unsubs.push(backend.watch('meta/flha', d => { S.flhaRaw = d; S.flha = flhaCfg(d); if (S.tab === 'flha') draw(); }, () => {}));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
-  // Time clock: the Time tab is Jody's only for now (trial with chosen crew members).
+  S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
+  S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
+  S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
+    wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)) }));
+  S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog }));
+  S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
+    loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
+    isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
+  S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw }));
+  S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
   initTime({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   setInterval(() => { if (S.tab === 'dash' || S.tab === 'time') draw(); }, 60000);
 }
@@ -152,9 +169,14 @@ function routeTimes(root, baseId) {
 }
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
-const TABS_ALL = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
-const timeOk = () => canDeleteEvents();   // owner (Jody) only while the time clock is on trial
-const tabList = () => TABS_ALL.filter(([k]) => k !== 'time' || timeOk());
+// Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
+const TAB_MOD = { contracts: 'contracts', po: 'po', assets: 'assets', wo: 'assets', time: 'time' };
+const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
+const meP = () => S.people.find(p => p.id === S.me);
+const modOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
+const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
+const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
+const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
@@ -162,11 +184,11 @@ function drawNow() {
   if (!S.ident || S.busy) return;
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
-  app.innerHTML = `<nav class="otabs noprint" role="tablist">${tabList().map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</nav><div id="pane"></div>`;
+  if (!modOk(TAB_MOD[S.tab])) S.tab = 'dash';
+  app.innerHTML = `<nav class="otabs noprint" role="tablist">${tabList().map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${l}${k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : ''}${k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : ''}</button>`).join('')}</nav><div id="pane"></div>`;
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(S.tab); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
-  if (S.tab === 'time' && !timeOk()) S.tab = 'dash';
-  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
+  ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, wo: woTab, contracts: contractsTab, time: timeTab, flha: flhaTab, data }[S.tab] || dash)($('#pane'));
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -608,7 +630,7 @@ function routeDetail(rid, eid) {
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
-        <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}<button class="link" data-edit="${v.id}" type="button">Edit times</button> · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
+        <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}${v.status === 'done' ? (canEditTickets() ? `<button class="link" data-tke="${v.id}" type="button">✏️ Edit ticket</button>` : '') : `<button class="link" data-edit="${v.id}" type="button">Edit times</button>`} · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
         : `<div class="small muted">${s.skip ? 'Not needed tonight' : 'Not visited'}</div>`}
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
@@ -617,6 +639,7 @@ function routeDetail(rid, eid) {
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
+  $$('[data-tke]', d).forEach(b => b.onclick = () => { d.close(); editTicket(visitsOf(eid).find(v => v.id === b.dataset.tke), () => routeDetail(rid, eid)); });
   $$('[data-tk]', d).forEach(b => b.onclick = () => openTickets(visitsOf(eid).filter(v => v.id === b.dataset.tk)));
   $$('[data-smv]', d).forEach(b => b.onclick = () => openSiteMap(b.dataset.smv));
   $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
@@ -1473,6 +1496,8 @@ function coHeaderHTML() {
   const c = S.company || {}, logo = c.logo || LOGO_URL(), contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   return `<header><div class="logo"><img src="${esc(logo)}" alt=""></div><div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>`;
 }
+// Was this field changed by the office? Visits edited before `orig` was kept count as changed times.
+const tkCh = (v, k) => { if (!v.editedBy) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
@@ -1486,11 +1511,11 @@ function ticketHTML(vs) {
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
-        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
-          <td>${esc(t12(v.startMs))}${v.editedBy ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (v.editedBy ? '*' : '') : ''}</td>
+        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+          <td>${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
-    ${edited ? '<p class="m">* Time adjusted by the office.</p>' : ''}
+    ${vs.some(v => tkCh(v, 'startMs') || tkCh(v, 'endMs') || tkCh(v, 'melt')) ? '<p class="m">* Adjusted by the office.</p>' : ''}
     ${vs.some(v => flhaOk(v.flha)) ? `<div class="flnote">✓ A field level hazard assessment (FLHA) was completed and signed by the crew at ${vs.length > 1 ? 'each visit' : 'this visit'}.</div>
       <div class="flhasec"><h2>Hazard assessment (FLHA)</h2>${vs.map(v => flhaTicketHTML(v, fnos[v.id])).join('')}</div>` : ''}
     <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>
@@ -1680,7 +1705,15 @@ const RTYPES = [
   ['hours', 'Crew hours', 'Shifts by person (everyone or one person) over a date or range: sign-on, first and last site, time on site, totals. To check against time cards.'],
   ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
   ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
-  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.']];
+  ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.'],
+  ['shifts', 'Shifts & sites', 'Each person’s clock-in to clock-out, with the field tickets they were on inside that shift: time on site vs travel and other, and any tickets outside a clocked shift.', 'Time'],
+  ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & shop'],
+  ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & shop'],
+  ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & shop'],
+  ['preuse', 'Pre-use inspections', 'Pre-use inspections by unit or by person, or every inspection that found a defect.', 'Fleet & shop'],
+  ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & shop'],
+  ['po', 'Purchasing', 'Spend by vendor, category, unit, person, job or month, or the full PO list, with what’s waiting for approval or QuickBooks.', 'Purchasing'],
+  ['safety', 'Safety by person', 'Per person: site visits and how many had an FLHA, Nektar FLHAs, pre-use inspections, toolbox meetings and daily logs.', 'Safety']];
 const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const RP = { type: lsGet('dr-rp-type', 'event'), eventId: null, routeId: '', siteId: '', siteQ: '', from: dateVal(new Date(d0().setDate(1))), to: dateVal(d0()), day: dateVal(d0()), dFrom: dateVal(d0()), dTo: dateVal(d0()), person: '', month: dateVal(d0()).slice(0, 7), client: '', out: null, busy: false };
 const dayMs = v => new Date(v + 'T00:00').getTime();
@@ -1917,7 +1950,181 @@ async function rpTiming() {
     notes: ['Actual = first site start to last site complete (no drive out from or back to the yard). Planned = the planned hours on the route’s stops (middle of any range). + means it took longer than planned.'],
     cols: ['Date', 'Event', 'Route', 'Trigger', 'Sites done', 'Planned hrs', 'Actual hrs', 'Hrs on site', 'Over / under', 'First start', 'Last done', 'Crew', 'Machine'], rows };
 }
-const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha };
+/* ---------- Fleet, shop, purchasing and safety reports ---------- */
+const money$ = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const n1 = n => n == null ? '' : (Math.round(n * 10) / 10).toLocaleString();
+const ymdOf = ms => dateVal(new Date(ms));
+const inR = ms => ms >= dayMs(RP.from) && ms < nextDay(RP.to);
+const rangeTxt = () => `${day(dayMs(RP.from))}${RP.to !== RP.from ? ' to ' + day(dayMs(RP.to)) : ''}`;
+const poAmt = p => +(p.recv ? p.recv.amount : p.total) || 0;
+const spent = p => ['approved', 'received', 'closed'].includes(p.status);
+const aById = () => Object.fromEntries(assetList().map(a => [a.id, a]));
+const nm = id => pname(id) || id || '';
+const bars = (title, items, fmt = n1) => ({ title, items: items.filter(x => x[1] > 0).sort((a, b) => b[1] - a[1]).slice(0, 12), fmt });
+
+async function rpFleet() {
+  const list = assetList().filter(a => a.active !== false && (!RP.cat || a.cat === RP.cat)), wos = allWOs();
+  const pre = await backend.list('preuse', [['day', '>=', ymdOf(Date.now() - 60 * 864e5)]]), lastPre = {};
+  pre.forEach(p => { if (!lastPre[p.assetId] || p.at > lastPre[p.assetId].at) lastPre[p.assetId] = p; });
+  const rows = [], st = {};
+  for (const c of CATS) {
+    const g = list.filter(a => a.cat === c); if (!g.length) continue;
+    rows.push({ sub: true, c: [{ t: `${c} (${g.length})`, b: true }, '', '', '', '', '', '', '', ''] });
+    for (const a of g) {
+      st[a.status || 'No status'] = (st[a.status || 'No status'] || 0) + 1;
+      const open = wos.filter(w => w.assetId === a.id && !['closed', 'cancelled'].includes(w.status)), al = alertsOf(a).filter(x => /^(Registration|Service)/.test(x[1])), lp = lastPre[a.id];
+      if (RP.flagOnly && !al.length && !open.length && (a.status || 'Operational') === 'Operational') continue;
+      rows.push({ bad: a.status === 'Non Operational', c: [{ t: a.unit, b: true }, assetLabel(a), a.status || '', [a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join(' · '),
+        lp ? day(lp.at) + (lp.status !== 'Operational' ? ' ⚠' : '') : '', open.map(w => w.no).join(', '), a.svcNext ? day(dayMs(a.svcNext)) : a.svcNextHrs ? a.svcNextHrs + ' h' : '', a.regExp ? day(dayMs(a.regExp)) : '', al.map(x => x[1]).join('; ')] });
+    }
+  }
+  return { title: `Fleet status${RP.cat ? ' · ' + RP.cat : ''} · ${day(Date.now())}`, file: 'Fleet status ' + ymdOf(Date.now()),
+    notes: [`${list.length} units: ` + Object.entries(st).map(([k, v]) => `${v} ${k}`).join(', '), 'Last pre-use: the most recent pre-use inspection in the last 60 days (⚠ = with defects).'],
+    cols: ['Unit', 'Asset', 'Status', 'Hours / km', 'Last pre-use', 'Open work orders', 'Next service', 'Registration', 'Due'], rows, bars: bars('Units by status', Object.entries(st)) };
+}
+async function rpMaint() {
+  const A = aById(), wos = allWOs().filter(w => inR(w.work ? w.work.at : w.at) && w.status !== 'cancelled'), pos = allPOs().filter(p => spent(p) && inR(p.at) && (p.assetId || p.unit));
+  const fuel = (await backend.list('fuel')).filter(f => inR(f.at)), by = {};
+  const row = id => by[id] = by[id] || { wos: 0, tech: 0, parts: 0, fuel: 0, fills: 0 };
+  const idOfUnit = u => (assetList().find(a => a.unit === String(u || '').toUpperCase()) || {}).id;
+  wos.forEach(w => { const r = row(w.assetId); r.wos++; r.tech += +(w.work && w.work.tech) || 0; });
+  pos.forEach(p => { const id = p.assetId || idOfUnit(p.unit); if (id) row(id).parts += poAmt(p); });
+  fuel.forEach(f => { const r = row(f.assetId); r.fuel += +f.litres || 0; r.fills++; });
+  const rows = [], tot = { wos: 0, tech: 0, parts: 0, fuel: 0 };
+  for (const c of CATS) {
+    const ids = Object.keys(by).filter(id => A[id] && A[id].cat === c && (!RP.cat || c === RP.cat)); if (!ids.length) continue;
+    const s = ids.reduce((t, id) => ({ wos: t.wos + by[id].wos, tech: t.tech + by[id].tech, parts: t.parts + by[id].parts, fuel: t.fuel + by[id].fuel }), { wos: 0, tech: 0, parts: 0, fuel: 0 });
+    rows.push({ sub: true, c: [{ t: c, b: true }, '', { t: String(s.wos), b: true }, { t: n1(s.tech), b: true }, { t: money$(s.parts), b: true, csv: s.parts.toFixed(2) }, { t: n1(s.fuel), b: true }] });
+    ids.sort((a, b) => by[b].parts - by[a].parts || by[b].tech - by[a].tech).forEach(id => { const r = by[id]; rows.push({ c: [{ t: A[id].unit, b: true }, assetLabel(A[id]), String(r.wos), n1(r.tech), { t: money$(r.parts), csv: r.parts.toFixed(2) }, r.fills ? `${n1(r.fuel)} (${r.fills} fills)` : ''] }); });
+    Object.keys(tot).forEach(k => tot[k] += s[k]);
+  }
+  return { title: `Maintenance cost by unit · ${rangeTxt()}`, file: `Maintenance cost ${RP.from} to ${RP.to}`,
+    notes: [`${tot.wos} work orders · ${n1(tot.tech)} tech hours · parts ${money$(tot.parts)} (approved and received POs linked to a unit) · ${n1(tot.fuel)} L fuel`, 'Parts come from purchase orders that name the unit; tech hours from each work order’s record of work.'],
+    cols: ['Unit', 'Asset', 'Work orders', 'Tech hours', 'Parts', 'Fuel (L)'], rows,
+    bars: bars('Parts spend by unit', Object.entries(by).map(([id, r]) => [A[id] ? A[id].unit : id, r.parts]), money$) };
+}
+async function rpWolog() {
+  const A = aById(), pos = allPOs();
+  let wos = allWOs().filter(w => inR(w.at));
+  if (RP.wst === 'open') wos = wos.filter(w => !['closed', 'cancelled'].includes(w.status)); if (RP.wst === 'closed') wos = wos.filter(w => w.status === 'closed' || w.status === 'done');
+  if (RP.wsrc) wos = wos.filter(w => w.src === RP.wsrc);
+  wos.sort((a, b) => a.at - b.at);
+  const SRCN = { report: 'Crew report', preuse: 'Pre-use', schedule: 'Service due', shop: 'Shop / office' }, STN = { new: 'New', progress: 'In progress', parts: 'Waiting for parts', done: 'Done (to check)', closed: 'Closed', cancelled: 'Cancelled' };
+  const days = w => w.work ? Math.max(0, Math.round((w.work.at - w.at) / 864e5)) : Math.round((Date.now() - w.at) / 864e5);
+  const rows = wos.map(w => { const p = pos.filter(x => x.woId === w.id && spent(x)).reduce((s, x) => s + poAmt(x), 0), a = A[w.assetId];
+    return { bad: w.pri === 'urgent' && !w.work, c: [{ t: w.no, b: true }, day(w.at), { t: w.unit, b: true }, a ? a.cat : '', w.title || '', SRCN[w.src] || w.src || '', STN[w.status] || w.status, w.work ? day(w.work.at) : '', String(days(w)) + (w.work ? '' : ' (open)'),
+      n1(w.work && w.work.tech), p ? { t: money$(p), csv: p.toFixed(2) } : '', w.work ? nm(w.work.by) : nm(w.tech)] }; });
+  const closed = wos.filter(w => w.work), avg = closed.length ? closed.reduce((s, w) => s + days(w), 0) / closed.length : 0, bySrc = {};
+  wos.forEach(w => bySrc[SRCN[w.src] || 'Other'] = (bySrc[SRCN[w.src] || 'Other'] || 0) + 1);
+  return { title: `Work order log · ${rangeTxt()}`, file: `Work orders ${RP.from} to ${RP.to}`,
+    notes: [`${wos.length} opened · ${closed.length} with work recorded · average ${n1(avg)} days from opened to done · ${wos.filter(w => !w.work && !['closed', 'cancelled'].includes(w.status)).length} still open`, Object.entries(bySrc).map(([k, v]) => `${k}: ${v}`).join(' · ')],
+    cols: ['WO #', 'Opened', 'Unit', 'Category', 'Problem / work', 'From', 'Status', 'Done', 'Days', 'Tech hrs', 'Parts', 'Mechanic'], rows, bars: bars('Work orders by where they came from', Object.entries(bySrc), x => String(x)) };
+}
+async function rpPreuse() {
+  const A = aById(), pre = (await backend.list('preuse', [['day', '>=', RP.from], ['day', '<=', RP.to]])).sort((a, b) => a.at - b.at);
+  const bad = p => p.status !== 'Operational' || (p.fails && p.fails.length) || (p.defects && p.defects.trim());
+  const g = RP.pgroup || 'unit';
+  if (g === 'defects') {
+    const list = pre.filter(bad);
+    return { title: `Pre-use defects · ${rangeTxt()}`, file: `Pre-use defects ${RP.from} to ${RP.to}`, notes: [`${list.length} of ${pre.length} inspections found a defect or the unit not fully operational.`],
+      cols: ['Date', 'Unit', 'Asset', 'By', 'Status', 'Items', 'Defects', 'Work order'], rows: list.map(p => ({ bad: p.status === 'Non Operational', c: [day(p.at), { t: p.unit, b: true }, A[p.assetId] ? assetLabel(A[p.assetId]) : '', nm(p.by), p.status, (p.fails || []).join(', '), p.defects || '', p.woNo || ''] })) };
+  }
+  const key = p => g === 'person' ? nm(p.by) : p.unit, m = {};
+  pre.forEach(p => { const k = key(p), r = m[k] = m[k] || { n: 0, days: new Set(), bad: 0, units: new Set(), people: new Set(), last: 0 }; r.n++; r.days.add(p.day); if (bad(p)) r.bad++; r.units.add(p.unit); r.people.add(nm(p.by)); r.last = Math.max(r.last, p.at); });
+  const nDays = Math.round((nextDay(RP.to) - dayMs(RP.from)) / 864e5);
+  const rows = Object.entries(m).sort((a, b) => b[1].n - a[1].n).map(([k, r]) => ({ c: [{ t: k, b: true }, g === 'unit' ? (A[pre.find(p => p.unit === k).assetId] ? assetLabel(A[pre.find(p => p.unit === k).assetId]) : '') : String(r.units.size),
+    String(r.n), String(r.days.size), r.bad ? { t: String(r.bad), b: true } : '0', day(r.last), g === 'unit' ? [...r.people].slice(0, 4).join(', ') : [...r.units].slice(0, 6).join(', ')] }));
+  return { title: `Pre-use inspections by ${g} · ${rangeTxt()}`, file: `Pre-use by ${g} ${RP.from} to ${RP.to}`,
+    notes: [`${pre.length} inspections over ${nDays} days · ${new Set(pre.map(p => p.unit)).size} units · ${new Set(pre.map(p => nm(p.by))).size} people · ${pre.filter(bad).length} with defects`],
+    cols: g === 'unit' ? ['Unit', 'Asset', 'Inspections', 'Days inspected', 'With defects', 'Last', 'By'] : ['Person', 'Units', 'Inspections', 'Days', 'With defects', 'Last', 'Units inspected'], rows,
+    bars: bars(`Inspections by ${g}`, Object.entries(m).map(([k, r]) => [k, r.n]), x => String(x)) };
+}
+async function rpFuel() {
+  const A = aById(), fuel = (await backend.list('fuel')).filter(f => inR(f.at)).sort((a, b) => a.at - b.at), m = {};
+  fuel.forEach(f => { const r = m[f.assetId] = m[f.assetId] || { L: 0, n: 0, odo: [], hrs: [], people: new Set() }; r.L += +f.litres || 0; r.n++; if (f.odo != null) r.odo.push(+f.odo); if (f.hours != null) r.hrs.push(+f.hours); r.people.add(nm(f.by)); });
+  const rows = Object.entries(m).sort((a, b) => b[1].L - a[1].L).map(([id, r]) => { const km = r.odo.length > 1 ? Math.max(...r.odo) - Math.min(...r.odo) : null, h = r.hrs.length > 1 ? Math.max(...r.hrs) - Math.min(...r.hrs) : null;
+    return { c: [{ t: A[id] ? A[id].unit : id, b: true }, A[id] ? assetLabel(A[id]) : '', String(r.n), n1(r.L), km ? km.toLocaleString() : '', km ? n1(r.L / km * 100) : '', h ? n1(h) : '', [...r.people].join(', ')] }; });
+  const L = fuel.reduce((s, f) => s + (+f.litres || 0), 0);
+  return { title: `Fuel · ${rangeTxt()}`, file: `Fuel ${RP.from} to ${RP.to}`, notes: [`${fuel.length} fills · ${n1(L)} litres · ${Object.keys(m).length} units`, 'L/100 km uses the lowest and highest odometer in the range (needs 2 or more fills with km). Odometer readings that go backwards make this unreliable.'],
+    cols: ['Unit', 'Asset', 'Fills', 'Litres', 'Km in range', 'L/100 km', 'Hours in range', 'Filled by'], rows, bars: bars('Litres by unit', Object.entries(m).map(([id, r]) => [A[id] ? A[id].unit : id, r.L])) };
+}
+async function rpPO() {
+  const pos = allPOs().filter(p => inR(p.at) && !['rejected', 'cancelled'].includes(p.status)), g = RP.pogroup || 'vendor';
+  if (g === 'list') return { title: `Purchase orders · ${rangeTxt()}`, file: `POs ${RP.from} to ${RP.to}`, notes: [`${pos.length} POs · ${money$(pos.reduce((s, p) => s + poAmt(p), 0))}`],
+    cols: ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Unit', 'Work order', 'Job', 'Amount', 'Status'], rows: pos.sort((a, b) => a.at - b.at).map(p => ({ c: [{ t: p.no, b: true }, day(p.at), p.vendor, nm(p.by), p.cat || '', p.unit || '', p.woNo || '', p.job || '', { t: money$(poAmt(p)), csv: poAmt(p).toFixed(2) }, (PO_ST[p.status] || [p.status])[0]] })) };
+  const key = p => g === 'vendor' ? p.vendor : g === 'category' ? p.cat || 'Other' : g === 'unit' ? p.unit || '(no unit)' : g === 'person' ? nm(p.by) : g === 'job' ? p.job || '(no job)' : mName(mKey(p.at)), m = {};
+  pos.forEach(p => { const r = m[key(p)] = m[key(p)] || { n: 0, spent: 0, open: 0, books: 0 }; r.n++; if (p.status === 'pending') r.open += poAmt(p); else r.spent += poAmt(p); if (p.status === 'received') r.books++; });
+  const rows = Object.entries(m).sort((a, b) => b[1].spent - a[1].spent).map(([k, r]) => ({ c: [{ t: k, b: true }, String(r.n), { t: money$(r.spent), csv: r.spent.toFixed(2) }, r.open ? { t: money$(r.open), csv: r.open.toFixed(2) } : '', r.books ? String(r.books) : ''] }));
+  const sp = pos.filter(p => p.status !== 'pending').reduce((s, p) => s + poAmt(p), 0);
+  return { title: `Purchasing by ${g} · ${rangeTxt()}`, file: `Purchasing by ${g} ${RP.from} to ${RP.to}`,
+    notes: [`${pos.length} POs · ${money$(sp)} approved or received · ${money$(pos.filter(p => p.status === 'pending').reduce((s, p) => s + poAmt(p), 0))} waiting for approval · ${pos.filter(p => p.status === 'received').length} received, not yet entered in QuickBooks`],
+    cols: [{ vendor: 'Vendor', category: 'Category', unit: 'Unit', person: 'Requested by', job: 'Job / site', month: 'Month' }[g], 'POs', 'Spent', 'Waiting for approval', 'To enter in QB'], rows,
+    bars: bars(`Spend by ${g}`, Object.entries(m).map(([k, r]) => [k, r.spent]), money$) };
+}
+async function rpSafety() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to), vs = L.inRange.filter(v => v.status === 'done');
+  const nl = await backend.list('nlog', [['day', '>=', RP.from], ['day', '<=', RP.to]]), pre = await backend.list('preuse', [['day', '>=', RP.from], ['day', '<=', RP.to]]);
+  const m = {}, row = n => m[n] = m[n] || { visits: 0, flha: 0, nflha: 0, tb: 0, daily: 0, pre: 0 };
+  vs.forEach(v => (v.crew || [v.startBy]).forEach(id => { const r = row(nm(id)); r.visits++; if (flhaOk(v.flha)) r.flha++; }));
+  nl.forEach(x => { if (x.kind === 'flha') (x.d.crew && x.d.crew.length ? x.d.crew : [x.by]).forEach(n => row(n).nflha++); if (x.kind === 'toolbox') row(x.by).tb++; if (x.kind === 'daily') row(x.by).daily++; });
+  pre.forEach(p => row(nm(p.by)).pre++);
+  const rows = Object.entries(m).sort((a, b) => a[0].localeCompare(b[0])).map(([k, r]) => ({ bad: r.visits && r.flha < r.visits, c: [{ t: k, b: true }, String(r.visits), r.visits ? `${r.flha} (${Math.round(r.flha / r.visits * 100)}%)` : '', String(r.nflha || ''), String(r.pre || ''), String(r.tb || ''), String(r.daily || '')] }));
+  const tb = nl.filter(x => x.kind === 'toolbox');
+  return { title: `Safety & compliance by person · ${rangeTxt()}`, file: `Safety ${RP.from} to ${RP.to}`,
+    notes: [`HL: ${vs.length} site visits, ${vs.filter(v => flhaOk(v.flha)).length} with an FLHA · Nektar: ${nl.filter(x => x.kind === 'flha').length} FLHAs, ${nl.filter(x => x.kind === 'daily').length} daily logs, ${tb.length} toolbox meetings · ${pre.length} pre-use inspections`,
+      tb.length ? 'Toolbox topics: ' + [...new Set(tb.flatMap(x => x.d.topics))].slice(0, 8).join('; ') : '', 'Rows in red: site visits in HL without a completed FLHA. Nektar FLHAs count each crew member listed on them.'],
+    cols: ['Person', 'HL site visits', 'HL visits with FLHA', 'Nektar FLHAs', 'Pre-use inspections', 'Toolbox meetings led', 'Nektar daily logs'], rows };
+}
+// Shifts & sites: each clock-in to clock-out, with the field tickets the person was on inside that shift (no time coding by the crew).
+// Paid time is allocated to job codes: time on site goes to that site's job code, and travel / other time in the shift is shared out
+// in proportion to the time on site. A shift with no field tickets goes to "Shop / no site".
+const NOJOB = 'Shop / no site';
+async function rpShifts() {
+  const from = dayMs(RP.from), to = nextDay(RP.to), hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}`; }, hrs = ms => Math.round(ms / 36e3) / 100;
+  const punches = (await backend.list('punches', [['inMs', '>=', from - 864e5], ['inMs', '<', to]])).filter(p => p.status !== 'deleted' && p.inMs >= from && p.inMs < to && (!RP.person || p.personId === RP.person) && !(p.req && p.req.ok === false));
+  const L = await loadVisits(from - 864e5, to + 864e5), done = L.all.filter(v => v.status === 'done' && v.endMs);
+  const rates = Object.fromEntries((await backend.list('payrates').catch(() => [])).map(r => [r.id, +r.rate || 0]));
+  const pin = p => p.payIn || p.inMs, pout = p => p.outMs || Date.now(), jobOf = v => (S.sites[v.siteId] || {}).jobCode || '(site has no job code)';
+  const mine = id => done.filter(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).includes(id));
+  const rows = [], used = new Set(), J = {}; let tShift = 0, tSite = 0, nShift = 0;
+  const addJ = (job, pid, direct, share) => { const j = J[job] = J[job] || { direct: 0, share: 0, cost: 0, people: new Set(), sites: new Set() }; j.direct += direct; j.share += share; j.cost += (direct + share) / 36e5 * (rates[pid] || 0); j.people.add(pid); };
+  punches.sort((a, b) => pname(a.personId).localeCompare(pname(b.personId)) || a.inMs - b.inMs);
+  for (const p of punches) {
+    const a = pin(p), b = pout(p), vs = mine(p.personId).filter(v => v.startMs < b + 10 * 60e3 && v.endMs > a - 10 * 60e3).sort((x, y) => x.startMs - y.startMs);
+    vs.forEach(v => used.add(p.personId + '|' + v.id));
+    const site = vs.reduce((s, v) => s + (v.endMs - v.startMs), 0), shift = b - a, other = Math.max(0, shift - site); tShift += shift; tSite += site; nShift++;
+    const byJob = {}; vs.forEach(v => { byJob[jobOf(v)] = (byJob[jobOf(v)] || 0) + (v.endMs - v.startMs); (J[jobOf(v)] = J[jobOf(v)] || { direct: 0, share: 0, cost: 0, people: new Set(), sites: new Set() }).sites.add((S.sites[v.siteId] || {}).name || v.siteId); });
+    if (site) Object.entries(byJob).forEach(([job, ms]) => addJ(job, p.personId, ms, other * ms / site)); else addJ(NOJOB, p.personId, 0, shift);
+    rows.push({ sub: true, c: [{ t: pname(p.personId), b: true }, day(a), { t: t12(a) + (p.payIn ? ' (paid from)' : ''), b: true }, { t: p.outMs ? t12(b) + (dateVal(new Date(b)) !== dateVal(new Date(a)) ? ' next day' : '') : 'on the clock', b: true },
+      { t: hm(shift), b: true }, `${vs.length} site${vs.length === 1 ? '' : 's'}`, Object.keys(byJob).length ? Object.entries(byJob).map(([j, ms]) => `${j} ${hm(ms + (site ? other * ms / site : 0))}`).join(', ') : NOJOB, hm(site), hm(other), shift ? Math.round(site / shift * 100) + '%' : '',
+      [p.inAt ? 'In: ' + p.inAt : p.src === 'office' ? 'Added by office' : '', p.outAt ? 'Out: ' + p.outAt : '', (p.edits || []).length ? 'Edited' : ''].filter(Boolean).join(' · ')] });
+    let prev = a;
+    for (const v of vs) {
+      const s = S.sites[v.siteId] || {}, r = routeById(v.routeId) || {}, out = v.startMs < a ? 'Started before clock-in' : v.endMs > b ? 'Ended after clock-out' : '';
+      rows.push({ v, bad: !!out, c: ['', '', t12(v.startMs), t12(v.endMs), '', { t: s.name || v.siteId, b: true }, s.jobCode || '', hm(v.endMs - v.startMs), v.startMs > prev ? hm(v.startMs - prev) + ' before' : '', '', [out, r.label || ''].filter(Boolean).join(' · ')] });
+      prev = Math.max(prev, v.endMs);
+    }
+    if (vs.length && b > prev) rows.push({ c: ['', '', '', '', '', { t: 'After last site', i: true }, '', '', hm(b - prev), '', 'Back to the shop, unloading, end of shift'] });
+  }
+  const loose = done.filter(v => v.startMs >= from && v.startMs < to).flatMap(v => (v.crew && v.crew.length ? v.crew : [v.startBy]).filter(id => (!RP.person || id === RP.person) && !used.has(id + '|' + v.id)).map(id => ({ id, v })));
+  if (loose.length) {
+    rows.push({ sub: true, c: [{ t: 'Field tickets outside any clocked shift', b: true }, '', '', '', '', String(loose.length), '', '', '', '', 'Forgot to clock in? Check the timesheet. Not allocated to job codes.'] });
+    loose.sort((x, y) => x.v.startMs - y.v.startMs).forEach(({ id, v }) => rows.push({ bad: true, v, c: [pname(id), day(v.startMs), t12(v.startMs), t12(v.endMs), '', (S.sites[v.siteId] || {}).name || v.siteId, jobOf(v), hm(v.endMs - v.startMs), '', '', (routeById(v.routeId) || {}).label || ''] }));
+  }
+  // Labour by job code.
+  const jobs = Object.entries(J).sort((a, b) => (b[1].direct + b[1].share) - (a[1].direct + a[1].share)), anyRate = Object.values(rates).some(r => r > 0);
+  rows.push({ sub: true, c: [{ t: 'Labour by job code', b: true }, '', '', '', { t: 'Paid hrs', b: true }, { t: 'Sites', b: true }, { t: 'Job code', b: true }, { t: 'On site', b: true }, { t: 'Travel / other', b: true }, '', { t: anyRate ? 'Labour $ (base wage)' : 'People', b: true }] });
+  for (const [job, j] of jobs) rows.push({ c: ['', '', '', '', { t: String(hrs(j.direct + j.share)), b: true, csv: hrs(j.direct + j.share).toFixed(2) }, [...j.sites].join(', '), { t: job, b: true }, hm(j.direct), hm(j.share), '', anyRate ? { t: '$' + j.cost.toFixed(2), csv: j.cost.toFixed(2) } : [...j.people].map(pname).join(', ')] });
+  const noRate = [...new Set(punches.map(p => p.personId))].filter(id => !rates[id]);
+  return { title: `Shifts & sites · ${RP.person ? pname(RP.person) + ' · ' : ''}${day(from)}${RP.to !== RP.from ? ' to ' + day(to - 1) : ''}`, file: `Shifts and sites ${RP.from} to ${RP.to}`,
+    notes: [`${nShift} shifts · ${hm(tShift)} paid (clock in to clock out) · ${hm(tSite)} on site (field tickets) · ${hm(tShift - tSite)} travel, loading and other · ${tShift ? Math.round(tSite / tShift * 100) : 0}% of paid time on site`,
+      'Job codes: time on site goes to that site’s job code; travel and other time in the shift is shared out in proportion to time on site. A shift with no field tickets goes to “' + NOJOB + '”.',
+      anyRate ? `Labour $ = allocated hours × each person’s base wage (Time tab → People). Overtime premium isn’t included.${noRate.length ? ' No wage set for: ' + noRate.map(pname).join(', ') + '.' : ''}` : 'Set wages in Time tab → People (office only) to see labour dollars by job code.'],
+    cols: ['Person', 'Date', 'In / site start', 'Out / site end', 'Paid', 'Site', 'Job code', 'On site', 'Travel / gap', 'On site %', 'Route / notes'], rows,
+    bars: { title: 'Paid hours by job code', items: jobs.slice(0, 12).map(([job, j]) => [job, hrs(j.direct + j.share)]), fmt: n => n.toFixed(2) + ' h' } };
+}
+const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
+  fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
   // From / To with quick picks. Pick the same date in both for one day.
@@ -1937,6 +2144,7 @@ function rpFilters() {
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
   if (t === 'flha') return rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
+  if (t === 'shifts') return range + `<div class="row" style="margin-top:6px"><label class="grow">Person<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>`;
   if (t === 'hours') return `<label class="f" style="margin-top:0">Person</label><select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${range}`;
   if (t === 'billing') {
     const ms = Array.from({ length: 13 }, (_, i) => { const d = d0(); d.setDate(1); d.setMonth(d.getMonth() - i); return mKey(d.getTime()); });
@@ -1944,12 +2152,21 @@ function rpFilters() {
     return `<div class="row"><label class="grow">Month<select id="rpMon">${ms.map(m => `<option value="${m}" ${RP.month === m ? 'selected' : ''}>${mName(m)}</option>`).join('')}</select></label>
       <label class="grow">Client (bill to)<select id="rpCl"><option value="">All clients</option>${clients.map(c => `<option ${RP.client === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label></div>`;
   }
+  const catSel = `<label class="grow">Category<select id="rpCat"><option value="">All categories</option>${CATS.map(c => `<option ${RP.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
+  if (t === 'fleet') return `<div class="row">${catSel}<label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpFlag" ${RP.flagOnly ? 'checked' : ''} style="width:auto"> Only units needing attention</label></div>`;
+  if (t === 'maint') return range + `<div class="row" style="margin-top:6px">${catSel}</div>`;
+  if (t === 'wolog') return range + `<div class="row" style="margin-top:6px"><label class="grow">Status<select id="rpWst">${[['', 'All'], ['open', 'Still open'], ['closed', 'Done or closed']].map(([k, l]) => `<option value="${k}" ${(RP.wst || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <label class="grow">From<select id="rpWsrc">${[['', 'Anywhere'], ['report', 'Crew reports'], ['preuse', 'Pre-use defects'], ['schedule', 'Service due'], ['shop', 'Shop / office']].map(([k, l]) => `<option value="${k}" ${(RP.wsrc || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+  if (t === 'preuse') return range + `<div class="row" style="margin-top:6px"><label class="grow">Show<select id="rpPg">${[['unit', 'By unit'], ['person', 'By person'], ['defects', 'Defects only']].map(([k, l]) => `<option value="${k}" ${(RP.pgroup || 'unit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
+  if (t === 'po') return range + `<div class="row" style="margin-top:6px"><label class="grow">Group by<select id="rpPog">${[['vendor', 'Vendor'], ['category', 'Category'], ['unit', 'Unit'], ['person', 'Requested by'], ['job', 'Job / site'], ['month', 'Month'], ['list', 'No grouping: every PO']].map(([k, l]) => `<option value="${k}" ${(RP.pogroup || 'vendor') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   return range;
 }
 const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
 function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
-  return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}
+  const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
+  const barHTML = mx ? `<div class="rpbars"><div class="small muted">${esc(o.bars.title)}</div>${o.bars.items.map(([l, v]) => `<div class="rpbar"><span>${esc(l)}</span><i style="width:${Math.max(2, v / mx * 100)}%"></i><b>${esc(o.bars.fmt(v))}</b></div>`).join('')}</div>` : '';
+  return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}${barHTML}
     ${o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
     ${o.rows.map(r => `<tr style="${r.bad ? 'background:var(--warn-bg)' : ''}${r.sub ? 'background:color-mix(in srgb, var(--line) 45%, transparent)' : ''}">${r.c.map(x => `<td>${cellHTML(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}" class="muted">Nothing found for these filters.</td></tr>`}</tbody></table></div>` : ''}${o.extra || ''}`;
 }
@@ -1965,10 +2182,11 @@ async function rpRun() {
   RP.busy = false; if (S.tab === 'reports') drawNow();
 }
 function reports(p) {
-  if (!RTYPES.some(x => x[0] === RP.type)) RP.type = 'event';
+  if (!rtypes().some(x => x[0] === RP.type)) RP.type = 'event';
   if (S.repEventId) { RP.type = 'event'; RP.eventId = S.repEventId; RP.routeId = ''; S.repEventId = null; RP.out = null; setTimeout(rpRun, 0); }
-  const meta = RTYPES.find(x => x[0] === RP.type) || RTYPES[0];
-  p.innerHTML = `<div class="card noprint"><div class="row" style="gap:6px">${RTYPES.map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div>
+  const meta = rtypes().find(x => x[0] === RP.type) || RTYPES[0];
+  const groups = [...new Set(rtypes().map(x => x[3] || 'Snow & sites'))];
+  p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${rtypes().filter(x => (x[3] || 'Snow & sites') === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div></div>`).join('')}
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
       <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 ${RP.out.flhaPrint ? 'Print FLHAs' : 'Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
@@ -1984,6 +2202,8 @@ function reports(p) {
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
   on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId'); on('rpPerson', 'person');
   if ($('#rpMiss')) $('#rpMiss').onchange = e => { RP.missOnly = e.target.checked; };
+  on('rpCat', 'cat'); on('rpWst', 'wst'); on('rpWsrc', 'wsrc'); on('rpPg', 'pgroup'); on('rpPog', 'pogroup');
+  if ($('#rpFlag')) $('#rpFlag').onchange = e => { RP.flagOnly = e.target.checked; };
   $$('[data-rk]', p).forEach(el => el.addEventListener('change', () => { RP[el.dataset.rk] = el.value; }));
   $$('[data-rq]', p).forEach(b => b.onclick = () => {
     const t = d0(); let f = new Date(t), e = new Date(t), k = b.dataset.rq;
@@ -2535,14 +2755,16 @@ async function rebuildRoster() {
 function people(p) {
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ Add person</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Role</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${x.role === 'admin' ? 'Office admin' + (x.pinUid ? ' + crew' : '') : 'Crew'}</td>
+    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
+    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
       <td>${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td>${x.emailUid ? esc(x.email || 'Yes') : ''}</td><td>${x.active === false ? 'Turned off' : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
         <button class="btn sm" data-pe="${x.id}" type="button">Edit</button>
         ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>`;
+  p.insertAdjacentHTML('beforeend', groupsCard());
+  wireGroups(p);
   $('#addP').onclick = () => personForm(null);
   $$('[data-pe]').forEach(b => b.onclick = () => personForm(S.people.find(x => x.id === b.dataset.pe)));
   $$('[data-pin]').forEach(b => b.onclick = () => pinForm(S.people.find(x => x.id === b.dataset.pin)));
@@ -2554,13 +2776,15 @@ function people(p) {
 function personForm(x) {
   const isNew = !x; x = x || { name: '', role: 'crew' };
   dialog(isNew ? 'Add person' : 'Edit person', `<label class="f">Full name (shown on the sign-in list)</label><input id="pN" value="${esc(x.name)}">
-    <label class="f">Role</label><select id="pR"><option value="crew" ${x.role !== 'admin' ? 'selected' : ''}>Crew</option><option value="admin" ${x.role === 'admin' ? 'selected' : ''}>Office admin (dashboard, fixes, routes, people)</option></select>`,
+    <label class="f">Group</label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
+    <p class="small muted">Groups with the office app can sign in to HL Office with an email login. Everyone can use the crew app with a PIN.</p>`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
-      const name = $('#pN').value.trim(), role = $('#pR').value; if (!name) return toast('Name is needed', 'bad');
+      const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
+      if (x.id === S.me && role !== 'admin') return toast('That group has no office app: you’d lock yourself out', 'bad');
       try {
-        if (isNew) { let id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, active: true }); }
+        if (isNew) { let id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true }); }
         else {
-          const ops = [{ op: 'update', path: 'people/' + x.id, data: { name, role } }];
+          const ops = [{ op: 'update', path: 'people/' + x.id, data: { name, role, group } }];
           for (const u of [x.pinUid, x.emailUid].filter(Boolean)) ops.push({ op: 'set', path: 'uids/' + u, data: { personId: x.id, role: u === x.pinUid && role === 'admin' ? 'crew' : role, active: x.active !== false } });
           await backend.batch(ops); if (x.pinUid) await rebuildRoster();
         }
@@ -2678,14 +2902,46 @@ async function setActive(x) {
   try { await backend.batch(ops); await rebuildRoster(); toast(on ? 'Turned on' : 'Turned off: they can’t sign in'); } catch (e) { toast(errText(e), 'bad'); }
 }
 
+/* ---------- User groups: what each group can do (Owner edits) ---------- */
+function groupsCard() {
+  const meP = S.people.find(p => p.id === S.me), can = groupOf(S.gcfg, meP).manage || !S.people.some(p => p.group === 'owner');
+  return `<div class="card"><h2>Groups</h2><p class="small muted">What each group can do. Purchase orders at or under the requester’s own limit are approved straight away; bigger ones go to someone whose limit covers them. ${can ? '' : 'Only the Owner can change these.'}</p>
+    <div class="tscroll"><table class="t"><thead><tr><th>Group</th><th>PO approval limit ($)</th>${GROUP_FLAGS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>People</th></tr></thead><tbody>
+    ${S.gcfg.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${can ? `<input data-glim="${g.id}" type="number" min="0" step="50" value="${g.limit == null ? '' : g.limit}" placeholder="No limit" style="width:110px">` : esc(limitTxt(g.limit))}</td>
+      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center"><input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office')) ? '' : 'disabled'} style="width:auto"></td>`).join('')}
+      <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>
+    <p class="small muted">Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
+    ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>
+    <div class="card"><h2>Modules turned on for staff</h2><p class="small muted">A module that’s off is only visible to the Owner, so you can try it on real data first. Turn it on and each group’s settings above decide who sees it.</p>
+    ${MODULES.map(([k, l]) => `<label class="chk" style="display:flex"><input type="checkbox" data-mod="${k}" ${launchedOf(S.gmeta)[k] ? 'checked' : ''} ${isOwner(meP) ? '' : 'disabled'}> ${esc(l)} ${launchedOf(S.gmeta)[k] ? '<span class="tag green">on</span>' : '<span class="tag grey">Owner only</span>'}</label>`).join('')}
+    <p class="small muted">The time clock in the crew app is switched on person by person in Time → Time clock settings.</p>
+    ${isOwner(meP) ? '<button class="btn primary" id="mSave" type="button">Save modules</button>' : ''}</div>`;
+}
+function wireGroups(p) {
+  const b = $('#gSave', p); if (!b) return;
+  b.onclick = async () => {
+    const groups = {};
+    for (const g of GROUPS) {
+      const v = $(`[data-glim="${g.id}"]`, p).value.trim(), o = { limit: v === '' ? null : Math.max(0, +v) };
+      for (const [k] of GROUP_FLAGS) o[k] = $(`[data-gf="${g.id}|${k}"]`, p).checked;
+      groups[g.id] = o;
+    }
+    try { await backend.set('meta/groups', { groups }, { merge: true }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }
+  };
+  const m = $('#mSave', p); if (m) m.onclick = async () => {
+    const launched = {}; $$('[data-mod]', p).forEach(x => { launched[x.dataset.mod] = x.checked; });
+    try { await backend.set('meta/groups', { launched }, { merge: true }); toast('Modules saved'); } catch (e) { toast(errText(e), 'bad'); }
+  };
+}
+
 /* ---------- Import & backup ---------- */
 function data(p) {
-  p.innerHTML = `${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
+  p.innerHTML = `${modOk('assets') ? historyCard() : ''}${companyCard()}${jobCodesCard()}${siteMapsCard()}<div class="card"><h2>Import starting data</h2><p>Loads sites, routes and people from the file Claude prepared. Existing sites and routes with the same names are replaced; snow events and visits are not touched.</p>
       <input type="file" id="imp" accept=".json,application/json"><div class="err" id="ierr"></div></div>
     <div class="card"><h2>Import people &amp; PINs</h2><p>Loads the people file Claude prepared from your employee list: updates each person’s full name and sets their PIN (last 4 digits of their phone). New people are added as crew. It takes a few seconds per person; keep this page open until it says done.</p>
       <input type="file" id="impP" accept=".json,application/json"><div id="impPlog" class="small" style="white-space:pre-line;margin-top:8px">${esc(S.impLog || '')}</div></div>
     <div class="card"><h2>Backup</h2><p>Saves everything (sites, routes, people, snow events and visits) as one file you can keep.</p><button class="btn" id="bak" type="button">Save backup file</button></div>`;
-  wireCompany();
+  wireCompany(); if (modOk('assets')) wireHistory(p);
   $('#smNone').onclick = noMapList;
   $('#jcNone').onclick = noCodeList;
   $('#dupGo').onclick = dupList;
