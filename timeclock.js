@@ -775,6 +775,40 @@ async function decide(kind, id) {
     toast(`Approved. ${r.days.length} day${r.days.length === 1 ? '' : 's'} added to ${pn(r.personId).split(' ')[0]}’s timesheet.`);
   } catch (e) { toast(errText(e), 'bad'); }
 }
+
+/* ---------- Erase test records (Owner only) ----------
+   For trying the time clock on yourself: removes the person's clock-ins (and their photos), leave, time-off requests and
+   approved timesheets in a date range, for good. Normal mistakes should use Change times or Delete on a punch instead, which keep a record. */
+async function eraseTime(x) {
+  const today = ymd(new Date());
+  OX.dialog(`Erase time records: ${x.name}`, `<p>This permanently removes <b>${esc(x.name)}</b>’s clock-ins, timesheets, sick / vacation / holiday entries and time-off requests between these dates. It can’t be undone.</p>
+    <div class="two"><div><label class="f" for="erA">From</label><input id="erA" type="date" value="${esc(ymd(addDays(new Date(), -30)))}"></div><div><label class="f" for="erB">To</label><input id="erB" type="date" value="${today}"></div></div>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="erD"> Also reset their phone and Face ID / face check set-up</label>
+    <div id="erN" class="small" style="margin-top:8px"></div>
+    <label class="f" for="erT">Type ERASE to confirm</label><input id="erT" autocomplete="off">`,
+    [{ label: 'Cancel' }, { label: 'Erase', cls: 'danger', run: async d => {
+      if ($('#erT').value.trim().toUpperCase() !== 'ERASE') return toast('Type ERASE to confirm', 'bad');
+      const a = $('#erA').value, b = $('#erB').value; if (!a || !b || b < a) return toast('Check the dates', 'bad');
+      try {
+        const f = await found(x.id, a, b), ops = [];
+        f.punches.forEach(p => { ops.push({ op: 'delete', path: 'punches/' + p.id }); if (p.selfie) ops.push({ op: 'delete', path: 'selfies/' + p.id }); });
+        f.leave.forEach(l => ops.push({ op: 'delete', path: 'leave/' + l.id }));
+        f.lreq.forEach(r => ops.push({ op: 'delete', path: 'leavereq/' + r.id }));
+        f.ts.forEach(t => ops.push({ op: 'delete', path: 'tsheets/' + t.id }));
+        if ($('#erD').checked) ops.push({ op: 'delete', path: 'devices/' + x.id }, { op: 'delete', path: 'faces/' + x.id });
+        for (let i = 0; i < ops.length; i += 400) await OX.backend.batch(ops.slice(i, i + 400));
+        d.close(); toast(`Erased ${f.punches.length} clock-in${f.punches.length === 1 ? '' : 's'}, ${f.ts.length} timesheet${f.ts.length === 1 ? '' : 's'}, ${f.leave.length + f.lreq.length} time-off entr${f.leave.length + f.lreq.length === 1 ? 'y' : 'ies'}`);
+      } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  const found = async (pid, a, b) => {
+    const A = atMid(a).getTime(), B = atMid(b).getTime() + DAY;
+    const [punches, leave, lreq, ts] = await Promise.all([OX.backend.list('punches', [['personId', '==', pid]]), OX.backend.list('leave', [['personId', '==', pid]]), OX.backend.list('leavereq', [['personId', '==', pid]]), OX.backend.list('tsheets', [['personId', '==', pid]])]);
+    return { punches: punches.filter(p => p.inMs >= A && p.inMs < B), leave: leave.filter(l => l.day >= a && l.day <= b), lreq: lreq.filter(r => (r.from || '') <= b && (r.to || r.from || '') >= a),
+      ts: ts.filter(t => { const P = periodOf(atMid(String(t.period || '').slice(0, 10) || a).getTime() + 12 * HR, T.cfg.anchor); return P.days[13] >= a && P.days[0] <= b; }) };
+  };
+  const count = async () => { const a = $('#erA').value, b = $('#erB').value; if (!a || !b || b < a) return; try { const f = await found(x.id, a, b); const n = $('#erN'); if (n) n.innerHTML = `Found: <b>${f.punches.length}</b> clock-ins, <b>${f.ts.length}</b> timesheets, <b>${f.leave.length}</b> sick / vacation / holiday entries, <b>${f.lreq.length}</b> time-off requests.`; } catch (e) {} };
+  $('#erA').onchange = $('#erB').onchange = count; count();
+}
 function personTime(x) {
   const t = ptime(x), sc = t.sched || { days: [], start: '' };
   OX.dialog(`Time settings: ${x.name}`, `<label class="f" for="ptPay">Pay</label><select id="ptPay"><option value="hourly">Hourly (clocks in and out)</option><option value="salary" ${t.pay === 'salary' ? 'selected' : ''}>Salary (no clock; leave tracked)</option></select>
@@ -786,6 +820,7 @@ function personTime(x) {
       <div><label class="f" for="ptBd">As of (end of the pay period they were earned)</label><input id="ptBd" type="date" value="${esc(t.bankAsOf || '')}"></div></div>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="ptSO" ${t.statOk ? 'checked' : ''}> Qualifies for stat holiday pay (worked 30+ days in the last 12 months, including before this app)</label>
     <label class="f" for="ptV">Vacation hours per year <span class="muted small">Alberta minimum: 2 weeks (80 h) after 1 year, 3 weeks (120 h) after 5 years</span></label><input id="ptV" type="number" step="1" min="0" value="${+t.vacHrs || ''}">
+    ${OX.owner && OX.owner() ? `<p class="small" style="margin-top:10px">🧹 <button class="link small" type="button" id="ptErase">Erase test time records…</button> <span class="muted">Owner only. Removes clock-ins, timesheets and time off for a date range, for good.</span></p>` : ''}
     ${(fc => `<p class="small" style="margin-top:10px">🙂 <b>Face check:</b> ${!fc ? 'not set up yet (asked at their next clock-in)' : fc.declined ? `said no thanks ${esc(day(fc.at))}: selfies instead` : fc.desc ? `reference set ${esc(day(fc.at))}${fc.checked ? '' : ' <span class="tag amber">not checked yet</span>'}` : 'agreed, reference not set yet'}${fc ? ` <button class="link small" type="button" id="ptFace">Delete face data</button>` : ''}</p>`)(T.faces.find(y => y.id === x.id))}
     ${(dv => `<p class="small" style="margin-top:10px">📱 <b>Phone:</b> ${dv ? `${esc(dv.label || 'registered')} since ${esc(day(dv.at))}${dv.ask ? ` <span class="tag amber">asked for a new phone</span>` : ''} <button class="link small" type="button" id="ptDev">Reset (their next sign-in becomes their phone)</button>` : 'none yet: the first phone they sign in on becomes theirs.'}</p>`)(T.devs.find(y => y.id === x.id))}
     <label class="f" for="ptR">Hourly wage ($) <span class="muted small">office only, for labour cost by job code</span></label><input id="ptR" type="number" step="0.01" min="0" inputmode="decimal" value="${esc((T.rates[x.id] || {}).rate ?? '')}">`,
@@ -795,6 +830,7 @@ function personTime(x) {
       const rate = $('#ptR').value;
       try { await OX.backend.update('people/' + x.id, { time }); if (rate !== String((T.rates[x.id] || {}).rate ?? '')) await OX.backend.set('payrates/' + x.id, { rate: rate === '' ? null : +rate, by: OX.me(), at: Date.now() }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  const re = $('#ptErase'); if (re) re.onclick = () => eraseTime(x);
   const rf = $('#ptFace'); if (rf) twoTap(rf, 'Tap again to delete their face data', () => OX.backend.del('faces/' + x.id).then(() => { rf.parentElement.textContent = '🙂 Face data deleted. They’ll be asked again at their next clock-in.'; toast('Face data deleted'); }).catch(e => toast(errText(e), 'bad')));
   const rd = $('#ptDev'); if (rd) twoTap(rd, 'Tap again to reset their phone', () => OX.backend.del('devices/' + x.id).then(() => { rd.parentElement.textContent = '📱 Phone reset: their next sign-in becomes their phone.'; toast('Phone reset'); }).catch(e => toast(errText(e), 'bad')));
 }
