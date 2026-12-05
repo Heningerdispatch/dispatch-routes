@@ -3,12 +3,12 @@
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp } from './common.js';
 
 /* ---------- Settings and dates ---------- */
-export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 // Settings saved before the 8 a day / 88 a pay period rule kept the old 70 / 80 warnings: move those to 78 / 88.
-export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; return c; };
+export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; return c; };
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
 // 'week44' = Alberta's standard over 8 a day or over 44 a week. Whichever gives more overtime hours is paid.
-const OTR = { rule: 'period88' };
+const OTR = { rule: 'period88', round: 15 };
 export const otTxt = () => OTR.rule === 'week44' ? 'over 8 hrs a day or 44 a week' : 'over 8 hrs a day or 88 in the pay period';
 const HR = 3600e3, DAY = 864e5;
 const pad = n => String(n).padStart(2, '0');
@@ -53,7 +53,9 @@ const pending = p => (!!(p.req && p.req.ok == null) || !!(p.outReq && p.outReq.o
 const outPending = p => !!(p.outReq && p.outReq.ok == null) && p.status !== 'deleted';
 const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !outPending(p) && p.outMs;
 const payIn = p => p.payIn || p.inMs;
-const hoursOf = p => Math.max(0, (p.outMs - payIn(p)) / HR);
+// Each finished shift is rounded once to the nearest OTR.round minutes (15 = quarter hour; 0 = exact). Punch times stay exact.
+const rnd = h => OTR.round ? Math.round(h * 60 / OTR.round) * OTR.round / 60 : h;
+const hoursOf = p => Math.max(0, rnd((p.outMs - payIn(p)) / HR));
 const WHY = { nouv: 'didn’t confirm with Face ID / fingerprint', face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
 
 // One person's timesheet for one pay period: overtime is the greater of hours over 8 a day or over 88 in the pay period (or 44 a week; see OTR).
@@ -630,12 +632,45 @@ function todayTag(pid) {
     .reduce((a, p) => a + (p.status === 'open' ? (Date.now() - payIn(p)) / HR : hoursOf(p)), 0);
   return `<span class="tag ${h >= 8 ? 'red' : h >= T.cfg.dayWarn ? 'amber' : 'grey'}" title="On the clock now">on now · ${h2(h)} h today${h >= 8 ? ' (OT)' : ''}</span>`;
 }
+// Who to call in: how many more hours each person can work before it costs more overtime.
+// With "over 8 a day or over 88 a pay period, whichever is more", overtime already earned on long days
+// pushes the 88 line out: room = 88 + daily OT so far − hours worked (or 44 a week with the weekly rule),
+// and never more than 8 h a day for the days left.
+function roomOf(x) {
+  const s = sheetOf(x).s, t = ptime(x), cur = T.P.key === periodOf(Date.now(), T.cfg.anchor).key, today = dayKey(Date.now());
+  const noOT = t.ot === 'none' || (t.pay === 'salary' && !t.clock);
+  const all = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i);
+  const open = cur ? all.filter(o => o.personId === x.id && o.status === 'open' && !pending(o) && o.inMs >= T.P.a && o.inMs < T.P.b) : [];
+  const onNow = open.length > 0, live = open.reduce((a, o) => a + Math.max(0, (Date.now() - payIn(o)) / HR), 0);
+  const dayH = k => (T.P.days.includes(k) ? all.filter(p => p.personId === x.id && p.status !== 'deleted' && dayKey(p.inMs) === k && counted(p)).reduce((a, p) => a + hoursOf(p), 0) : 0);
+  const todayH = cur ? dayH(today) + live : 0;
+  const hrsOn = k => k === today && cur ? todayH : dayH(k);
+  const iT = T.P.days.indexOf(today), w = OTR.rule === 'week44' ? (iT >= 7 ? 1 : 0) : null;
+  const span = w == null ? T.P.days : T.P.days.slice(w * 7, w * 7 + 7);
+  const worked = span.reduce((a, k) => a + hrsOn(k), 0), dOT = span.reduce((a, k) => a + Math.max(0, hrsOn(k) - 8), 0);
+  const cap = w == null ? 88 : 44, otNow = noOT ? 0 : Math.max(dOT, worked - cap);
+  const left = cur ? span.filter(k => k > today).length : 0, maxLeft = (cur ? Math.max(0, 8 - todayH) : 0) + left * 8;
+  const room = noOT ? null : Math.max(0, Math.min(cap + dOT - worked, maxLeft));
+  const off = cur && T.yleave.concat(T.leave).some(l => l.personId === x.id && l.day === today);
+  const st = noOT ? 'free' : room <= 0.01 ? 'red' : room < 16 ? 'amber' : 'green';
+  return { x, worked, otNow, room, todayH, onNow, off, st, noOT, cap, wk: w, periodOT: s.ot, cur };
+}
 function hoursCard(hourly) {
-  const rows = hourly.map(x => ({ x, h: liveHrs(x) })).sort((a, b) => a.h - b.h), mx = Math.max(T.cfg.maxHrs, ...rows.map(r => r.h));
-  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Hours this pay period: who has room</h3>
-      <span class="small muted"><span class="tag amber">${T.cfg.warnHrs}+ h</span> getting close · <span class="tag red">over ${T.cfg.maxHrs} h</span> · on the clock: <span class="tag amber">${T.cfg.dayWarn}+ h today</span> <span class="tag red">8+ h today</span> · fewest hours first, so you can call them in instead</span></div>
-    <div class="hrsbars">${rows.map(({ x, h }) => `<div class="hrsbar ${lvl(h)}"><span>${esc(x.name)}${T.P.key === periodOf(Date.now(), T.cfg.anchor).key && T.open.some(o => o.personId === x.id && o.status === 'open') ? ` ${todayTag(x.id)}` : ''}${(ot => ot > 0 ? ` <span class="small" style="color:#b8323a">· ${h2(ot)} h OT so far</span>` : '')(sheetOf(x).s.ot)}</span>
-      <i><b style="width:${Math.min(100, h / mx * 100)}%"></b><em style="left:${T.cfg.warnHrs / mx * 100}%"></em><em style="left:${T.cfg.maxHrs / mx * 100}%"></em></i><strong>${h2(h)} h</strong><small>${h > T.cfg.maxHrs ? `${h2(h - T.cfg.maxHrs)} over` : `${h2(T.cfg.maxHrs - h)} left`}</small></div>`).join('') || '<p class="muted small">No hourly people.</p>'}</div></div>`;
+  const rows = hourly.map(roomOf).sort((a, b) => (b.noOT ? 999 : b.room) - (a.noOT ? 999 : a.room) || a.worked - b.worked);
+  const cur = T.P.key === periodOf(Date.now(), T.cfg.anchor).key, wk = rows.length && rows[0].wk != null;
+  const best = rows.filter(r => !r.noOT && r.room > 0.01 && !r.onNow && !r.off && r.todayH < T.cfg.dayWarn).slice(0, 4);
+  const mx = Math.max(1, ...rows.map(r => r.worked + (r.room || 0)));
+  const ST = { green: ['green', '🟢 Plenty of room'], amber: ['amber', '🟡 Some room'], red: ['red', '🔴 Any more is OT'], free: ['grey', 'No OT'] };
+  const todayTxt = r => !r.cur ? '' : r.onNow ? `<span class="tag ${r.todayH >= 8 ? 'red' : r.todayH >= T.cfg.dayWarn ? 'amber' : 'grey'}">on now · ${h2(r.todayH)} h today${r.noOT ? '' : r.todayH >= 8 ? ' (OT)' : `, ${h2(8 - r.todayH)} h to OT`}</span>` : r.off ? '<span class="tag blue">off today</span>' : r.todayH ? `<span class="small muted">${h2(r.todayH)} h today</span>` : '';
+  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Who to call in</h3>
+      <span class="small muted">Room = hours they can still work at regular pay ${wk ? 'this week (44 h rule)' : 'this pay period'}, at up to 8 h a day. Most room first.</span></div>
+    ${cur ? `<div class="callin small">${best.length ? `<b>Best to call in:</b> ${best.map(r => `${esc(r.x.name)} <span class="muted">(${h2(r.room)} h room)</span>`).join(' · ')}` : '<b>Nobody has room right now</b> without overtime (skipping anyone on the clock, off today or past ' + T.cfg.dayWarn + ' h today).'}</div>` : ''}
+    <div class="callrows">${rows.map(r => { const reg = Math.max(0, r.worked - r.otNow); return `<div class="callrow ${ST[r.st][0]}">
+      <div class="cn"><b>${esc(r.x.name)}</b> ${todayTxt(r)}</div>
+      <i title="${esc(`${h2(reg)} h regular, ${h2(r.otNow)} h overtime${r.noOT ? '' : `, ${h2(r.room)} h room before more overtime`}`)}"><b style="width:${reg / mx * 100}%"></b><u style="left:${reg / mx * 100}%;width:${r.otNow / mx * 100}%"></u>${r.noOT ? '' : `<s style="left:${r.worked / mx * 100}%;width:${r.room / mx * 100}%"></s><em style="left:${(r.worked + r.room) / mx * 100}%"></em>`}</i>
+      <div class="cs"><span><small>Worked</small><b>${h2(r.worked)}</b></span><span><small>OT so far</small><b${r.otNow ? ' style="color:#b8323a"' : ''}>${r.noOT ? '–' : h2(r.otNow)}</b></span><span><small>Room</small><b>${r.noOT ? '–' : h2(r.room)}</b></span></div>
+      <span class="tag ${ST[r.st][0]} cst">${ST[r.st][1]}</span></div>`; }).join('') || '<p class="muted small">Nobody on the time clock.</p>'}</div>
+    <p class="small muted" style="margin:6px 0 0"><span class="gkey reg"></span> regular · <span class="gkey ot"></span> overtime so far · <span class="gkey room"></span> room before more overtime. Overtime already earned on long days doesn’t mean every extra hour is overtime: it moves the ${wk ? 44 : 88} h line out.</p></div>`;
 }
 const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
 
@@ -760,6 +795,7 @@ function settingsHTML() {
   const box = (name, list) => ad.map(a => `<label class="chk"><input type="checkbox" data-${name}="${a.id}" ${list.includes(a.id) ? 'checked' : ''}> ${esc(a.name)}</label>`).join(' ');
   return `<div class="two"><div><label class="f" for="tsR">Clock-in distance (metres from the shop or a site)</label><input id="tsR" type="number" min="50" max="2000" value="${c.radius}"></div>
     <div><label class="f" for="tsE">Earliest clock-in (minutes before start)</label><input id="tsE" type="number" min="0" max="120" value="${c.early}"></div></div>
+    <label class="f" for="tsRD">Round each shift to</label><select id="tsRD">${[[15, 'Nearest quarter hour (0.25)'], [30, 'Nearest half hour (0.50)'], [0, 'Exact minutes']].map(([v, l]) => `<option value="${v}" ${+c.round === v ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="small muted" style="margin:2px 0 8px">Clock-in and clock-out times are kept exactly as punched. The shift length is rounded once, and those hours are used for overtime, banked time, reports and QuickBooks.</p>
     <label class="f" for="tsOT">Overtime rule</label><select id="tsOT"><option value="period88" ${c.otRule !== 'week44' ? 'selected' : ''}>Over 8 hrs a day or over 88 hrs in the 2-week pay period</option><option value="week44" ${c.otRule === 'week44' ? 'selected' : ''}>Over 8 hrs a day or over 44 hrs a week (Alberta standard)</option></select>
     <p class="small muted" style="margin:2px 0 0">Whichever gives more overtime is paid. The 88-hour rule needs a written 2-week averaging arrangement with each employee (or group).</p>
     <div class="two"><div><label class="f" for="tsDW">Turn orange when someone on the clock reaches (hours today)</label><input id="tsDW" type="number" min="1" max="12" step="0.5" value="${c.dayWarn}"></div><div><p class="small muted" style="margin-top:26px">Red at 8 hours today: daily overtime has started.</p></div></div>
@@ -800,7 +836,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };

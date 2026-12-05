@@ -355,3 +355,19 @@ dialog.podlg { width: min(760px, 100vw) }
 .oshell > * { min-width: 0 }
 @media (max-width: 860px) { .omain .row { flex-wrap: wrap } }
 .esec { margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .95rem; color: var(--ink) }
+
+/* Who to call in (Time Clock dashboard) */
+.callin { margin: 10px 0 4px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #1f8a4c 10%, transparent); border: 1px solid color-mix(in srgb, #1f8a4c 30%, transparent) }
+.callrows { display: grid; gap: 8px; margin-top: 10px }
+.callrow { display: grid; grid-template-columns: minmax(130px, 230px) 1fr auto 130px; gap: 12px; align-items: center; font-size: .9rem; padding: 6px 0; border-bottom: 1px solid var(--line) }
+.callrow:last-child { border-bottom: 0 }
+.callrow .cn { display: flex; flex-wrap: wrap; gap: 4px; align-items: center }
+.callrow i { position: relative; display: block; height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--line) 45%, transparent); overflow: hidden }
+.callrow i b, .callrow i u, .callrow i s { position: absolute; top: 0; bottom: 0; text-decoration: none }
+.callrow i b { left: 0; background: #3f7fbf } .callrow i u { background: #c0392b }
+.callrow i s { background: repeating-linear-gradient(45deg, color-mix(in srgb, #1f8a4c 35%, transparent) 0 4px, color-mix(in srgb, #1f8a4c 18%, transparent) 4px 8px) }
+.callrow i em { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--fg); opacity: .5 }
+.callrow .cs { display: flex; gap: 12px } .callrow .cs span { display: grid; text-align: right; min-width: 52px } .callrow .cs small { color: var(--muted); font-size: .72rem }
+.callrow .cst { justify-self: start; white-space: nowrap }
+.gkey.reg { background: #3f7fbf } .gkey.room { background: repeating-linear-gradient(45deg, color-mix(in srgb, #1f8a4c 35%, transparent) 0 3px, color-mix(in srgb, #1f8a4c 18%, transparent) 3px 6px) }
+@media (max-width: 700px) { .callrow { grid-template-columns: 1fr auto; } .callrow i { grid-column: 1 / -1; order: 3 } .callrow .cs { order: 2 } .callrow .cst { order: 4; grid-column: 1 / -1 } }
