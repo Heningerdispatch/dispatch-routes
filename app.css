@@ -324,3 +324,6 @@ dialog.podlg { width: min(760px, 100vw) }
 .tkrow { display: flex; flex-direction: column; align-items: flex-start; width: 100%; text-align: left; padding: 9px 10px; margin: 0 0 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--fg) }
 #tkDlg { max-width: 560px; width: calc(100% - 24px) }
 .flagbtn { border: 0; cursor: pointer; font: inherit; font-size: .78rem; padding: 2px 8px }
+.thelp { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px } .thelp .btn.sm { padding: 3px 8px; font-size: .8rem }
+.tedit { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; border-bottom: 1px dashed currentColor }
+.tedit:hover { color: #1d5fa8 }

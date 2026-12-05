@@ -378,3 +378,20 @@ export const flhaOk = f => !!f && (f.rows || []).filter(flhaRowOk).length >= FLH
 export const flhaRating = r => !r || !r.s ? '' : `${String(r.s).split(' ')[0]}${String(r.l || '').split(' ')[0]} ${String(r.l || '').split(' ').slice(1).join(' ')}`.trim();
 export const flhaTasks = f => f ? (f.tasks && f.tasks.length ? f.tasks : f.task ? [f.task] : []) : [];
 export function flhaTask(cfg, r) { return (r && r.plan === 'quick' ? cfg.taskBySvc[r.svc] : cfg.taskByPlan[r && r.plan]) || cfg.tasks[0] || ''; }
+
+/* Quick time entry: adds "−15 / +15 min" buttons and optional one-tap times under a time or date-and-time box. The box still
+   takes typing, or the phone's own time spinner. picks: ['06:00', '07:00', ...]. now: show a "Now" button. */
+export function timeHelp(input, { picks = [], now = false } = {}) {
+  if (!input || input.dataset.th) return; input.dataset.th = '1'; input.step = input.step || '300';
+  const dt = input.type === 'datetime-local', pad = n => String(n).padStart(2, '0');
+  const read = () => { const v = input.value; if (!v) return null; if (dt) return new Date(v); const [h, m] = v.split(':').map(Number); const d = new Date(); d.setHours(h, m, 0, 0); return d; };
+  const write = d => { input.value = dt ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}` : `${pad(d.getHours())}:${pad(d.getMinutes())}`; input.dispatchEvent(new Event('input', { bubbles: true })); input.dispatchEvent(new Event('change', { bubbles: true })); };
+  const to12 = v => { const [h, m] = v.split(':').map(Number); return `${(h % 12) || 12}${m ? ':' + pad(m) : ''} ${h < 12 ? 'AM' : 'PM'}`; };
+  const bar = document.createElement('div'); bar.className = 'thelp';
+  const btn = (label, fn, title) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn sm'; b.textContent = label; if (title) b.title = title; b.onclick = fn; bar.appendChild(b); };
+  btn('− 15 min', () => { const d = read() || new Date(); d.setMinutes(d.getMinutes() - 15); write(d); });
+  btn('+ 15 min', () => { const d = read() || new Date(); d.setMinutes(d.getMinutes() + 15); write(d); });
+  if (now) btn('Now', () => { const d = new Date(); d.setSeconds(0, 0); write(d); });
+  picks.forEach(p => btn(to12(p), () => { const d = read() || new Date(); const [h, m] = p.split(':').map(Number); d.setHours(h, m, 0, 0); write(d); }, 'Set to ' + to12(p)));
+  input.insertAdjacentElement('afterend', bar);
+}
