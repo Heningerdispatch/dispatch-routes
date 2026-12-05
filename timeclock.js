@@ -3,7 +3,7 @@
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap } from './common.js';
 
 /* ---------- Settings and dates ---------- */
-export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, phoneLock: true, selfie: true, face: true, faceMax: 0.55, shareMin: 10, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 // Settings saved before the 8 a day / 88 a pay period rule kept the old 70 / 80 warnings: move those to 78 / 88.
 export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; return c; };
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
@@ -54,7 +54,7 @@ const outPending = p => !!(p.outReq && p.outReq.ok == null) && p.status !== 'del
 const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !outPending(p) && p.outMs;
 const payIn = p => p.payIn || p.inMs;
 const hoursOf = p => Math.max(0, (p.outMs - payIn(p)) / HR);
-const WHY = { face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
+const WHY = { nouv: 'didn’t confirm with Face ID / fingerprint', face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
 
 // One person's timesheet for one pay period: overtime is the greater of hours over 8 a day or over 88 in the pay period (or 44 a week; see OTR).
 /* ---------- Stat holidays (Alberta general holidays), paid at 1.5× when worked ----------
@@ -340,6 +340,48 @@ function saveFailed(what, e) {
     ? `<p>The database refused it. The office needs to update the app’s security rules (setup.html → Copy rules → Firebase → Rules → Publish).</p><p class="small muted">Tell the office the time you tried: ${esc(t12(Date.now()))}.</p>`
     : `<p>${esc(errText(e))}</p><p class="small muted">Try again. If it keeps happening, tell the office the time you tried: ${esc(t12(Date.now()))}.</p>`, [{ label: 'OK' }]);
 }
+
+/* ---------- Face ID / fingerprint at clock-in (the phone's own unlock, a "passkey") ----------
+   The face or fingerprint never leaves the phone and the company stores no biometric data. Set up once per phone: the passkey's id
+   is kept on this phone. With the phone lock (one phone per person) this shows the phone's owner was holding it.
+   iPhones and many Androids allow the phone's passcode instead when Face ID fails. Phones that can't do it fall back to the photo step. */
+const pkKey = () => 'hl-pk-' + CX.me();
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const unb64u = s2 => Uint8Array.from(atob(s2.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s2.length + 3) % 4)), c => c.charCodeAt(0));
+const rnd = n => crypto.getRandomValues(new Uint8Array(n));
+async function canUnlock() {
+  try { return !!(window.PublicKeyCredential && navigator.credentials && await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable()); } catch (e) { return false; }
+}
+const uvFlag = ad => { try { return !!(new Uint8Array(ad)[32] & 4); } catch (e) { return true; } };
+// done({ face: { uv: true, ... } }) when confirmed, or falls back to the photo step.
+async function unlockStep(done, fallback) {
+  if (!C.cfg.unlock || !(await canUnlock())) return fallback();
+  const id = (() => { try { return localStorage.getItem(pkKey()); } catch (e) { return null; } })();
+  const fail = e => {
+    const why = e && e.name === 'NotAllowedError' ? 'It was cancelled or didn’t recognise you.' : esc((e && e.message) || 'It didn’t work on this phone.');
+    crewDlg('Face ID / fingerprint didn’t work', `<p>${why}</p>${id ? '<p class="small muted">New phone settings, or removed the passkey? Tap Set up again.</p>' : ''}`, [{ label: 'Use a selfie instead', run: d => { d.close(); fallback(['nouv']); } },
+      ...(id ? [{ label: 'Set up again', run: d => { try { localStorage.removeItem(pkKey()); } catch (x) {} d.close(); unlockStep(done, fallback); } }] : []), { label: 'Try again', cls: 'primary', run: d => { d.close(); unlockStep(done, fallback); } }]);
+  };
+  if (!id) {
+    // First time on this phone. The button tap starts it straight away (phones only allow it right after a tap).
+    return crewDlg('Clock in with Face ID or fingerprint', `<p>From now on you clock in by looking at your phone or touching the fingerprint sensor, like unlocking it.</p>
+      <p class="small muted">Your face or fingerprint stays on your phone. Heninger never gets a copy.</p>`,
+      [{ label: 'Not now', run: d => { d.close(); fallback(['nouv']); } }, { label: 'Set it up', cls: 'primary', run: d => {
+        const name = (CX.pname ? CX.pname(CX.me()) : CX.me()) || 'Crew';
+        navigator.credentials.create({ publicKey: { challenge: rnd(32), rp: { name: 'Heninger HL time clock' }, user: { id: new TextEncoder().encode(CX.me()), name, displayName: name },
+          pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], timeout: 60000, attestation: 'none',
+          authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required', residentKey: 'discouraged' } } })
+          .then(cr => { try { localStorage.setItem(pkKey(), b64u(cr.rawId)); } catch (e) {} d.close(); done({ face: { uv: true, set: true } }); })
+          .catch(e => { d.close(); fail(e); });
+      } }]);
+  }
+  crewDlg('Confirm it’s you', `<p>Look at your phone or touch the fingerprint sensor to clock in.</p>`,
+    [{ label: 'Cancel' }, { label: 'Use Face ID / fingerprint', cls: 'primary', run: d => {
+      navigator.credentials.get({ publicKey: { challenge: rnd(32), allowCredentials: [{ type: 'public-key', id: unb64u(id) }], userVerification: 'required', timeout: 60000 } })
+        .then(a => { d.close(); if (!uvFlag(a.response.authenticatorData)) return fail(new Error('The phone didn’t confirm who you are.')); done({ face: { uv: true } }); })
+        .catch(e => { d.close(); if (e && e.name === 'InvalidStateError') { try { localStorage.removeItem(pkKey()); } catch (x) {} } fail(e); });
+    } }]);
+}
 async function clockIn() {
   const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
@@ -362,7 +404,12 @@ async function clockIn() {
   };
   // With selfies on, the selfie comes last. No selfie (camera won't work) means the office checks the clock-in.
   // The photo / face check comes last. Anything it flags joins the reasons and waits for the office's OK.
-  const save = req => photoStep(({ sf, face, why: w2, ref }) => write(w2.length ? { ...(req || { note: w2.includes('noselfie') ? 'Camera wouldn’t work' : '' }), why: [...((req && req.why) || []), ...w2], ok: null } : req, sf, face, ref));
+  const withPhoto = (req, extra = []) => photoStep(({ sf, face, why: w2, ref }) => { const w3 = [...extra, ...w2]; write(w3.length ? { ...(req || { note: w2.includes('noselfie') ? 'Camera wouldn’t work' : extra.length ? 'Didn’t use Face ID / fingerprint' : '' }), why: [...((req && req.why) || []), ...w3], ok: null } : req, sf, face, ref); });
+  // Face ID / fingerprint first; the photo step only if the phone can't (or they skip it, which the office then checks).
+  const save = req => unlockStep(({ face }) => write(req, null, face, null), (extra = []) => {
+    if (extra.length && !C.cfg.selfie && !C.cfg.face) return write({ ...(req || { note: 'Didn’t use Face ID / fingerprint' }), why: [...((req && req.why) || []), ...extra], ok: null }, null, null, null);
+    withPhoto(req, extra);
+  });
   if (!why.length) return save(null);
   drawClock();
   const lines = [];
@@ -660,8 +707,9 @@ function settingsHTML() {
     <div class="tecrew">${people().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<label class="chk"><input type="checkbox" data-tu value="${esc(x.id)}" ${(c.users || []).includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>
     <h4 style="margin:14px 0 4px">Stopping buddy punching</h4>
     <label class="chk"><input type="checkbox" id="tsPL" ${c.phoneLock ? 'checked' : ''}> Each person clocks in on their own phone <span class="small muted">(the first phone they sign in on; a different phone needs your OK)</span></label>
-    <label class="chk"><input type="checkbox" id="tsFC" ${c.face ? 'checked' : ''}> Face check at clock-in <span class="small muted">(with each person’s consent; flags a mismatch for you, never blocks)</span></label>
-    <label class="chk"><input type="checkbox" id="tsSF" ${c.selfie ? 'checked' : ''}> Selfie at clock-in for anyone not using face check</label>
+    <label class="chk"><input type="checkbox" id="tsUV" ${c.unlock ? 'checked' : ''}> Confirm with the phone’s Face ID or fingerprint at clock-in <span class="small muted">(nothing biometric leaves the phone)</span></label>
+    <label class="chk"><input type="checkbox" id="tsFC" ${c.face ? 'checked' : ''}> Photo face check for phones without Face ID / fingerprint <span class="small muted">(with each person’s consent; flags a mismatch for you, never blocks)</span></label>
+    <label class="chk"><input type="checkbox" id="tsSF" ${c.selfie ? 'checked' : ''}> Selfie for anyone whose phone can’t use Face ID / fingerprint (or who skips it)</label>
     <label class="f" for="tsSM">Flag a phone used to clock in two people within (minutes)</label><input id="tsSM" type="number" min="1" max="120" value="${c.shareMin}">
     <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
     <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
@@ -680,7 +728,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
@@ -867,7 +915,7 @@ function openSheet(pid, quiet) {
   const ts = tsOf(pid), { s, days, flags, leave } = sheetOf(x), lock = !!(ts && ts.fin), b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x);
   const P = T.P, rows = [0, 1].map(w => P.days.slice(w * 7, w * 7 + 7).map(k => days[k]).map(d => `<tr class="${holidaysIn(P).some(h => h.k === d.k) ? 'hol' : ''}"><td>${esc(dLabel(d.k))}${holidaysIn(P).filter(h => h.k === d.k).map(h => `<div class="small muted">${esc(h.name)}</div>`).join('')}</td>
     <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' : ''}${p.inAt ? ' · ' + esc(p.inAt) : p.src === 'office' ? ' · added by office' : ''}</span>
-      ${p.selfie ? ` <button class="link small" data-sfv="${p.id}" type="button">📷 photo</button>` : ''}${p.face ? (p.face.ok ? ' <span class="tag green">face ✓</span>' : p.face.enrolled ? ' <span class="tag grey">face reference set</span>' : p.face.err ? ' <span class="tag grey">face check didn’t run</span>' : p.face.none ? ' <span class="tag amber">no face found</span>' : ' <span class="tag red">face didn’t match</span>') : ''}${p.req && (p.req.why || []).includes('phone') ? ' <span class="tag amber">other phone</span>' : ''}${p.req && (p.req.why || []).includes('shared') ? ' <span class="tag red">shared phone</span>' : ''}${p.req && (p.req.why || []).includes('noselfie') ? ' <span class="tag grey">no selfie</span>' : ''}
+      ${p.selfie ? ` <button class="link small" data-sfv="${p.id}" type="button">📷 photo</button>` : ''}${p.face ? (p.face.uv ? ' <span class="tag green">Face ID / fingerprint ✓</span>' : p.face.ok ? ' <span class="tag green">face ✓</span>' : p.face.enrolled ? ' <span class="tag grey">face reference set</span>' : p.face.err ? ' <span class="tag grey">face check didn’t run</span>' : p.face.none ? ' <span class="tag amber">no face found</span>' : ' <span class="tag red">face didn’t match</span>') : ''}${p.req && (p.req.why || []).includes('phone') ? ' <span class="tag amber">other phone</span>' : ''}${p.req && (p.req.why || []).includes('shared') ? ' <span class="tag red">shared phone</span>' : ''}${p.req && (p.req.why || []).includes('noselfie') ? ' <span class="tag grey">no selfie</span>' : ''}
       ${pending(p) ? ' <span class="tag amber">waiting for OK</span>' : ''}${p.req && p.req.ok === false ? ' <span class="tag red">not OK’d</span>' : ''}${(p.edits || []).length ? ' <span class="tag grey" title="' + esc(p.edits.map(e => e.note).join('\n')) + '">edited</span>' : ''}
       ${lock ? '' : `<button class="link small" data-pe="${p.id}" type="button">change</button>`}</div>`).join('')}
       ${d.leave.map(l => `<div class="small">${esc(LEAVE[l.kind])} ${h2(l.hrs)} h${l.note ? ' · ' + esc(l.note) : ''} ${lock ? '' : `<button class="link small" data-ld="${l.id}" type="button">remove</button>`}</div>`).join('')}</td>
