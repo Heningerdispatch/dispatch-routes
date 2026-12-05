@@ -54,8 +54,8 @@ const outPending = p => !!(p.outReq && p.outReq.ok == null) && p.status !== 'del
 const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !outPending(p) && p.outMs;
 const payIn = p => p.payIn || p.inMs;
 // Each finished shift is rounded once to the nearest OTR.round minutes (15 = quarter hour; 0 = exact). Punch times stay exact.
-const rnd = h => OTR.round ? Math.round(h * 60 / OTR.round) * OTR.round / 60 : h;
-const hoursOf = p => Math.max(0, rnd((p.outMs - payIn(p)) / HR));
+const roundH = h => OTR.round ? Math.round(h * 60 / OTR.round) * OTR.round / 60 : h;
+const hoursOf = p => Math.max(0, roundH((p.outMs - payIn(p)) / HR));
 const WHY = { nouv: 'didn’t confirm with Face ID / fingerprint', face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
 
 // One person's timesheet for one pay period: overtime is the greater of hours over 8 a day or over 88 in the pay period (or 44 a week; see OTR).
