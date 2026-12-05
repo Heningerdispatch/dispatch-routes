@@ -327,3 +327,31 @@ dialog.podlg { width: min(760px, 100vw) }
 .thelp { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 2px } .thelp .btn.sm { padding: 3px 8px; font-size: .8rem }
 .tedit { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; border-bottom: 1px dashed currentColor }
 .tedit:hover { color: #1d5fa8 }
+/* Office app: modules down the side, the module's pages across the top */
+.oshell { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 12px }
+.oside { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px }
+.oside button { display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: none; color: var(--fg); padding: 10px 10px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: .95rem }
+.oside button .ic { width: 22px; text-align: center; font-size: 1.1rem }
+.oside button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent) }
+.oside button[aria-current="true"] { background: var(--ink); color: #fff }
+.omain .otabs { margin-top: 0 }
+@media (max-width: 860px) {
+  .oshell { grid-template-columns: 1fr; gap: 6px }
+  .oside { position: static; flex-direction: row; overflow-x: auto; padding: 6px; scrollbar-width: none }
+  .oside button { flex: 0 0 auto; padding: 8px 10px; font-size: .88rem }
+}
+/* Time clock: last-24-hours chart */
+.gantt { position: relative; margin-top: 4px }
+.gx { position: relative; height: 18px; margin-left: 150px; font-size: .72rem; color: var(--muted) }
+.gx span { position: absolute; transform: translateX(-50%); white-space: nowrap } .gx .gnow { transform: translateX(-100%); font-weight: 700; color: var(--fg) }
+.grow { display: flex; align-items: center; gap: 0; margin: 3px 0 }
+.gname { width: 150px; flex: 0 0 150px; font-weight: 600; font-size: .88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 8px }
+.gbar { position: relative; flex: 1; height: 22px; background: color-mix(in srgb, var(--line) 45%, transparent); border-radius: 6px }
+.gbar i { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line) }
+.gseg { position: absolute; top: 3px; bottom: 3px; border: 0; border-radius: 4px; background: #3f7fbf; cursor: pointer; padding: 0 }
+.gseg.near { background: #d48a1e } .gseg.ot { background: #c0392b } .gseg.on { box-shadow: 0 0 0 2px #2f9e57 inset; background-image: repeating-linear-gradient(45deg, transparent 0 6px, rgba(255,255,255,.25) 6px 12px) }
+.gkey { display: inline-block; width: 14px; height: 10px; border-radius: 3px; background: #3f7fbf; vertical-align: middle } .gkey.near { background: #d48a1e } .gkey.ot { background: #c0392b } .gkey.on { box-shadow: 0 0 0 2px #2f9e57 inset }
+@media (max-width: 600px) { .gx { margin-left: 92px } .gname { width: 92px; flex-basis: 92px; font-size: .8rem } }
+.oshell > * { min-width: 0 }
+@media (max-width: 860px) { .omain .row { flex-wrap: wrap } }
+.esec { margin: 16px 0 4px; padding-top: 10px; border-top: 1px solid var(--line); font-size: .95rem; color: var(--ink) }
