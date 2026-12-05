@@ -132,6 +132,12 @@ export function calcSheet(person, P, punches, leave, ts, H = null) {
   return { s, days, mine, leave: lv, flags };
 }
 
+// Bank hours free to book: the balance from approved pay periods, less days off in lieu already booked in periods not approved yet.
+export function bankFree(person, tsheets, leave, anchor) {
+  const b = bankInfo(person, tsheets, anchor), fin = new Set(tsheets.filter(x => x.personId === person.id && x.fin).map(x => x.period));
+  const booked = (leave || []).filter(l => l.personId === person.id && l.kind === 'banked' && !fin.has(periodOf(atMid(l.day).getTime() + 12 * HR, anchor).key)).reduce((a, l) => a + (+l.hrs || 0), 0);
+  return Math.max(0, b.bal - booked);
+}
 // Banked hours: first in, first out. Each lot must be used within 6 months of the end of the pay period it was earned in, or paid out at 1.5×.
 export function bankInfo(person, tsheets, anchor) {
   const t = ptime(person), lots = [];
@@ -500,7 +506,7 @@ function timeOff() {
   const mine = C.lreq.filter(r => r.status !== 'cancelled' && (r.to || r.from) >= ymd(new Date(Date.now() - 60 * DAY))).sort((a, b) => (b.from || '').localeCompare(a.from || ''));
   const up = mine.filter(r => (r.to || r.from) >= today), past = mine.filter(r => (r.to || r.from) < today);
   const card = r => { const [c, l] = ST[r.status] || ['grey', r.status]; return `<div class="toreq"><div><b>${esc(ASK[r.kind] || r.kind)}</b> · ${esc(rangeTxt(r))}<div class="small muted">${(r.days || []).length} day${(r.days || []).length === 1 ? '' : 's'} · ${h2(r.hrs)} h a day${r.note ? ' · “' + esc(r.note) + '”' : ''}</div>
-      ${r.status === 'denied' && r.reply ? `<div class="small"><b>Office:</b> ${esc(r.reply)}</div>` : ''}${r.status === 'approved' && r.reply ? `<div class="small"><b>Office:</b> ${esc(r.reply)}</div>` : ''}</div>
+      ${r.status === 'denied' && r.reply ? `<div class="small"><b>Office:</b> ${esc(r.reply)}</div>` : ''}${r.status === 'approved' && r.asKind ? `<div class="small"><b>Approved as:</b> ${esc(r.asKind === 'banked' ? 'Day off in lieu, from your bank' : LEAVE[r.asKind] || r.asKind)}</div>` : ''}${r.status === 'approved' && r.reply ? `<div class="small"><b>Office:</b> ${esc(r.reply)}</div>` : ''}</div>
       <div style="text-align:right"><span class="tag ${c}">${esc(l)}</span>${r.status === 'pending' ? `<div><button class="link small" type="button" data-tocx="${r.id}">Cancel request</button></div>` : ''}</div></div>`; };
   crewDlg('Time off', `<div id="toBody">
     <div class="tobal">${(t.pay !== 'salary' || t.clock) && (t.ot === 'bank' || bank.bal > 0) ? `<div><small>Banked hours</small><b>${h2(bank.bal)}</b>${bank.soon.length ? `<small class="warn">use some by ${esc(day(Math.min(...bank.soon.map(l => l.exp))))}</small>` : ''}</div>` : ''}
@@ -520,8 +526,11 @@ function timeOff() {
 function askForm(pre) {
   const person = CX.person(), t = ptime(person), today = ymd(new Date()), bank = bankInfo(person, C.tsheets, C.cfg.anchor), v = vacInfo(person, C.leave);
   const soonest = ymd(addDays(new Date(), +C.cfg.notice || 0));
-  const kinds = Object.entries(ASK).filter(([k]) => CREW_ASK.includes(k) && (k !== 'banked' || t.ot === 'bank' || bank.bal > 0));
-  crewDlg('Ask for time off', `<label class="f" for="aK">What for</label><select id="aK">${kinds.map(([k, l]) => `<option value="${k}" ${pre.kind === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+  const free = bankFree(person, C.tsheets, C.leave, C.cfg.anchor);
+  const kinds = Object.entries(ASK).filter(([k]) => CREW_ASK.includes(k) && (k !== 'banked' || t.ot === 'bank' || free > 0));
+  const lab = (k, l) => k === 'banked' ? `Day off in lieu, from my bank (${h2(free)} h banked)` : k === 'vacation' && v.per ? `Vacation (${h2(v.left)} h left)` : l;
+  crewDlg('Ask for time off', `<label class="f" for="aK">What for</label><select id="aK">${kinds.map(([k, l]) => `<option value="${k}" ${pre.kind === k ? 'selected' : ''}>${esc(lab(k, l))}</option>`).join('')}</select>
+    ${free > 0 ? '<p class="small muted" style="margin:2px 0 0">You can take banked overtime as paid days off instead of vacation or unpaid time.</p>' : ''}
     <div class="two"><div><label class="f" for="aA">First day</label><input id="aA" type="date" min="${soonest}" value="${esc(pre.from || '')}"></div><div><label class="f" for="aB">Last day</label><input id="aB" type="date" min="${soonest}" value="${esc(pre.to || '')}"></div></div>
     <label class="f">How much of each day</label><div class="seg" id="aSeg"><button type="button" data-hh="8" aria-pressed="true">Full day (8 h)</button><button type="button" data-hh="4" aria-pressed="false">Half day (4 h)</button><button type="button" data-hh="" aria-pressed="false">Other</button></div>
     <input id="aH" type="number" step="0.25" min="0.25" max="12" value="8" hidden style="margin-top:6px" placeholder="Hours a day">
@@ -542,7 +551,8 @@ function askForm(pre) {
     if (!from) { $('#aSum').innerHTML = ''; return; }
     const days = to >= from ? reqDays(from, to, $('#aW').checked) : [], tot = days.length * hrs, warn = [];
     if (kind === 'vacation' && v.per && tot > v.left) warn.push(`That’s more than your ${h2(v.left)} h of vacation left this year.`);
-    if (kind === 'banked' && tot > bank.bal) warn.push(`You have ${h2(bank.bal)} banked hours.`);
+    if (kind === 'banked' && tot > free) warn.push(`You have ${h2(free)} banked hours free to use.`);
+    if (kind !== 'banked' && free >= tot && tot > 0) warn.push(`You have ${h2(free)} banked hours: you could take this from your bank instead.`);
     if (from < soonest) warn.push(`Time off needs ${C.cfg.notice} days’ notice (first day ${dLabel(soonest)} or later). For anything sooner, call Operations.`);
     $('#aSum').innerHTML = `<b>${days.length} day${days.length === 1 ? '' : 's'} · ${h2(tot)} h</b>${warn.map(w => `<div class="banner warn small" style="margin:6px 0 0">${esc(w)}</div>`).join('')}`;
   };
@@ -803,13 +813,14 @@ function alsoOff(r) {
 }
 function reqLine(r) {
   const x = OX.people().find(y => y.id === r.personId), tot = (r.days || []).length * (+r.hrs || 0), extra = [];
-  if (x && r.kind === 'vacation') { const v = vacInfo(x, T.yleave, r.from.slice(0, 4)); extra.push(v.per ? `${h2(v.left)} h vacation left${tot > v.left ? ' <span class="tag red">not enough</span>' : ''}` : 'no yearly vacation hours set'); }
-  if (x && r.kind === 'banked') { const b = bankInfo(x, T.tsheets, T.cfg.anchor); extra.push(`${h2(b.bal)} h banked${tot > b.bal ? ' <span class="tag red">not enough</span>' : ''}`); }
+  const v = x ? vacInfo(x, T.yleave, r.from.slice(0, 4)) : null, free = x ? bankFree(x, T.tsheets, T.yleave, T.cfg.anchor) : 0;
+  if (x) extra.push(`${v.per ? `${h2(v.left)} h vacation left` : 'no vacation hours set'}${r.kind === 'vacation' && v.per && tot > v.left ? ' <span class="tag red">not enough</span>' : ''} · ${h2(free)} h banked${r.kind === 'banked' && tot > free ? ' <span class="tag red">not enough</span>' : ''}`);
   const off = alsoOff(r); if (off.length) extra.push(`also off: ${esc(off.join(', '))}`);
   if (x) { const h = sheetOf(x).s.worked; if (r.days.some(k => T.P.days.includes(k)) && h >= T.cfg.warnHrs) extra.push(`${h2(h)} h worked this pay period`); }
   return `<li><b>${esc(pn(r.personId))}</b> asks for <b>${esc(ASK[r.kind] || r.kind)}</b>: ${esc(rangeTxt(r))} (${r.days.length} day${r.days.length === 1 ? '' : 's'}, ${h2(tot)} h)${r.note ? ` <i>“${esc(r.note)}”</i>` : ''}
     ${extra.length ? `<div class="small muted">${extra.join(' · ')}</div>` : ''}
-    <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-lr="ok" data-id="${r.id}" type="button">Approve</button><button class="btn sm danger" data-lr="no" data-id="${r.id}" type="button">Not approved</button></div></li>`;
+    <div class="row" style="gap:6px;margin-top:4px;align-items:center"><label class="small">Take it as <select data-lrk="${r.id}" aria-label="Take the time off as">${[['vacation', 'Vacation'], ['banked', `Day off in lieu, from bank (${h2(free)} h)`], ['unpaid', 'Unpaid']].map(([k, l]) => `<option value="${k}" ${(r.kind === k || (k === 'unpaid' && !['vacation', 'banked'].includes(r.kind))) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      <button class="btn sm primary" data-lr="ok" data-id="${r.id}" type="button">Approve</button><button class="btn sm danger" data-lr="no" data-id="${r.id}" type="button">Not approved</button></div></li>`;
 }
 function offCard() {
   const today = ymd(new Date()), end = ymd(new Date(Date.now() + 28 * DAY)), by = {};
@@ -827,11 +838,12 @@ async function decide(kind, id) {
       try { await OX.backend.update('leavereq/' + id, { status: 'denied', reply, by: OX.me(), at2: Date.now(), seen: null }); d.close(); toast('Sent'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   if (r.days.some(k => locked(r.personId, atMid(k).getTime()))) return toast('Part of that is in an approved or closed pay period.', 'bad');
-  const lk = r.kind in LEAVE ? r.kind : 'unpaid', ids = r.days.map(() => OX.backend.newId());
+  const pick = document.querySelector(`[data-lrk="${id}"]`), lk = pick ? pick.value : r.kind in LEAVE ? r.kind : 'unpaid', ids = r.days.map(() => OX.backend.newId());
+  if (lk === 'banked') { const x = OX.people().find(y => y.id === r.personId), free = x ? bankFree(x, T.tsheets, T.yleave, T.cfg.anchor) : 0; if (r.days.length * (+r.hrs || 0) > free + 0.001) return toast(`Only ${h2(free)} h in their bank`, 'bad'); }
   try {
     await OX.backend.batch([...r.days.map((k, i) => ({ op: 'set', path: 'leave/' + ids[i], data: { personId: r.personId, day: k, kind: lk, hrs: +r.hrs, note: r.note || '', by: OX.me(), at: Date.now(), reqId: id } })),
-      { op: 'update', path: 'leavereq/' + id, data: { status: 'approved', by: OX.me(), at2: Date.now(), leaveIds: ids, seen: null } }]);
-    toast(`Approved. ${r.days.length} day${r.days.length === 1 ? '' : 's'} added to ${pn(r.personId).split(' ')[0]}’s timesheet.`);
+      { op: 'update', path: 'leavereq/' + id, data: { status: 'approved', by: OX.me(), at2: Date.now(), leaveIds: ids, seen: null, ...(lk !== r.kind ? { asKind: lk } : {}) } }]);
+    toast(`Approved${lk !== r.kind ? ' as ' + (LEAVE[lk] || lk).toLowerCase() : ''}. ${r.days.length} day${r.days.length === 1 ? '' : 's'} added to ${pn(r.personId).split(' ')[0]}’s timesheet.`);
   } catch (e) { toast(errText(e), 'bad'); }
 }
 
