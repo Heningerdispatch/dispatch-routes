@@ -180,11 +180,11 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // Side menu: one entry per module; the module's pages show as tabs across the top. The first page is the module's home.
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
-  { k: 'snow', icon: '❄️', label: 'Dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['rep:Snow & sites', 'Reports']] },
-  { k: 'time', icon: '⏱️', label: 'Time clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
-  { k: 'contracts', icon: '📄', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
+  { k: 'snow', icon: '🚚', label: 'Dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['rep:Snow & sites', 'Reports']] },
+  { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
+  { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['po', 'Purchase orders'], ['rep:Purchasing', 'Reports']] },
-  { k: 'fleet', icon: '🔧', label: 'Fleet and Shop', mod: 'assets', tabs: [['assets', 'Assets'], ['wo', 'Work orders'], ['rep:Fleet & shop', 'Reports']] },
+  { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['assets', 'Assets'], ['wo', 'Work orders'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['flha', 'FLHA lists']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
