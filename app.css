@@ -247,3 +247,41 @@ ol.stops li.drivenext { list-style: none; margin: -4px 0 12px; padding: 0; borde
 #sigDlg canvas { width: 100%; height: 200px; border: 2px dashed #9aa7b4; border-radius: 10px; background: #fff; touch-action: none; display: block }
 /* Logo in the top bar (on a white chip so it shows on the dark bar) */
 header.top .hdlogo { height: 30px; width: auto; background: #fff; border-radius: 6px; padding: 2px 4px; flex: none; margin-right: 8px }
+
+/* Time clock */
+#clock:empty { display: none }
+.tc { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 8px 12px; border-bottom: 1px solid var(--line); background: var(--panel) }
+.tc.on { background: color-mix(in srgb, #1e7b45 14%, var(--panel)); border-bottom-color: #1e7b45 }
+.tc.off { background: color-mix(in srgb, #c96a12 12%, var(--panel)); border-bottom-color: #c96a12 }
+.tc .tcl { flex: 1 1 180px; min-width: 0 }
+.tc .row { gap: 6px; flex-wrap: nowrap }
+.tag.amber { background: #c96a12 } .tag.green { background: #1e7b45 } .tag.blue { background: #1d5fa8 } .tag.red { background: #b8323a } .tag.grey { background: #6b7785 }
+.chk { display: inline-flex; align-items: center; gap: 5px; margin: 4px 12px 4px 0; font-weight: 400 }
+.chk input { width: auto; margin: 0 }
+.strike { text-decoration: line-through; opacity: .6 }
+dialog.wide { width: min(860px, 96vw) }
+.tclist { margin: 0; padding-left: 18px } .tclist li { margin: 6px 0 10px }
+.tct td, .tct th { white-space: nowrap }
+tr.wk td { background: color-mix(in srgb, var(--line) 45%, transparent); font-weight: 700; font-size: .85rem }
+tr.hol td:first-child { color: #b8323a }
+
+/* Hours this pay period */
+.hrsbars { display: grid; gap: 6px; margin-top: 10px }
+.hrsbar { display: grid; grid-template-columns: minmax(110px, 200px) 1fr 70px 80px; gap: 10px; align-items: center; font-size: .9rem }
+.hrsbar i { position: relative; display: block; height: 14px; border-radius: 7px; background: color-mix(in srgb, var(--line) 60%, transparent); overflow: hidden }
+.hrsbar i b { position: absolute; inset: 0 auto 0 0; background: #1f8a4c; border-radius: 7px }
+.hrsbar.amber i b { background: #c96a12 } .hrsbar.red i b { background: #b8323a }
+.hrsbar i em { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--fg); opacity: .35 }
+.hrsbar strong { text-align: right } .hrsbar small { color: var(--muted) } .hrsbar.red small { color: #b8323a; font-weight: 700 }
+@media (max-width: 560px) { .hrsbar { grid-template-columns: 1fr 64px; } .hrsbar i { grid-column: 1 / -1; order: 3 } .hrsbar small { display: none } }
+.banner.bad { background: #fde8e8; color: #8f1d24; border: 1.5px solid #b8323a }
+/* Time off (crew) */
+#tcDlg .seg { display: flex; gap: 6px } #tcDlg .seg button { flex: 1; padding: 10px 6px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font-weight: 700 }
+#tcDlg .seg button[aria-pressed="true"] { background: #1d5fa8; border-color: #1d5fa8; color: #fff }
+.tobal { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px }
+.tobal > div { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; display: flex; flex-direction: column }
+.tobal b { font-size: 1.3rem } .tobal small { color: var(--muted) } .tobal small.warn { color: #c96a12; font-weight: 600 }
+.toreq { display: flex; justify-content: space-between; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line) }
+.tooff { display: grid; grid-template-columns: 1fr; gap: 4px } .tooff li { margin: 2px 0 }
+.sfth { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; float: left; margin: 0 8px 4px 0; cursor: zoom-in; border: 1px solid var(--line) }
+.tecrew { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px }

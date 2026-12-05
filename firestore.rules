@@ -134,5 +134,79 @@ service cloud.firestore {
              .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo', 'melt', 'flha'])
         && (request.resource.data.status == 'open' || request.resource.data.endBy == me()));
     }
+
+    // ---------- Time clock ----------
+    function nearNow(ms) { return ms is int && ms > request.time.toMillis() - 600000 && ms < request.time.toMillis() + 600000; }
+    function own() { return resource.data.personId == me(); }
+
+    // Clock-ins and clock-outs. A crew member clocks themself in and out, stamped with the server's time; only the office edits.
+    match /punches/{id} {
+      allow read: if isAdmin() || (isCrew() && own());
+      allow create: if isAdmin() || (isCrew()
+        && request.resource.data.personId == me()
+        && request.resource.data.status == 'open'
+        && nearNow(request.resource.data.inMs) && request.resource.data.inSrv == request.time
+        && request.resource.data.keys().hasOnly(['personId', 'inMs', 'inSrv', 'inGeo', 'inAt', 'inM', 'status', 'src', 'dev', 'devLabel', 'sharedWith', 'reqStart', 'req', 'selfie', 'face']));
+      allow update: if isAdmin() || (isCrew() && own()
+        && resource.data.status == 'open' && request.resource.data.status == 'closed'
+        && nearNow(request.resource.data.outMs) && request.resource.data.outSrv == request.time
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['outMs', 'outSrv', 'outGeo', 'outAt', 'outM', 'status', 'outReq', 'outDev']));
+      allow delete: if isAdmin();
+    }
+    // Clock-in photos (kept only when the face check flags something, or for selfie users). Office only.
+    match /selfies/{id} {
+      allow read, update, delete: if isAdmin();
+      allow create: if isAdmin() || (isCrew()
+        && request.resource.data.personId == me()
+        && request.resource.data.data is string && request.resource.data.data.size() < 300000
+        && request.resource.data.keys().hasOnly(['personId', 'data', 'at']));
+    }
+    // Face check reference (128 numbers, not a photo), with the person's consent. They set their own once; the office checks or deletes it.
+    match /faces/{pid} {
+      allow read: if isAdmin() || (isCrew() && pid == me());
+      allow update, delete: if isAdmin();
+      allow create: if isAdmin() || (isCrew() && pid == me()
+        && ((request.resource.data.desc is list && request.resource.data.desc.size() == 128
+             && request.resource.data.checked == false
+             && request.resource.data.keys().hasOnly(['desc', 'at', 'consent', 'checked', 'punchId']))
+          || (request.resource.data.declined == true && request.resource.data.keys().hasOnly(['declined', 'at']))));
+    }
+    // Each person's phone. The first sign-in registers it; a different phone only asks. The office approves or resets.
+    match /devices/{pid} {
+      allow read: if isAdmin() || (isCrew() && pid == me());
+      allow delete: if isAdmin();
+      allow create: if isAdmin() || (isCrew() && pid == me() && request.resource.data.keys().hasOnly(['dev', 'label', 'at']));
+      allow update: if isAdmin() || (isCrew() && pid == me() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['ask']));
+    }
+    // Time-off requests: crews ask (and can cancel while waiting); the office approves.
+    match /leavereq/{id} {
+      allow read: if isAdmin() || (isCrew() && own());
+      allow delete: if isAdmin();
+      allow create: if isAdmin() || (isCrew()
+        && request.resource.data.personId == me() && request.resource.data.status == 'pending'
+        && request.resource.data.keys().hasOnly(['personId', 'kind', 'from', 'to', 'wk', 'days', 'hrs', 'note', 'status', 'at']));
+      allow update: if isAdmin() || (isCrew() && own()
+        && ((resource.data.status == 'pending' && request.resource.data.status == 'cancelled'
+             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'at2']))
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['seen'])));
+    }
+    // Leave on the books and approved timesheets: each person sees their own; only the office writes.
+    match /leave/{id} {
+      allow read: if isAdmin() || (isCrew() && own());
+      allow write: if isAdmin();
+    }
+    match /tsheets/{id} {
+      allow read: if isAdmin() || (isCrew() && own());
+      allow write: if isAdmin();
+    }
+    // Scheduled shifts (start times). Crews read; the office writes.
+    match /shifts/{id} {
+      allow read: if isCrew();
+      allow write: if isAdmin();
+    }
+    // Hourly wages: office only (crews can read people records, so wages live here).
+    match /payrates/{pid} {
+      allow read, write: if isAdmin();
+    }
   }
 }

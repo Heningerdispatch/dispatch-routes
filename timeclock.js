@@ -1,0 +1,919 @@
+// Time clock and timesheets. Payroll is shift start to finish (not site times): paid from clock-in to clock-out, travel and breaks included.
+// Crew app: a Clock in / Clock out bar (GPS + time checked). Office app: the Time tab (pay periods, overtime, banked time, leave, approval, QuickBooks export).
+import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap } from './common.js';
+
+/* ---------- Settings and dates ---------- */
+export const TIME_DEFAULT = { radius: 250, early: 15, warnHrs: 70, maxHrs: 80, callNum: '403-453-1466', notice: 14, routeSites: false, phoneLock: true, selfie: true, face: true, faceMax: 0.55, shareMin: 10, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const timeCfg = m => ({ ...TIME_DEFAULT, ...(m || {}) });
+const HR = 3600e3, DAY = 864e5;
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+export const dayKey = ms => ymd(new Date(ms));
+const atMid = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const dLabel = k => day(atMid(k).getTime());
+const longDate = ms => new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const h2 = x => (Math.round((x || 0) * 100) / 100).toFixed(2);
+const hz = x => x ? h2(x) : '<span class="muted">–</span>';
+const dtVal = ms => { const d = new Date(ms); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)} h ${pad(m % 60)} m`; };
+
+// Biweekly pay periods counted from the anchor (Wed Dec 2, 2026): Dec 2–15, Dec 16–29, …
+export function periodOf(ms, anchor = TIME_DEFAULT.anchor) {
+  const a = atMid(anchor), d = new Date(ms), d0 = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const k = Math.floor(Math.round((d0 - a) / DAY) / 14), s = addDays(a, k * 14), e = addDays(s, 14);
+  return { key: ymd(s), a: s.getTime(), b: e.getTime(), end: ymd(addDays(s, 13)), days: Array.from({ length: 14 }, (_, i) => ymd(addDays(s, i))) };
+}
+const periodTxt = P => `${longDate(P.a)} – ${longDate(P.b - DAY)}`;
+
+// Alberta general holidays.
+function easter(y) { const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30, i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451); return new Date(y, Math.floor((h + l - 7 * m + 114) / 31) - 1, ((h + l - 7 * m + 114) % 31) + 1); }
+const nthMon = (y, mo, n) => { const d = new Date(y, mo, 1); while (d.getDay() !== 1) d.setDate(d.getDate() + 1); d.setDate(d.getDate() + 7 * (n - 1)); return d; };
+export function abHolidays(y) {
+  const vic = new Date(y, 4, 24); while (vic.getDay() !== 1) vic.setDate(vic.getDate() - 1);
+  return [[new Date(y, 0, 1), 'New Year’s Day'], [nthMon(y, 1, 3), 'Family Day'], [addDays(easter(y), -2), 'Good Friday'], [vic, 'Victoria Day'], [new Date(y, 6, 1), 'Canada Day'],
+    [nthMon(y, 8, 1), 'Labour Day'], [nthMon(y, 9, 2), 'Thanksgiving'], [new Date(y, 10, 11), 'Remembrance Day'], [new Date(y, 11, 25), 'Christmas Day']].map(([d, n]) => ({ k: ymd(d), name: n }));
+}
+const holidaysIn = P => [...new Set([P.days[0].slice(0, 4), P.days[13].slice(0, 4)])].flatMap(y => abHolidays(+y)).filter(h => P.days.includes(h.k));
+
+/* ---------- People ---------- */
+export const ptime = p => ({ pay: 'hourly', ot: 'pay', sched: null, bankStart: 0, bankAsOf: '', ...((p && p.time) || {}) });
+const OT_TXT = { pay: 'Paid at 1.5×', bank: 'Banked (agreement)', none: 'No overtime' };
+export const LEAVE = { sick: 'Sick', vacation: 'Vacation', holiday: 'Stat holiday', banked: 'Banked time off', unpaid: 'Unpaid / other' };
+const WD = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+
+/* ---------- Punches ---------- */
+// A punch counts once it's closed, not deleted, and any request has been OK'd by the office. A shift belongs to the day it started.
+const pending = p => (!!(p.req && p.req.ok == null) || !!(p.outReq && p.outReq.ok == null)) && p.status !== 'deleted';
+const outPending = p => !!(p.outReq && p.outReq.ok == null) && p.status !== 'deleted';
+const counted = p => p.status === 'closed' && !(p.req && p.req.ok !== true) && !outPending(p) && p.outMs;
+const payIn = p => p.payIn || p.inMs;
+const hoursOf = p => Math.max(0, (p.outMs - payIn(p)) / HR);
+const WHY = { face: 'face didn’t match their reference', noface: 'no face found in the photo', phone: 'not their registered phone', shared: 'someone else clocked in on this phone just before', noselfie: 'no selfie', far: 'not at the shop or their start site', outfar: 'clocked out away from the shop or a job site', outnogps: 'clocked out with no GPS location', early: 'too early for their start time', nogps: 'no GPS location', nosched: 'no start time scheduled' };
+
+// One person's timesheet for one pay period: Alberta overtime is the greater of hours over 8 a day or over 44 a week (weeks start with the pay period).
+/* ---------- Stat holidays (Alberta general holidays), paid at 1.5× when worked ----------
+   Qualifies: 30 days worked in the 12 months before the holiday (or ticked in their time settings, for history before this app).
+   Regular day of work: in their usual schedule, or worked that weekday in at least 5 of the 9 weeks before ("5 of 9").
+   Average daily wage (ADW): 5% of straight-time hours and paid leave in the 4 weeks before, paid at their regular rate.
+   Regular day, off: ADW. Regular day, worked: ADW + hours worked at 1.5×. Not a regular day, worked: hours at 1.5×. Otherwise nothing.
+   A "Stat holiday" entry the office adds by hand for that day replaces the ADW. Overtime hours on the holiday stay overtime. */
+function statFor(person, h, dayObj, H) {
+  const pid = person.id, t = ptime(person), hd = atMid(h.k), hMs = hd.getTime();
+  const byDay = {};
+  H.punches.filter(p => p.personId === pid && counted(p) && p.inMs < hMs && p.inMs >= hMs - 365 * DAY).forEach(p => { const k = dayKey(p.inMs); byDay[k] = (byDay[k] || 0) + hoursOf(p); });
+  const nDays = Object.keys(byDay).length, elig = !!t.statOk || nDays >= 30;
+  let five = 0; for (let j = 1; j <= 9; j++) if (byDay[ymd(addDays(hd, -7 * j))]) five++;
+  const sched = !!(t.sched && (t.sched.days || []).includes(hd.getDay())), regular = sched || five >= 5;
+  const worked = dayObj ? dayObj.hrs : 0, manual = !!(dayObj && dayObj.leave.some(l => l.kind === 'holiday'));
+  const from = ymd(addDays(hd, -28));
+  let base = Object.entries(byDay).filter(([k]) => k >= from).reduce((a, [, v]) => a + Math.min(v, 8), 0);
+  base += (H.leave || []).filter(l => l.personId === pid && l.day >= from && l.day < h.k && ['sick', 'vacation', 'holiday', 'banked'].includes(l.kind)).reduce((a, l) => a + (+l.hrs || 0), 0);
+  const adw = Math.round(base * 5) / 100;
+  return { k: h.k, name: h.name, elig, nDays, regular, sched, five, worked, manual, base, adwCalc: adw, adw: elig && regular && !manual ? adw : 0, prem: elig ? Math.min(worked, 8) : 0 };
+}
+export function statTxt(r) {
+  if (!r.elig) return `${r.name}: doesn’t qualify yet (${r.nDays} of 30 days worked in the last 12 months). ${r.worked ? h2(r.worked) + ' h worked at the regular rate.' : 'No stat pay.'}`;
+  const reg = r.regular ? `a regular work day (${r.sched ? 'usual schedule' : `worked ${r.five} of the last 9 ${WD[atMid(r.k).getDay()]}s`})` : `not a regular work day (${r.five} of the last 9 ${WD[atMid(r.k).getDay()]}s)`;
+  const pay = [r.manual ? 'stat holiday hours entered by the office' : r.adw ? `${h2(r.adw)} h average daily wage (5% of ${h2(r.base)} h in the 4 weeks before)` : '', r.prem ? `${h2(r.prem)} h worked at 1.5×` : ''].filter(Boolean);
+  return `${r.name}: qualifies, ${reg}${r.worked ? `, worked ${h2(r.worked)} h` : ', day off'}. ${pay.length ? 'Pays ' + pay.join(' + ') + '.' : 'No stat pay (not a regular work day and not worked).'}`;
+}
+
+export function calcSheet(person, P, punches, leave, ts, H = null) {
+  const t = ptime(person), pid = person.id;
+  const days = Object.fromEntries(P.days.map(k => [k, { k, hrs: 0, list: [], leave: [] }]));
+  const mine = punches.filter(p => p.personId === pid && p.inMs >= P.a && p.inMs < P.b && p.status !== 'deleted').sort((a, b) => a.inMs - b.inMs);
+  const flags = [];
+  for (const p of mine) {
+    const d = days[dayKey(p.inMs)]; if (!d) continue; d.list.push(p);
+    if (counted(p)) { const h = hoursOf(p); d.hrs += h; if (h > 12) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (over 12)`); if (h < 3) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (under the 3 hr minimum)`); }
+    if (p.status === 'open' && Date.now() - p.inMs > 14 * HR) flags.push(`${dLabel(d.k)}: no clock-out`);
+    if (pending(p)) flags.push(`${dLabel(d.k)}: ${outPending(p) ? 'clock-out' : 'clock-in'} waiting for an OK`);
+  }
+  const lv = leave.filter(l => l.personId === pid && days[l.day]);
+  lv.forEach(l => days[l.day].leave.push(l));
+  const weeks = [0, 1].map(i => {
+    const ds = P.days.slice(i * 7, i * 7 + 7).map(k => days[k]), tot = ds.reduce((s, d) => s + d.hrs, 0);
+    const dOT = ds.reduce((s, d) => s + Math.max(0, d.hrs - 8), 0), wOT = Math.max(0, tot - 44);
+    const ot = t.ot === 'none' || t.pay === 'salary' ? 0 : Math.max(dOT, wOT);
+    return { tot, ot, reg: tot - ot };
+  });
+  const L = k => lv.filter(l => l.kind === k).reduce((s, l) => s + (+l.hrs || 0), 0);
+  const worked = weeks[0].tot + weeks[1].tot, ot = weeks[0].ot + weeks[1].ot, reg = worked - ot;
+  const bankDef = t.ot === 'bank' ? ot : 0;
+  const banked = Math.min(ot, Math.max(0, ts && ts.bankHrs != null ? +ts.bankHrs : bankDef));
+  const payout = Math.max(0, +(ts && ts.payout) || 0);
+  const stat = H && t.pay !== 'salary' ? holidaysIn(P).map(h => statFor(person, h, days[h.k], H)) : [];
+  let statWorked = Math.min(reg, stat.reduce((a, r) => a + r.prem, 0));
+  const statPay = stat.reduce((a, r) => a + r.adw, 0);
+  const s = { worked, reg: reg - statWorked, ot, otPaid: ot - banked, banked, statWorked, sick: L('sick'), vacation: L('vacation'), holiday: L('holiday') + statPay, statPay, bankUsed: L('banked'), unpaid: L('unpaid'), payout, weeks, stat };
+  s.paid = s.reg + s.statWorked + s.otPaid + s.sick + s.vacation + s.holiday + s.bankUsed + s.payout;
+  s.pending = mine.filter(pending).length; s.open = mine.filter(p => p.status === 'open').length;
+  return { s, days, mine, leave: lv, flags };
+}
+
+// Banked hours: first in, first out. Each lot must be used within 6 months of the end of the pay period it was earned in, or paid out at 1.5×.
+export function bankInfo(person, tsheets, anchor) {
+  const t = ptime(person), lots = [];
+  if (+t.bankStart > 0) lots.push({ hrs: +t.bankStart, from: t.bankAsOf || '', what: 'Brought forward' });
+  let used = 0;
+  tsheets.filter(x => x.personId === person.id && x.fin && x.snap).sort((a, b) => a.period.localeCompare(b.period)).forEach(x => {
+    if (x.snap.banked > 0) lots.push({ hrs: x.snap.banked, from: periodOf(atMid(x.period).getTime(), anchor).end, what: 'Pay period ' + dLabel(x.period) });
+    used += (x.snap.bankUsed || 0) + (x.snap.payout || 0);
+  });
+  for (const l of lots) { const u = Math.min(l.hrs, used); l.left = l.hrs - u; used -= u; if (l.from) { const d = atMid(l.from); d.setMonth(d.getMonth() + 6); l.exp = d.getTime(); } }
+  const left = lots.filter(l => l.left > 0.001);
+  return { bal: left.reduce((s, l) => s + l.left, 0) - used, lots: left, soon: left.filter(l => l.exp && l.exp - Date.now() < 30 * DAY) };
+}
+
+/* =====================================================================================
+   CREW APP: clock bar
+   ===================================================================================== */
+const C = { face: undefined, dev: undefined, on: false, unsubs: [], punches: [], shifts: [], tsheets: [], leave: [], lreq: [], cfg: timeCfg(null), timer: null };
+let CX = null;
+export function startClock(ctx) {
+  stopClock(); CX = ctx; C.on = true;
+  const me = ctx.me(), fail = () => {};
+  C.unsubs.push(ctx.backend.watchList('punches', [['personId', '==', me]], ps => { C.punches = ps; drawClock(); }, fail));
+  C.unsubs.push(ctx.backend.watchList('shifts', [['people', 'array-contains', me]], ss => { C.shifts = ss; drawClock(); }, fail));
+  C.unsubs.push(ctx.backend.watchList('tsheets', [['personId', '==', me]], ts => { C.tsheets = ts; }, fail));
+  C.unsubs.push(ctx.backend.watchList('leave', [['personId', '==', me]], ls => { C.leave = ls; }, fail));
+  // Phone lock: the first phone someone signs in on becomes theirs. Their PIN on any other phone alerts the office.
+  C.unsubs.push(ctx.backend.watch('devices/' + me, d => {
+    C.dev = d || null; const id = devId();
+    if (!d || !d.dev) ctx.backend.set('devices/' + me, { dev: id, label: devLabel(), at: Date.now() }).catch(() => {});
+    else if (d.dev !== id && !(d.ask && d.ask.id === id)) ctx.backend.update('devices/' + me, { ask: { id, label: devLabel(), at: Date.now() } }).catch(() => {});
+    drawClock();
+  }, () => {}));
+  C.unsubs.push(ctx.backend.watch('faces/' + me, d => { C.face = d || null; }, () => { C.face = null; }));
+  C.unsubs.push(ctx.backend.watchList('leavereq', [['personId', '==', me]], rs => { C.lreq = rs; drawClock(); if ($('#toBody')) timeOff(); }, fail));
+  C.unsubs.push(ctx.backend.watch('meta/time', d => { C.cfg = timeCfg(d); drawClock(); }, fail));
+  C.timer = setInterval(drawClock, 30000);
+  drawClock();
+  return stopClock;
+}
+export function stopClock() { C.unsubs.forEach(u => { try { u(); } catch (e) {} }); C.unsubs = []; clearInterval(C.timer); C.on = false; const el = $('#clock'); if (el) el.innerHTML = ''; }
+
+// Start times that let this person clock in: dispatched snow routes, one-off shifts from the office, and their usual weekly schedule.
+function myStarts(now = Date.now()) {
+  const out = (CX.starts ? CX.starts() : []).slice();
+  C.shifts.forEach(s => out.push({ ms: s.startMs, label: s.note || 'Scheduled shift', site: s.startSite || '' }));
+  const sc = ptime(CX.person()).sched;
+  if (sc && sc.start && (sc.days || []).length) for (const off of [-1, 0, 1]) {
+    const d = addDays(new Date(now), off); if (!sc.days.includes(d.getDay())) continue;
+    const [h, m] = sc.start.split(':').map(Number); d.setHours(h, m, 0, 0); out.push({ ms: d.getTime(), label: 'Usual start' });
+  }
+  return out;
+}
+const openPunch = () => C.punches.filter(p => p.status === 'open').sort((a, b) => b.inMs - a.inMs)[0] || null;
+function nextStart(now = Date.now()) {
+  const early = C.cfg.early * 60e3;
+  const st = myStarts(now).filter(s => s.any || (s.ms && now <= s.ms + 16 * HR));
+  const okNow = st.find(s => s.any || now >= s.ms - early);
+  const later = st.filter(s => !s.any && now < s.ms - early).sort((a, b) => a.ms - b.ms)[0];
+  return { okNow, later };
+}
+function drawClock() {
+  const el = $('#clock'); if (!el || !C.on || !CX) return;
+  const person = CX.person(); if (!person || !(C.cfg.users || []).includes(person.id)) { el.innerHTML = ''; return; }
+  const news = C.lreq.filter(r => r.status !== 'pending' && r.status !== 'cancelled' && !r.seen).length;
+  const toBtn = `<button class="btn sm" type="button" id="tcOff">Time off${news ? ` <span class="tag ${C.lreq.some(r => r.status === 'denied' && !r.seen) ? 'red' : 'green'}">${news}</span>` : ''}</button>`;
+  if (ptime(person).pay === 'salary') {
+    el.innerHTML = `<div class="tc"><div class="tcl">🌴 <b>Time off</b><div class="small">Ask for vacation, a sick day or time off</div></div><div class="row">${toBtn}</div></div>`;
+    $('#tcOff').onclick = () => timeOff(); return;
+  }
+  const o = openPunch(), now = Date.now();
+  const phoneNote = wrongPhone() ? `<div class="banner warn small" style="margin:6px 0 0">📱 This isn’t the phone registered to you${C.dev && C.dev.label ? ` (${esc(C.dev.label)})` : ''}. The office has been told. Clock-ins here need their OK.</div>` : '';
+  if (o) {
+    el.innerHTML = `<div class="tc on"><div class="tcl">⏱ <b>On the clock</b> since ${esc(t12(o.inMs))}${new Date(o.inMs).toDateString() !== new Date().toDateString() ? ' ' + esc(day(o.inMs)) : ''} · ${esc(hm(now - o.inMs))}
+      ${pending(o) ? '<div class="small">Waiting for the office to OK your clock-in</div>' : ''}</div>
+      <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm danger" type="button" id="tcOut">Clock out</button></div></div>`;
+    twoTap($('#tcOut'), 'Tap again to clock out', clockOut);
+  } else {
+    const { okNow, later } = nextStart(now);
+    const hint = okNow ? (okNow.ms ? `Start ${t12(okNow.ms)}${okNow.label ? ' · ' + okNow.label : ''}` : okNow.label || '') + ' · at ' + whereTxt(okNow)
+      : later ? `Next start ${t12(later.ms)}${new Date(later.ms).toDateString() !== new Date().toDateString() ? ' ' + day(later.ms) : ''} at ${whereTxt(later)} · clock in from ${t12(later.ms - C.cfg.early * 60e3)}` : 'No start time scheduled';
+    el.innerHTML = `<div class="tc off"><div class="tcl">⏱ <b>Not clocked in</b><div class="small">${esc(hint)}</div></div>
+      <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm primary" type="button" id="tcIn">Clock in</button></div></div>`;
+    $('#tcIn').onclick = clockIn;
+  }
+  if (phoneNote) el.insertAdjacentHTML('beforeend', phoneNote);
+  $('#tcMine').onclick = () => myHours(0);
+  $('#tcOff').onclick = () => timeOff();
+}
+// Where someone can clock in: the shop (4605 1st Street SE) and any other yard, always. A job site only when today's start
+// puts them there: a scheduled shift that starts at a site, or (if turned on in settings) a dispatched route's sites.
+const siteIdsFor = st => st ? (st.site ? [st.site] : st.route && C.cfg.routeSites ? st.sites || [] : []) : [];
+const whereTxt = st => { const ids = siteIdsFor(st), ss = CX.sites() || {}; return ids.length ? (ids.length === 1 ? (ss[ids[0]] || {}).name || 'the job site' : 'your route’s sites or the shop') : 'the shop'; };
+function places(mode, st) {
+  const ps = [YARD, ...(C.cfg.yards || [])].map(y => ({ name: y.name, lat: y.lat, lon: y.lon, shop: true })), ss = CX.sites() || {};
+  const pin = s => s && s.lat != null && s.lon != null && s.active !== false ? { name: s.name, lat: s.lat, lon: s.lon } : null;
+  if (mode === 'out') Object.values(ss).forEach(s => { const p = pin(s); if (p) ps.push(p); });   // clock out at the shop or any job site
+  else siteIdsFor(st).forEach(id => { const p = pin(ss[id]); if (p) ps.push(p); });
+  return ps;
+}
+function nearest(g, list = places('out')) {
+  if (!g) return null; let best = null;
+  for (const p of list) { const d = metres(g, p); if (d != null && (!best || d < best.d)) best = { name: p.name, d }; }
+  return best;
+}
+const atPlace = (g, n) => !!(g && n && n.d - Math.min(g.acc || 0, 150) <= C.cfg.radius);
+const pn2 = id => (CX && CX.pname ? CX.pname(id) : id).split(' ')[0];
+const far = d => d >= 1000 ? (d / 1000).toFixed(1) + ' km' : d + ' m';
+function crewDlg(title, body, buttons) {
+  let d = $('#tcDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'tcDlg'; d.innerHTML = '<div class="dh"></div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
+  $('.dh', d).textContent = title; $('.db', d).innerHTML = body; const f = $('.df', d); f.innerHTML = '';
+  for (const b of buttons) { const el = document.createElement('button'); el.type = 'button'; el.className = 'btn ' + (b.cls || ''); el.textContent = b.label; el.onclick = () => b.run ? b.run(d) : d.close(); f.appendChild(el); }
+  if (!d.open) d.showModal(); return d;
+}
+
+/* ---------- Phone lock, shared phones, selfies ---------- */
+// Each phone (browser) gets its own id the first time the app opens on it.
+export function devId() { try { let id = localStorage.getItem('hl-dev'); if (!id) { id = 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8); localStorage.setItem('hl-dev', id); } return id; } catch (e) { return 'unknown'; } }
+export function devLabel() {
+  const u = navigator.userAgent || '', os = /iphone/i.test(u) ? 'iPhone' : /ipad/i.test(u) ? 'iPad' : /android/i.test(u) ? 'Android phone' : /windows/i.test(u) ? 'Windows computer' : /mac/i.test(u) ? 'Mac' : 'Device';
+  const br = /edg\//i.test(u) ? 'Edge' : /crios|chrome/i.test(u) ? 'Chrome' : /fxios|firefox/i.test(u) ? 'Firefox' : /safari/i.test(u) ? 'Safari' : '';
+  return br ? `${os} · ${br}` : os;
+}
+const LAST = 'hl-dev-last';   // who clocked in or out on this phone lately: [{ p, ms }]
+const lastOnPhone = () => { try { return JSON.parse(localStorage.getItem(LAST) || '[]'); } catch (e) { return []; } };
+const notePhone = pid => { try { localStorage.setItem(LAST, JSON.stringify([...lastOnPhone().filter(x => Date.now() - x.ms < DAY), { p: pid, ms: Date.now() }])); } catch (e) {} };
+// Someone else clocked in or out on this phone in the last few minutes.
+const sharedWith = me => lastOnPhone().filter(x => x.p !== me && Date.now() - x.ms < (C.cfg.shareMin || 10) * 60e3).map(x => x.p).filter((x, i, a) => a.indexOf(x) === i);
+const wrongPhone = () => C.cfg.phoneLock && C.dev && C.dev.dev && C.dev.dev !== devId();
+async function selfieData(file, stamp) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('Couldn’t open that photo')); i.src = url; });
+    const k = Math.min(1, 420 / Math.max(img.naturalWidth, img.naturalHeight)), w = Math.round(img.naturalWidth * k), h = Math.round(img.naturalHeight * k);
+    const c = document.createElement('canvas'); c.width = w; c.height = h; const x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+    const fs = Math.max(12, Math.round(w / 24)); x.fillStyle = 'rgba(0,0,0,.6)'; x.fillRect(0, h - fs - 10, w, fs + 10); x.fillStyle = '#fff'; x.font = `600 ${fs}px system-ui, sans-serif`; x.textBaseline = 'middle'; x.fillText(stamp, 6, h - fs / 2 - 5, w - 12);
+    return c.toDataURL('image/jpeg', 0.6);
+  } finally { URL.revokeObjectURL(url); }
+}
+// Quick selfie before the clock-in is saved. done(data or null).
+function selfieStep(done) {
+  const fc = C.cfg.face && C.face && !C.face.declined;
+  crewDlg(fc ? 'Face check to clock in' : 'Quick selfie to clock in', `<p class="small">${fc ? (C.face.desc ? 'Take a selfie. Your phone checks it’s you; the photo is only kept if it doesn’t match.' : 'Take a clear selfie, face the camera, with your hood and glasses off. This first photo becomes your face reference.') : 'Take a selfie so the office can see who clocked in. It’s only kept with your time record.'}</p>
+    <input type="file" id="tcSf" accept="image/*" capture="user" hidden>
+    <div id="tcSfP" style="text-align:center;margin:8px 0"><button class="btn primary" type="button" id="tcSfB" style="font-size:1.1rem;padding:14px 22px">📷 Take selfie</button></div>
+    <button class="link small" type="button" id="tcSfX">Camera won’t work</button>`,
+    [{ label: 'Cancel' }, { label: 'Clock in', cls: 'primary', run: d => { if (!d.dataset.sf) return toast('Take a selfie first', 'bad'); const v = d.dataset.sf; d.dataset.sf = ''; d.close(); done(v); } }]);
+  const d = $('#tcDlg'); d.dataset.sf = '';
+  $('#tcSfB').onclick = () => $('#tcSf').click();
+  $('#tcSf').onchange = async e => {
+    const f = e.target.files && e.target.files[0]; if (!f) return;
+    try { const v = await selfieData(f, `${CX.pname ? CX.pname(CX.me()) : ''} · ${t12(Date.now())}`); d.dataset.sf = v;
+      $('#tcSfP').innerHTML = `<img src="${v}" alt="Your selfie" style="max-width:220px;border-radius:10px;display:block;margin:0 auto 6px"><button class="link small" type="button" id="tcSfB">Retake</button>`; $('#tcSfB').onclick = () => $('#tcSf').click();
+    } catch (err) { toast(errText(err), 'bad'); }
+  };
+  $('#tcSfX').onclick = () => { d.dataset.sf = ''; d.close(); done(null); };
+}
+
+/* ---------- Face check (instead of a selfie the office has to look at) ----------
+   With their consent, the first clock-in photo makes a face reference (128 numbers, not a picture) kept in faces/{person}.
+   Each clock-in photo is compared with it on the phone. A match keeps no photo. No match, or no face found, keeps the photo and
+   waits for the office's OK; it never stops anyone clocking in. If the face model can't load (no signal, old phone) the photo is
+   kept for the office to look at instead. The model (about 7 MB, once) comes from jsDelivr and is cached on the phone. */
+const FACE_LIB = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/dist/face-api.esm.js';
+const FACE_MODELS = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/model/';
+const FACE_TEXT = 'Face check for the time clock: the first time you clock in, the app makes a face reference from your photo (a list of numbers, not a picture). Each clock-in after that, your phone compares your photo with it. Photos are only kept when the check doesn’t match, so the office can look. Your face reference is only used for the time clock, only the office can see it, and it is deleted when you leave or ask the office to delete it.';
+let faceLib = null;
+async function loadFace() {
+  if (!faceLib) faceLib = (async () => {
+    const f = await import(FACE_LIB);
+    await Promise.all([f.nets.tinyFaceDetector.loadFromUri(FACE_MODELS), f.nets.faceLandmark68Net.loadFromUri(FACE_MODELS), f.nets.faceRecognitionNet.loadFromUri(FACE_MODELS)]);
+    return f;
+  })().catch(e => { faceLib = null; throw e; });
+  return faceLib;
+}
+async function faceOf(dataUrl) {
+  const f = await Promise.race([loadFace(), new Promise((_, bad) => setTimeout(() => bad(new Error('Face check took too long')), 45000))]);
+  const img = await new Promise((ok, bad) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => bad(new Error('photo')); i.src = dataUrl; });
+  const r = await f.detectSingleFace(img, new f.TinyFaceDetectorOptions({ inputSize: 416, scoreThreshold: 0.35 })).withFaceLandmarks().withFaceDescriptor();
+  return r ? Array.from(r.descriptor) : null;
+}
+const faceDist = (a, b) => Math.sqrt(a.reduce((s2, v, i) => s2 + (v - b[i]) ** 2, 0));
+// Consent once per person. done(true) = face check, done(false) = plain selfie for them.
+function faceConsent(done) {
+  crewDlg('Face check for the time clock', `<p>${esc(FACE_TEXT)}</p><p class="small muted">If you’d rather not, you’ll take a selfie at clock-in instead and the office looks at it.</p>`,
+    [{ label: 'No thanks', run: async d => { d.close(); await CX.backend.set('faces/' + CX.me(), { declined: true, at: Date.now() }).catch(() => {}); C.face = { declined: true }; done(false); } },
+     { label: 'I agree', cls: 'primary', run: async d => { d.close(); const consent = { at: Date.now(), text: FACE_TEXT }; C.face = { consent }; try { localStorage.setItem('hl-face-ok-' + CX.me(), JSON.stringify(consent)); } catch (e) {} done(true); } }]);
+}
+// Photo step at clock-in. done({ sf, face: {...}, why: [...] })
+function photoStep(done) {
+  const useFace = C.cfg.face && !(C.face && C.face.declined);
+  if (useFace && !C.face) { let ok = null; try { ok = JSON.parse(localStorage.getItem('hl-face-ok-' + CX.me()) || 'null'); } catch (e) {} if (ok) C.face = { consent: ok }; else return faceConsent(() => photoStep(done)); }
+  if (!useFace && !C.cfg.selfie) return done({ sf: null, face: null, why: [] });
+  selfieStep(async sf => {
+    if (!sf) return done({ sf: null, face: null, why: ['noselfie'] });
+    if (!useFace) return done({ sf, face: null, why: [] });
+    toast('Checking your face…');
+    let desc = null;
+    try { desc = await faceOf(sf); } catch (e) { return done({ sf, face: { err: String(e.message || e).slice(0, 80) }, why: [] }); }
+    if (!desc) return done({ sf, face: { none: true }, why: ['noface'] });
+    if (!C.face.desc) {   // first time: this photo becomes their reference (the office checks it's really them)
+      const ref = { desc, at: Date.now(), consent: C.face.consent || { at: Date.now(), text: FACE_TEXT }, checked: false };
+      return done({ sf, face: { enrolled: true }, why: [], ref });
+    }
+    const d = Math.round(faceDist(desc, C.face.desc) * 1000) / 1000, ok = d <= (+C.cfg.faceMax || 0.55);
+    done({ sf: ok ? null : sf, face: { d, ok }, why: ok ? [] : ['face'] });
+  });
+}
+async function clockIn() {
+  const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
+  const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
+  const why = [];
+  if (!g) why.push('nogps'); else if (!atPlace(g, n)) why.push('far');
+  if (!okNow) why.push(later ? 'early' : 'nosched');
+  if (wrongPhone()) why.push('phone');
+  const others = sharedWith(CX.me()); if (others.length) why.push('shared');
+  const base = { personId: CX.me(), inMs: now, inSrv: CX.backend.serverTime(), inGeo: g || null, inAt: n && atPlace(g, n) ? n.name : '', inM: n ? n.d : null, status: 'open', src: 'app', dev: devId(), devLabel: devLabel() };
+  if (others.length) base.sharedWith = others;
+  if (why.includes('early')) base.reqStart = later.ms;
+  const write = (req, sf, face, ref) => {
+    const id = CX.backend.newId(), rec = { ...base, req, selfie: !!sf, ...(face ? { face } : {}) };
+    CX.backend.set('punches/' + id, rec).catch(e => toast(errText(e), 'bad'));
+    if (sf) CX.backend.set('selfies/' + id, { personId: CX.me(), data: sf, at: now }).catch(() => {});
+    if (ref) { ref.punchId = id; CX.backend.set('faces/' + CX.me(), ref).then(() => { C.face = ref; }).catch(() => {}); }
+    notePhone(CX.me());
+    C.punches = [...C.punches.filter(p => p.id !== id), { id, ...rec }]; drawClock();
+    toast(req ? 'Clocked in. The office will check it.' : `Clocked in ${t12(now)}${base.inAt ? ' at ' + base.inAt : ''}`);
+  };
+  // With selfies on, the selfie comes last. No selfie (camera won't work) means the office checks the clock-in.
+  // The photo / face check comes last. Anything it flags joins the reasons and waits for the office's OK.
+  const save = req => photoStep(({ sf, face, why: w2, ref }) => write(w2.length ? { ...(req || { note: w2.includes('noselfie') ? 'Camera wouldn’t work' : '' }), why: [...((req && req.why) || []), ...w2], ok: null } : req, sf, face, ref));
+  if (!why.length) return save(null);
+  drawClock();
+  const lines = [];
+  if (why.includes('far')) lines.push(`You’re ${far(n.d)} from ${esc(n.name)}. Today you start at <b>${esc(whereTxt(st))}</b>${siteIdsFor(st).length ? '' : ' (4605 1st Street SE)'}. Clock in when you get there.`);
+  if (why.includes('nogps')) lines.push('Your phone didn’t give a location. Turn on Location for this app, step outside, and try again.');
+  if (why.includes('early')) lines.push(`Your start time is <b>${esc(t12(later.ms))}</b>${later.label ? ' (' + esc(later.label) + ')' : ''}. You can clock in from <b>${esc(t12(later.ms - C.cfg.early * 60e3))}</b>.`);
+  if (why.includes('nosched')) lines.push('You don’t have a start time from the office right now.');
+  if (why.includes('phone')) lines.push(`<b>This isn’t the phone registered to you.</b> Clock in on your own phone. If you have a new phone, tell the office: they can make this one yours.`);
+  if (why.includes('shared')) lines.push(`<b>${esc(others.map(pn2).join(', '))} just clocked in or out on this phone.</b> Everyone clocks in on their own phone.`);
+  crewDlg(why.some(w => w === 'phone' || w === 'shared') ? 'Check before you clock in' : 'Can’t clock in yet', `${lines.map(l => `<p>${l}</p>`).join('')}
+    <p class="small muted">If the office asked you to start now, send them a note and clock in. They’ll OK it before payroll.</p>
+    <label class="f" for="tcWhy">Note for the office</label><textarea id="tcWhy" rows="2" placeholder="${why.includes('phone') || why.includes('shared') ? 'e.g. My phone died, using Mike’s' : 'e.g. Art called me in early for the Strathmore sites'}"></textarea>`,
+    [{ label: 'Cancel' }, { label: 'Clock in and ask the office', cls: 'primary', run: d => {
+      const note = $('#tcWhy').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
+      d.close(); save({ why, note, ok: null });
+    } }]);
+}
+// Clock-out is GPS stamped. Away from the shop and every job site (e.g. already home), it needs a note and waits for the office.
+async function clockOut() {
+  const o = openPunch(); if (!o) return;
+  const b = $('#tcOut'); if (b) { b.disabled = true; b.textContent = 'Clocking out…'; }
+  const now = Date.now(), g = await getGeo(), n = nearest(g, places('out'));
+  const data = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed' };
+  const save = outReq => {
+    const d2 = { ...data, outReq, outDev: devId() }; notePhone(CX.me());
+    CX.backend.update('punches/' + o.id, d2).catch(e => toast(errText(e), 'bad'));
+    C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock();
+    toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
+  };
+  if (g && atPlace(g, n)) return save(null);
+  drawClock();
+  crewDlg('You’re not at the shop or a job site', `<p>${g ? `You’re ${far(n.d)} from the nearest one (${esc(n.name)}).` : 'Your phone didn’t give a location.'} Clock out at the shop or the job site where your work ends, not after you get home.</p>
+    <p class="small muted">If you’re somewhere else for work (picking up parts, dropping off a machine), say so and clock out. The office will check the time before payroll.</p>
+    <label class="f" for="tcOw">Note for the office</label><textarea id="tcOw" rows="2" placeholder="e.g. Dropped the skid steer at Brandt"></textarea>`,
+    [{ label: 'Cancel' }, { label: 'Clock out and tell the office', cls: 'primary', run: d => {
+      const note = $('#tcOw').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
+      d.close(); save({ why: [g ? 'outfar' : 'outnogps'], note, ok: null, m: n ? n.d : null, near: n ? n.name : '' });
+    } }]);
+}
+function myHours(back = 0) {
+  const P0 = periodOf(Date.now(), C.cfg.anchor), P = periodOf(P0.a - back * 14 * DAY + 3 * DAY, C.cfg.anchor), person = CX.person();
+  const ts = C.tsheets.find(x => x.period === P.key);
+  const { s, days } = calcSheet(person, P, C.punches, C.leave, ts, { punches: C.punches, leave: C.leave }), bank = bankInfo(person, C.tsheets, C.cfg.anchor);
+  const rows = P.days.map(k => days[k]).filter(d => d.list.length || d.leave.length).map(d => `<tr><td>${esc(dLabel(d.k))}</td><td>${d.list.map(p => `${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) : '<i>on the clock</i>'}${pending(p) ? ' <span class="tag amber">waiting for OK</span>' : p.req && p.req.ok === false ? ' <span class="tag red">not OK’d</span>' : ''}`).join('<br>')}${d.leave.map(l => `<div class="small">${esc(LEAVE[l.kind] || l.kind)} ${h2(l.hrs)} h</div>`).join('')}</td><td style="text-align:right">${hz(d.hrs)}</td></tr>`).join('');
+  crewDlg('My hours', `<div class="row" style="justify-content:space-between"><b>${esc(periodTxt(P))}</b><span>${back ? '<button class="link" type="button" id="mhN">Newer ›</button>' : ''} <button class="link" type="button" id="mhP">‹ Older</button></span></div>
+    <div class="small muted">${ts && ts.fin ? '✓ Approved by the office' : 'Not approved yet'}</div>
+    ${!back ? (() => { const o = openPunch(), h = s.worked + (o ? (Date.now() - payIn(o)) / HR : 0), cf = C.cfg; return h >= cf.warnHrs ? `<div class="banner ${h > cf.maxHrs ? 'bad' : 'warn'} small" style="margin-top:6px">${h2(h)} hours so far this pay period${h > cf.maxHrs ? ` (over ${cf.maxHrs})` : ` (close to ${cf.maxHrs})`}. Check with the office before taking extra shifts.</div>` : ''; })() : ''}
+    <table class="t" style="margin-top:8px"><thead><tr><th>Day</th><th>In – out</th><th style="text-align:right">Hours</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">No hours this pay period yet.</td></tr>'}</tbody></table>
+    <table class="t" style="margin-top:10px"><tbody><tr><td>Regular</td><td style="text-align:right">${h2(s.reg)}</td></tr>${s.statWorked ? `<tr><td>Worked on a stat holiday (1.5×)</td><td style="text-align:right">${h2(s.statWorked)}</td></tr>` : ''}<tr><td>Overtime${s.banked ? ' (banked ' + h2(s.banked) + ')' : ''}</td><td style="text-align:right">${h2(s.ot)}</td></tr>
+      ${['sick', 'vacation', 'holiday', 'bankUsed'].filter(k => s[k]).map(k => `<tr><td>${esc({ sick: 'Sick', vacation: 'Vacation', holiday: 'Stat holiday pay', bankUsed: 'Banked time off' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>`).join('')}</tbody></table>
+    ${ptime(person).ot === 'bank' || bank.bal > 0 ? `<p class="small">Banked hours (approved): <b>${h2(bank.bal)}</b>${bank.soon.length ? ` · <span class="tag amber">${h2(bank.soon.reduce((a, l) => a + l.left, 0))} h to use by ${esc(day(Math.min(...bank.soon.map(l => l.exp))))}</span>` : ''}</p>` : ''}
+    ${(s.stat || []).map(r => `<p class="small">🍁 ${esc(statTxt(r))}</p>`).join('')}
+    <p class="small muted">Paid from clock-in to clock-out, travel included. Overtime is over 8 hrs a day or 44 a week. Ask the office if something looks wrong.</p>`, [{ label: 'Close' }]);
+  const pB = $('#mhP'), nB = $('#mhN'); if (pB) pB.onclick = () => myHours(back + 1); if (nB) nB.onclick = () => myHours(back - 1);
+}
+
+/* ---------- Crew: time off requests ---------- */
+// Crews ask; the office approves in the Time tab. Approving turns the request into leave on their timesheet.
+// Sick days aren't on the list on purpose: crews call Operations first, and the office enters the sick day after the call.
+export const ASK = { vacation: 'Vacation', banked: 'Banked time off', unpaid: 'Unpaid / personal (appointments etc.)', sick: 'Sick day' };
+const CREW_ASK = ['vacation', 'banked', 'unpaid'];
+const yearOf = (k = ymd(new Date())) => k.slice(0, 4);
+// Vacation left this calendar year: their yearly hours (set by the office) less vacation already on the books or approved.
+export function vacInfo(person, leave, year = yearOf()) {
+  const per = +ptime(person).vacHrs || 0;
+  const used = leave.filter(l => l.personId === person.id && l.kind === 'vacation' && (l.day || '').startsWith(year)).reduce((a, l) => a + (+l.hrs || 0), 0);
+  const sick = leave.filter(l => l.personId === person.id && l.kind === 'sick' && (l.day || '').startsWith(year)).reduce((a, l) => a + (+l.hrs || 0), 0);
+  return { per, used, left: per - used, sick };
+}
+export const reqDays = (from, to, wk) => { const out = []; for (let d = atMid(from); ymd(d) <= (to || from) && out.length < 62; d = addDays(d, 1)) if (!wk || d.getDay() % 6) out.push(ymd(d)); return out; };
+export const rangeTxt = r => r.from === r.to || !r.to ? dLabel(r.from) : `${dLabel(r.from)} – ${dLabel(r.to)}`;
+const ST = { pending: ['amber', 'Waiting for the office'], approved: ['green', 'Approved'], denied: ['red', 'Not approved'], cancelled: ['grey', 'Cancelled'] };
+function timeOff() {
+  const person = CX.person(); if (!person) return;
+  const t = ptime(person), v = vacInfo(person, C.leave), bank = bankInfo(person, C.tsheets, C.cfg.anchor), today = ymd(new Date());
+  const mine = C.lreq.filter(r => r.status !== 'cancelled' && (r.to || r.from) >= ymd(new Date(Date.now() - 60 * DAY))).sort((a, b) => (b.from || '').localeCompare(a.from || ''));
+  const up = mine.filter(r => (r.to || r.from) >= today), past = mine.filter(r => (r.to || r.from) < today);
+  const card = r => { const [c, l] = ST[r.status] || ['grey', r.status]; return `<div class="toreq"><div><b>${esc(ASK[r.kind] || r.kind)}</b> · ${esc(rangeTxt(r))}<div class="small muted">${(r.days || []).length} day${(r.days || []).length === 1 ? '' : 's'} · ${h2(r.hrs)} h a day${r.note ? ' · “' + esc(r.note) + '”' : ''}</div>
+      ${r.status === 'denied' && r.reply ? `<div class="small"><b>Office:</b> ${esc(r.reply)}</div>` : ''}${r.status === 'approved' && r.reply ? `<div class="small"><b>Office:</b> ${esc(r.reply)}</div>` : ''}</div>
+      <div style="text-align:right"><span class="tag ${c}">${esc(l)}</span>${r.status === 'pending' ? `<div><button class="link small" type="button" data-tocx="${r.id}">Cancel request</button></div>` : ''}</div></div>`; };
+  crewDlg('Time off', `<div id="toBody">
+    <div class="tobal">${t.pay !== 'salary' && (t.ot === 'bank' || bank.bal > 0) ? `<div><small>Banked hours</small><b>${h2(bank.bal)}</b>${bank.soon.length ? `<small class="warn">use some by ${esc(day(Math.min(...bank.soon.map(l => l.exp))))}</small>` : ''}</div>` : ''}
+      ${v.per ? `<div><small>Vacation left ${esc(yearOf())}</small><b>${h2(v.left)} h</b><small>of ${h2(v.per)} h</small></div>` : `<div><small>Vacation taken ${esc(yearOf())}</small><b>${h2(v.used)} h</b></div>`}
+      <div><small>Sick ${esc(yearOf())}</small><b>${h2(v.sick)} h</b></div></div>
+    <button class="btn primary full" type="button" id="toNew" style="margin:10px 0 6px">Ask for time off</button><p class="small muted" style="margin:0 0 6px">Ask at least ${esc(C.cfg.notice)} days ahead.</p>
+    <div class="banner warn small" style="margin:6px 0 10px">Sick, can’t make your shift, or need time off sooner than ${esc(C.cfg.notice)} days? <b>Call Operations.</b> The office puts sick days on your timesheet after you talk to them.
+      <a class="btn sm" style="margin-top:6px;display:inline-block" href="tel:${esc(String(C.cfg.callNum || '').replace(/[^0-9+]/g, ''))}">📞 Call ${esc(C.cfg.callNum || 'the office')}</a></div>
+    <h4 style="margin:12px 0 4px">Coming up</h4>${up.map(card).join('') || '<p class="muted small">Nothing booked.</p>'}
+    ${past.length ? `<h4 style="margin:12px 0 4px">Recent</h4>${past.map(card).join('')}` : ''}
+    <p class="small muted">The office approves time off, and approved days go on your timesheet for you. Sick days and stat holidays are entered by the office.</p></div>`, [{ label: 'Close' }]);
+  $('#toNew').onclick = () => askForm({});
+  $$('[data-tocx]').forEach(b => twoTap(b, 'Tap again to cancel', () => CX.backend.update('leavereq/' + b.dataset.tocx, { status: 'cancelled', at2: Date.now() }).then(() => toast('Request cancelled')).catch(e => toast(errText(e), 'bad'))));
+  // Seen: answered requests stop showing on the button once opened.
+  C.lreq.filter(r => (r.status === 'approved' || r.status === 'denied') && !r.seen).forEach(r => CX.backend.update('leavereq/' + r.id, { seen: Date.now() }).catch(() => {}));
+}
+function askForm(pre) {
+  const person = CX.person(), t = ptime(person), today = ymd(new Date()), bank = bankInfo(person, C.tsheets, C.cfg.anchor), v = vacInfo(person, C.leave);
+  const soonest = ymd(addDays(new Date(), +C.cfg.notice || 0));
+  const kinds = Object.entries(ASK).filter(([k]) => CREW_ASK.includes(k) && (k !== 'banked' || t.ot === 'bank' || bank.bal > 0));
+  crewDlg('Ask for time off', `<label class="f" for="aK">What for</label><select id="aK">${kinds.map(([k, l]) => `<option value="${k}" ${pre.kind === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <div class="two"><div><label class="f" for="aA">First day</label><input id="aA" type="date" min="${soonest}" value="${esc(pre.from || '')}"></div><div><label class="f" for="aB">Last day</label><input id="aB" type="date" min="${soonest}" value="${esc(pre.to || '')}"></div></div>
+    <label class="f">How much of each day</label><div class="seg" id="aSeg"><button type="button" data-hh="8" aria-pressed="true">Full day (8 h)</button><button type="button" data-hh="4" aria-pressed="false">Half day (4 h)</button><button type="button" data-hh="" aria-pressed="false">Other</button></div>
+    <input id="aH" type="number" step="0.25" min="0.25" max="12" value="8" hidden style="margin-top:6px" placeholder="Hours a day">
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="aW" checked> Weekdays only</label>
+    <label class="f" for="aN">Note for the office</label><textarea id="aN" rows="2" placeholder="e.g. Family trip to BC"></textarea>
+    <div id="aSum" class="small" style="margin-top:8px"></div>`,
+    [{ label: 'Back', run: () => timeOff() }, { label: 'Send to the office', cls: 'primary', run: async d => {
+      const kind = $('#aK').value, from = $('#aA').value, to = $('#aB').value || from, hrs = +$('#aH').value, wk = $('#aW').checked;
+      if (!from) return toast('Pick the first day', 'bad'); if (to < from) return toast('The last day is before the first day', 'bad');
+      if (!(hrs > 0)) return toast('Enter the hours for each day', 'bad');
+      const days = reqDays(from, to, wk); if (!days.length) return toast('No work days in those dates', 'bad'); if (days.length > 31) return toast('Ask for at most 31 days at a time', 'bad');
+      if (from < soonest) return toast(`Time off needs ${C.cfg.notice} days’ notice. For anything sooner, call Operations.`, 'bad');
+      const id = CX.backend.newId(), data = { personId: CX.me(), kind, from, to, wk, days, hrs, note: $('#aN').value.trim(), status: 'pending', at: Date.now() };
+      try { await CX.backend.set('leavereq/' + id, data); C.lreq = [...C.lreq.filter(r => r.id !== id), { id, ...data }]; toast('Sent to the office'); timeOff(); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  const sum = () => {
+    const kind = $('#aK').value, from = $('#aA').value, to = $('#aB').value || from, hrs = +$('#aH').value || 0;
+    if (!from) { $('#aSum').innerHTML = ''; return; }
+    const days = to >= from ? reqDays(from, to, $('#aW').checked) : [], tot = days.length * hrs, warn = [];
+    if (kind === 'vacation' && v.per && tot > v.left) warn.push(`That’s more than your ${h2(v.left)} h of vacation left this year.`);
+    if (kind === 'banked' && tot > bank.bal) warn.push(`You have ${h2(bank.bal)} banked hours.`);
+    if (from < soonest) warn.push(`Time off needs ${C.cfg.notice} days’ notice (first day ${dLabel(soonest)} or later). For anything sooner, call Operations.`);
+    $('#aSum').innerHTML = `<b>${days.length} day${days.length === 1 ? '' : 's'} · ${h2(tot)} h</b>${warn.map(w => `<div class="banner warn small" style="margin:6px 0 0">${esc(w)}</div>`).join('')}`;
+  };
+  $$('#aSeg button').forEach(b => b.onclick = () => { $$('#aSeg button').forEach(x => x.setAttribute('aria-pressed', x === b)); $('#aH').hidden = b.dataset.hh !== ''; if (b.dataset.hh) $('#aH').value = b.dataset.hh; sum(); });
+  ['#aK', '#aA', '#aB', '#aH', '#aW'].forEach(s2 => { $(s2).oninput = $(s2).onchange = () => { if (s2 === '#aA' && (!$('#aB').value || $('#aB').value < $('#aA').value)) $('#aB').value = $('#aA').value; sum(); }; });
+  sum();
+}
+
+/* =====================================================================================
+   OFFICE APP: Time tab
+   ===================================================================================== */
+const T = { faces: [], devs: [], sf: {}, H: null, lreq: [], yleave: [], rates: {}, det: {}, punches: [], open: [], leave: [], tsheets: [], shifts: [], cfg: timeCfg(null), raw: null, P: null, w: [], sheet: null };
+let OX = null;
+export function initTime(ctx) {
+  OX = ctx; const be = ctx.backend, fail = e => toast(errText(e), 'bad');
+  ctx.unsubs.push(be.watch('meta/time', d => { T.raw = d; T.cfg = timeCfg(d); if (!T.P) setPeriod(periodOf(Date.now(), T.cfg.anchor)); redraw(); }, () => { if (!T.P) setPeriod(periodOf(Date.now(), T.cfg.anchor)); }));
+  ctx.unsubs.push(be.watchList('punches', [['status', '==', 'open']], ps => { T.open = ps; redraw(); }, fail));
+  ctx.unsubs.push(be.watchList('tsheets', [], ts => { T.tsheets = ts; redraw(); }, fail));
+  // Wage rates live apart from people records (crews can read people; only the office reads pay rates).
+  ctx.unsubs.push(be.watchList('payrates', [], rs => { T.rates = Object.fromEntries(rs.map(r => [r.id, r])); }, () => {}));
+  ctx.unsubs.push(be.watchList('shifts', [['startMs', '>=', Date.now() - 14 * DAY]], ss => { T.shifts = ss.sort((a, b) => a.startMs - b.startMs); redraw(); }, fail));
+  // Time-off requests from crews, and this year's leave (for vacation balances and who's off).
+  ctx.unsubs.push(be.watchList('leavereq', [], rs => { T.lreq = rs; redraw(); }, () => {}));
+  ctx.unsubs.push(be.watchList('devices', [], ds => { T.devs = ds; redraw(); }, () => {}));
+  ctx.unsubs.push(be.watchList('faces', [], fs => { T.faces = fs; redraw(); }, () => {}));
+  ctx.unsubs.push(be.watchList('leave', [['day', '>=', new Date().getFullYear() + '-01-01']], ls => { T.yleave = ls; redraw(); }, () => {}));
+  ctx.unsubs.push(() => T.w.forEach(u => u()));
+}
+function setPeriod(P) {
+  T.P = P; T.w.forEach(u => { try { u(); } catch (e) {} }); T.w = []; T.punches = []; T.leave = [];
+  const be = OX.backend, fail = e => toast(errText(e), 'bad');
+  T.w.push(be.watchList('punches', [['inMs', '>=', P.a], ['inMs', '<', P.b]], ps => { T.punches = ps; redraw(); }, fail));
+  T.w.push(be.watchList('leave', [['day', '>=', P.days[0]], ['day', '<=', P.days[13]]], ls => { T.leave = ls; redraw(); }, fail));
+  // Stat holiday in this pay period: load the year of clock-ins before it (to see who qualifies) and the 4 weeks of leave before it.
+  T.H = null; const hol = holidaysIn(P);
+  if (hol.length) { const h0 = atMid(hol[0].k).getTime(), key = P.key;
+    Promise.all([be.list('punches', [['inMs', '>=', h0 - 366 * DAY], ['inMs', '<', P.b]]), be.list('leave', [['day', '>=', ymd(new Date(h0 - 29 * DAY))], ['day', '<=', P.days[13]]])])
+      .then(([punches, leave]) => { if (T.P && T.P.key === key) { T.H = { punches, leave }; redraw(); } }).catch(fail); }
+}
+function redraw() {
+  if (!OX) return; if (OX.tab() === 'time') OX.draw();
+  const ae = document.activeElement, typing = ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('#dlg').contains(ae) && ae.value;
+  if (T.sheet && $('#dlg').open && $('#tsBody') && !typing) openSheet(T.sheet, true);
+}
+const people = () => OX.people().filter(p => p.active !== false);
+const admins = () => people().filter(p => p.role === 'admin');
+const pn = id => OX.pname(id);
+const canOps = () => T.cfg.opsBy.includes(OX.me());
+const canFin = () => !T.cfg.finBy.length || T.cfg.finBy.includes(OX.me());
+const tsOf = (pid, P = T.P) => T.tsheets.find(x => x.personId === pid && x.period === P.key) || null;
+const tsId = (pid, P = T.P) => `${P.key}_${pid}`;
+const locked = (pid, ms) => { const P = periodOf(ms, T.cfg.anchor), t = T.tsheets.find(x => x.personId === pid && x.period === P.key); return !!(t && t.fin); };
+const sheetOf = p => calcSheet(p, T.P, T.punches, T.leave, tsOf(p.id), T.H ? { punches: T.H.punches.filter(x => x.inMs < T.P.a).concat(T.punches), leave: T.H.leave } : null);
+function statusTxt(ts) {
+  if (ts && ts.fin) return `<span class="tag green">✓ Approved</span> <span class="small muted">${esc(pn(ts.fin.by).split(' ')[0])}${T.cfg.opsBy.length && !ts.ops ? ' (without Ops)' : ''}</span>`;
+  if (ts && ts.ops) return `<span class="tag blue">Ops ✓</span> <span class="small muted">waiting on final</span>`;
+  return `<span class="muted small">${T.cfg.opsBy.length ? 'Waiting on Ops' : 'Not approved'}</span>`;
+}
+// Hours so far this pay period, counting anyone still on the clock up to now. Orange from warnHrs, red over maxHrs.
+const liveHrs = (x, P = T.P, s = null) => (s || sheetOf(x).s).worked + T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i)
+  .filter(o => o.personId === x.id && o.status === 'open' && !pending(o) && o.inMs >= P.a && o.inMs < P.b).reduce((t, o) => t + Math.max(0, (Date.now() - payIn(o)) / HR), 0);
+const lvl = h => h > T.cfg.maxHrs ? 'red' : h >= T.cfg.warnHrs ? 'amber' : '';
+const hrsTag = h => `<span class="tag ${lvl(h) || 'grey'}" title="${esc(lvl(h) === 'red' ? `Over ${T.cfg.maxHrs} hrs this pay period` : lvl(h) ? `Close to ${T.cfg.maxHrs} hrs this pay period` : 'Hours this pay period')}">${h2(h)} h</span>`;
+function hoursCard(hourly) {
+  const rows = hourly.map(x => ({ x, h: liveHrs(x) })).sort((a, b) => a.h - b.h), mx = Math.max(T.cfg.maxHrs, ...rows.map(r => r.h));
+  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Hours this pay period: who has room</h3>
+      <span class="small muted"><span class="tag amber">${T.cfg.warnHrs}+ h</span> getting close · <span class="tag red">over ${T.cfg.maxHrs} h</span> · fewest hours first, so you can call them in instead</span></div>
+    <div class="hrsbars">${rows.map(({ x, h }) => `<div class="hrsbar ${lvl(h)}"><span>${esc(x.name)}${T.P.key === periodOf(Date.now(), T.cfg.anchor).key && T.open.some(o => o.personId === x.id && o.status === 'open') ? ' <span class="small muted">· on now</span>' : ''}</span>
+      <i><b style="width:${Math.min(100, h / mx * 100)}%"></b><em style="left:${T.cfg.warnHrs / mx * 100}%"></em><em style="left:${T.cfg.maxHrs / mx * 100}%"></em></i><strong>${h2(h)} h</strong><small>${h > T.cfg.maxHrs ? `${h2(h - T.cfg.maxHrs)} over` : `${h2(T.cfg.maxHrs - h)} left`}</small></div>`).join('') || '<p class="muted small">No hourly people.</p>'}</div></div>`;
+}
+const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
+
+export function timeTab(p) {
+  if (!T.P) { p.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  const P = T.P, cur = periodOf(Date.now(), T.cfg.anchor), hol = holidaysIn(P);
+  const ppl = people(), hourly = ppl.filter(x => ptime(x).pay !== 'salary');
+  const sheets = ppl.map(x => ({ x, ...sheetOf(x), ts: tsOf(x.id) })).filter(r => ptime(r.x).pay !== 'salary' || r.leave.length || r.ts);
+  const reqs = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.req && p.req.ok == null && p.status !== 'deleted');
+  const outs = T.punches.filter(outPending);
+  const stale = T.open.filter(o => Date.now() - o.inMs > 14 * HR);
+  const qs = sheets.filter(r => openQ(r.ts));
+  const onNow = T.open.filter(o => Date.now() - o.inMs <= 14 * HR).sort((a, b) => a.inMs - b.inMs);
+  const need = [
+    ...T.faces.filter(f => f.desc && !f.checked).map(f => `<li>${f.punchId ? `<img class="sfth" data-sf="${f.punchId}" alt="Face reference photo">` : ''}🙂 <b>${esc(pn(f.id))}</b> set up face check ${esc(day(f.at))} ${esc(t12(f.at))}. Is this really them?
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-fc="ok" data-id="${f.id}" type="button">Yes, that’s them</button><button class="btn sm danger" data-fc="no" data-id="${f.id}" type="button">Wrong person (start over)</button></div></li>`),
+    ...T.devs.filter(d => d.ask && d.ask.id !== d.dev).map(d => `<li>📱 <b>${esc(pn(d.id))}</b> signed in on a different phone (${esc(d.ask.label || 'unknown')}, ${esc(day(d.ask.at))} ${esc(t12(d.ask.at))}). Their phone: ${esc(d.label || 'unknown')}, since ${esc(day(d.at))}.
+      <div class="small muted">Only OK it if they told you they have a new phone. Clock-ins on the other phone wait for your OK.</div>
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-dv="ok" data-id="${d.id}" type="button">Make this their phone</button><button class="btn sm danger" data-dv="no" data-id="${d.id}" type="button">Not OK (keep their phone)</button></div></li>`),
+    ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
+    ...T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from)).map(reqLine),
+    ...outs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ook" data-id="${r.id}" type="button">OK as clocked</button><button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change clock-out time</button></div></li>`),
+    ...stale.map(o => `<li><b>${esc(pn(o.personId))}</b> clocked in ${esc(day(o.inMs))} ${esc(t12(o.inMs))} and never clocked out. <button class="btn sm" data-rq="edit" data-id="${o.id}" type="button">Set clock-out</button></li>`),
+    ...(canOps() ? qs.map(r => `<li>Question about <b>${esc(r.x.name)}</b>’s timesheet: <i>“${esc(r.ts.notes[r.ts.notes.length - 1].text)}”</i> <button class="btn sm" data-sheet="${r.x.id}" type="button">Open</button></li>`) : [])
+  ];
+  const unapproved = sheets.filter(r => !(r.ts && r.ts.fin) && (r.s.worked || r.s.paid || r.mine.length));
+  p.innerHTML = `<div class="row" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Time &amp; payroll</h2>
+      <div class="row" style="gap:6px"><button class="btn sm" id="tpP" type="button">‹ Earlier</button><b>${esc(periodTxt(P))}</b><button class="btn sm" id="tpN" type="button">Later ›</button>${P.key !== cur.key ? '<button class="btn sm" id="tpC" type="button">This pay period</button>' : ''}</div></div>
+    <p class="muted small">Biweekly pay period. Paid from clock-in to clock-out (travel and breaks included). Overtime: hours over 8 a day or 44 a week, whichever is more; weeks start ${esc(WD[new Date(P.a).getDay()])}.${hol.length ? ` <b>Stat holidays:</b> ${hol.map(h => esc(h.name + ' ' + dLabel(h.k))).join(', ')}.` : ''}</p>
+    ${need.length ? `<div class="card" style="border-left:4px solid #c96a12"><h3 style="margin-top:0">Needs a look (${need.length})</h3><ul class="tclist">${need.join('')}</ul></div>` : ''}
+    <div class="card"><h3 style="margin-top:0">On the clock now (${onNow.length})</h3>${onNow.length ? `<div class="row" style="gap:8px;flex-wrap:wrap">${onNow.map(o => { const px = OX.people().find(y => y.id === o.personId), h = px ? liveHrs(px, cur) : 0; return `<span class="tag ${lvl(h) || (pending(o) ? 'amber' : 'green')}">${esc(pn(o.personId))} · since ${esc(t12(o.inMs))}${o.inAt ? ' · ' + esc(o.inAt) : ''} · ${h2(h)} h this period</span>`; }).join('')}</div>` : '<p class="muted small" style="margin:0">Nobody right now.</p>'}</div>
+    ${hoursCard(hourly)}
+    ${offCard()}
+    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Timesheets</h3>
+      <div class="row" style="gap:6px"><button class="btn sm" id="tLeave" type="button">+ Sick / vacation / holiday</button><button class="btn sm" id="tPunch" type="button">+ Missed punch</button><button class="btn sm" id="tShift" type="button">+ Schedule a shift</button></div></div>
+      <div class="tscroll"><table class="t tct"><thead><tr><th>Person</th><th>Regular</th><th>Stat worked 1.5×</th><th>OT 1.5×</th><th>OT banked</th><th>Sick</th><th>Vacation</th><th>Stat pay</th><th>Banked off</th><th>Total paid</th><th>Bank bal.</th><th>Flags</th><th>Status</th><th></th></tr></thead><tbody>
+      ${sheets.map(({ x, s, flags, ts }) => { const b = bankInfo(x, T.tsheets, T.cfg.anchor); return `<tr><td><b>${esc(x.name)}</b> ${ptime(x).pay !== 'salary' ? hrsTag(liveHrs(x, P, s)) : ''}${ptime(x).pay === 'salary' ? ' <span class="small muted">salary</span>' : ''}${ptime(x).ot === 'bank' ? ' <span class="small muted">banks OT</span>' : ''}</td>
+        <td>${hz(s.reg)}</td><td>${hz(s.statWorked)}</td><td>${hz(s.otPaid)}</td><td>${hz(s.banked)}</td><td>${hz(s.sick)}</td><td>${hz(s.vacation)}</td><td>${hz(s.holiday)}</td><td>${hz(s.bankUsed)}</td><td><b>${hz(s.paid)}</b></td>
+        <td>${b.bal || ptime(x).ot === 'bank' ? h2(b.bal) : '<span class="muted">–</span>'}${b.soon.length ? ' <span class="tag amber" title="Use or pay out within 30 days">expiring</span>' : ''}</td>
+        <td>${flags.length ? `<span class="tag amber" title="${esc(flags.join('\n'))}">${flags.length}</span>` : ''}${openQ(ts) ? ' <span class="tag blue">?</span>' : ''}</td><td>${statusTxt(ts)}</td><td><button class="btn sm" data-sheet="${x.id}" type="button">Open</button></td></tr>`; }).join('') || '<tr><td colspan="14" class="muted">No one yet.</td></tr>'}
+      </tbody></table></div>
+      <div class="row" style="gap:6px;margin-top:10px">${canFin() ? `<button class="btn primary" id="tFinAll" type="button" ${unapproved.length ? '' : 'disabled'}>Approve all (${unapproved.length})</button>` : ''}
+        <button class="btn" id="tCsv" type="button">Export for QuickBooks (CSV)</button><button class="btn" id="tPrint" type="button">Print timesheets</button></div>
+      <p class="small muted">${T.cfg.opsBy.length ? `Operations Manager OK: ${esc(T.cfg.opsBy.map(pn).join(', '))} (optional step). ` : ''}Final approval: ${esc(T.cfg.finBy.length ? T.cfg.finBy.map(pn).join(', ') : 'any office admin')}. Final approval locks the timesheet; it can be unlocked with a reason.</p></div>
+    ${shiftsCard()}
+    <details class="card" data-det="ppl" ${T.det.ppl ? 'open' : ''}><summary><b>People: pay type, overtime, usual schedule</b></summary>${peopleTable(ppl)}</details>
+    <details class="card" data-det="set" ${T.det.set ? 'open' : ''}><summary><b>Time clock settings</b></summary>${settingsHTML()}</details>`;
+  $$('[data-det]', p).forEach(d => d.addEventListener('toggle', () => { T.det[d.dataset.det] = d.open; }));
+  $('#tpP').onclick = () => { setPeriod(periodOf(P.a - DAY, T.cfg.anchor)); OX.draw(); };
+  $('#tpN').onclick = () => { setPeriod(periodOf(P.b + DAY, T.cfg.anchor)); OX.draw(); };
+  if ($('#tpC')) $('#tpC').onclick = () => { setPeriod(cur); OX.draw(); };
+  $$('[data-sheet]', p).forEach(b => b.onclick = () => openSheet(b.dataset.sheet));
+  $$('[data-rq]', p).forEach(b => b.onclick = () => request(b.dataset.rq, b.dataset.id));
+  $$('[data-lr]', p).forEach(b => b.onclick = () => decide(b.dataset.lr, b.dataset.id));
+  $$('[data-dv]', p).forEach(b => b.onclick = () => phoneOk(b.dataset.dv, b.dataset.id));
+  $$('[data-fc]', p).forEach(b => b.onclick = () => (b.dataset.fc === 'ok' ? OX.backend.update('faces/' + b.dataset.id, { checked: true, checkedBy: OX.me(), checkedAt: Date.now() }) : OX.backend.del('faces/' + b.dataset.id)).then(() => toast(b.dataset.fc === 'ok' ? 'Face reference OK’d' : 'Face data deleted: they’ll set it up again at their next clock-in')).catch(e => toast(errText(e), 'bad')));
+  fillSelfies(p);
+  $('#tLeave').onclick = () => leaveForm();
+  $('#tPunch').onclick = () => punchForm(null);
+  $('#tShift').onclick = () => shiftForm();
+  if ($('#tFinAll')) twoTap($('#tFinAll'), 'Tap again to approve all', () => approveAll(unapproved));
+  $('#tCsv').onclick = () => exportCsv(sheets);
+  $('#tPrint').onclick = () => printSheets(sheets.filter(r => r.s.paid || r.s.banked || r.s.unpaid));
+  $$('[data-pt]', p).forEach(b => b.onclick = () => personTime(OX.people().find(x => x.id === b.dataset.pt)));
+  $$('[data-delshift]', p).forEach(b => twoTap(b, 'Tap again', () => OX.backend.del('shifts/' + b.dataset.delshift).catch(e => toast(errText(e), 'bad'))));
+  wireSettings();
+}
+function shiftsCard() {
+  const up = T.shifts.filter(s => s.startMs > Date.now() - DAY);
+  return `<details class="card" data-det="sh" ${(T.det.sh ?? up.length) ? 'open' : ''}><summary><b>Scheduled shifts (${up.length})</b> <span class="muted small">one-off start times, on top of usual schedules and snow dispatch</span></summary>
+    ${up.length ? `<table class="t"><tbody>${up.map(s => `<tr><td>${esc(day(s.startMs))} ${esc(t12(s.startMs))}<div class="small muted">at ${esc(s.startSite ? ((OX.sites ? OX.sites() : {})[s.startSite] || {}).name || 'a job site' : 'the shop')}</div></td><td>${esc((s.people || []).map(pn).join(', '))}</td><td>${esc(s.note || '')}</td><td><button class="btn sm danger" data-delshift="${s.id}" type="button">Delete</button></td></tr>`).join('')}</tbody></table>` : '<p class="muted small">None coming up.</p>'}</details>`;
+}
+function peopleTable(ppl) {
+  return `<p class="small muted">Salaried people don’t clock in; their sick days, vacation and holidays are still tracked here. Usual schedule = the start time they can clock in for (up to ${T.cfg.early} min early). Snow dispatch start times and scheduled shifts also count.</p>
+    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Pay</th><th>Overtime</th><th>Usual start</th><th>Banked brought forward</th><th>Vacation / yr</th><th></th></tr></thead><tbody>
+    ${ppl.map(x => { const t = ptime(x); return `<tr><td>${esc(x.name)}</td><td>${t.pay === 'salary' ? 'Salary' : 'Hourly'}</td><td>${esc(t.pay === 'salary' ? '–' : OT_TXT[t.ot])}</td>
+      <td>${t.sched && t.sched.start && t.sched.days.length ? esc(t.sched.days.map(d => WD[d]).join(' ') + ' ' + t12(atMid('2026-01-01').getTime() + (+t.sched.start.split(':')[0] * 60 + +t.sched.start.split(':')[1]) * 60e3)) : '<span class="muted">–</span>'}</td>
+      <td>${+t.bankStart ? h2(t.bankStart) + ' h' + (t.bankAsOf ? ' as of ' + esc(dLabel(t.bankAsOf)) : '') : ''}</td><td>${+t.vacHrs ? (() => { const v = vacInfo(x, T.yleave); return `${h2(v.per)} h <span class="small muted">${h2(v.left)} left</span>`; })() : '<span class="muted">–</span>'}</td><td><button class="btn sm" data-pt="${x.id}" type="button">Edit</button></td></tr>`; }).join('')}</tbody></table></div>`;
+}
+function settingsHTML() {
+  const c = T.cfg, ad = admins();
+  const box = (name, list) => ad.map(a => `<label class="chk"><input type="checkbox" data-${name}="${a.id}" ${list.includes(a.id) ? 'checked' : ''}> ${esc(a.name)}</label>`).join(' ');
+  return `<div class="two"><div><label class="f" for="tsR">Clock-in distance (metres from the shop or a site)</label><input id="tsR" type="number" min="50" max="2000" value="${c.radius}"></div>
+    <div><label class="f" for="tsE">Earliest clock-in (minutes before start)</label><input id="tsE" type="number" min="0" max="120" value="${c.early}"></div></div>
+    <div class="two"><div><label class="f" for="tsW">Turn orange at (hours in a pay period)</label><input id="tsW" type="number" min="1" max="200" value="${c.warnHrs}"></div>
+    <div><label class="f" for="tsX">Turn red over (hours in a pay period)</label><input id="tsX" type="number" min="1" max="200" value="${c.maxHrs}"></div></div>
+    <div class="two"><div><label class="f" for="tsN">Notice needed for time off (days)</label><input id="tsN" type="number" min="0" max="90" value="${c.notice}"></div>
+    <div><label class="chk" style="margin-top:28px"><input type="checkbox" id="tsRS" ${c.routeSites ? 'checked' : ''}> Dispatched crews can clock in at their route’s sites</label></div></div>
+    <p class="small muted" style="margin:2px 0 0">Off: crews clock in at the shop unless a scheduled shift starts them at a job site. Turn on for construction season if crews go straight to their route.</p>
+    <h4 style="margin:14px 0 4px">Who uses the time clock</h4>
+    <p class="small muted" style="margin:0 0 4px">Only these people see Clock in / Clock out and Time off in the crew app.</p>
+    <div class="tecrew">${people().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<label class="chk"><input type="checkbox" data-tu value="${esc(x.id)}" ${(c.users || []).includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>
+    <h4 style="margin:14px 0 4px">Stopping buddy punching</h4>
+    <label class="chk"><input type="checkbox" id="tsPL" ${c.phoneLock ? 'checked' : ''}> Each person clocks in on their own phone <span class="small muted">(the first phone they sign in on; a different phone needs your OK)</span></label>
+    <label class="chk"><input type="checkbox" id="tsFC" ${c.face ? 'checked' : ''}> Face check at clock-in <span class="small muted">(with each person’s consent; flags a mismatch for you, never blocks)</span></label>
+    <label class="chk"><input type="checkbox" id="tsSF" ${c.selfie ? 'checked' : ''}> Selfie at clock-in for anyone not using face check</label>
+    <label class="f" for="tsSM">Flag a phone used to clock in two people within (minutes)</label><input id="tsSM" type="number" min="1" max="120" value="${c.shareMin}">
+    <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
+    <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
+    <label class="f">Final approval (can approve without the Operations Manager)</label><div>${box('fin', c.finBy)}</div><p class="small muted">Nobody ticked for final = any office admin can approve.</p>
+    <label class="f" for="tsY">Other shops or yards crews can clock in at, one per line: <i>Name | Google Maps pin</i></label>
+    <textarea id="tsY" rows="3" placeholder="Shop 2 | 51.0412, -114.0101">${esc((c.yards || []).map(y => `${y.name} | ${y.lat}, ${y.lon}`).join('\n'))}</textarea>
+    <p class="small muted">Crews clock in at ${esc(YARD.name)} (4605 1st Street SE) or these yards, unless their start is at a job site. They can clock out at the shop or any job site with a map pin; anywhere else needs a note and an OK.</p>
+    <button class="btn primary" id="tsSave" type="button">Save settings</button>`;
+}
+function wireSettings() {
+  const b = $('#tsSave'); if (!b) return;
+  b.onclick = async () => {
+    const yards = [];
+    for (const line of $('#tsY').value.split('\n').map(l => l.trim()).filter(Boolean)) {
+      const [name, pin] = line.split('|').map(x => (x || '').trim()); const ll = parseLatLon(pin || '');
+      if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
+      yards.push({ name, lat: ll.lat, lon: ll.lon });
+    }
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), warnHrs: +$('#tsW').value || 70, maxHrs: +$('#tsX').value || 80, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+      opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
+    try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
+  };
+}
+
+/* ---------- Office: time-off requests ---------- */
+// Who else is off on any of these days (approved leave, plus other requests still waiting).
+function alsoOff(r) {
+  const ds = new Set(r.days || []), names = {};
+  T.yleave.filter(l => l.personId !== r.personId && ds.has(l.day)).forEach(l => { names[l.personId] = names[l.personId] || 'off'; });
+  T.lreq.filter(q => q.id !== r.id && q.status === 'pending' && q.personId !== r.personId && (q.days || []).some(k => ds.has(k))).forEach(q => { names[q.personId] = names[q.personId] || 'asked'; });
+  return Object.entries(names).map(([id, w]) => `${pn(id).split(' ')[0]}${w === 'asked' ? ' (asked)' : ''}`);
+}
+function reqLine(r) {
+  const x = OX.people().find(y => y.id === r.personId), tot = (r.days || []).length * (+r.hrs || 0), extra = [];
+  if (x && r.kind === 'vacation') { const v = vacInfo(x, T.yleave, r.from.slice(0, 4)); extra.push(v.per ? `${h2(v.left)} h vacation left${tot > v.left ? ' <span class="tag red">not enough</span>' : ''}` : 'no yearly vacation hours set'); }
+  if (x && r.kind === 'banked') { const b = bankInfo(x, T.tsheets, T.cfg.anchor); extra.push(`${h2(b.bal)} h banked${tot > b.bal ? ' <span class="tag red">not enough</span>' : ''}`); }
+  const off = alsoOff(r); if (off.length) extra.push(`also off: ${esc(off.join(', '))}`);
+  if (x) { const h = sheetOf(x).s.worked; if (r.days.some(k => T.P.days.includes(k)) && h >= T.cfg.warnHrs) extra.push(`${h2(h)} h worked this pay period`); }
+  return `<li><b>${esc(pn(r.personId))}</b> asks for <b>${esc(ASK[r.kind] || r.kind)}</b>: ${esc(rangeTxt(r))} (${r.days.length} day${r.days.length === 1 ? '' : 's'}, ${h2(tot)} h)${r.note ? ` <i>“${esc(r.note)}”</i>` : ''}
+    ${extra.length ? `<div class="small muted">${extra.join(' · ')}</div>` : ''}
+    <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-lr="ok" data-id="${r.id}" type="button">Approve</button><button class="btn sm danger" data-lr="no" data-id="${r.id}" type="button">Not approved</button></div></li>`;
+}
+function offCard() {
+  const today = ymd(new Date()), end = ymd(new Date(Date.now() + 28 * DAY)), by = {};
+  T.yleave.filter(l => l.day >= today && l.day <= end).forEach(l => { (by[l.personId] = by[l.personId] || []).push(l); });
+  const rows = Object.entries(by).map(([pid, ls]) => { ls.sort((a, b) => a.day.localeCompare(b.day)); return { pid, ls, first: ls[0].day }; }).sort((a, b) => a.first.localeCompare(b.first));
+  const runs = ls => { const out = []; ls.forEach(l => { const last = out[out.length - 1]; if (last && last.kind === l.kind && ymd(addDays(atMid(last.to), 1)) <= l.day && l.day <= ymd(addDays(atMid(last.to), 3))) { last.to = l.day; last.n++; last.h += +l.hrs || 0; } else out.push({ kind: l.kind, from: l.day, to: l.day, n: 1, h: +l.hrs || 0 }); }); return out; };
+  return `<div class="card"><h3 style="margin-top:0">Time off coming up <span class="small muted">next 4 weeks, approved</span></h3>
+    ${rows.length ? `<ul class="tooff">${rows.map(({ pid, ls }) => `<li><b>${esc(pn(pid))}</b>: ${runs(ls).map(u => `${esc(LEAVE[u.kind] || u.kind)} ${esc(rangeTxt(u))}${u.n > 1 ? ` (${u.n} days)` : ` (${h2(u.h)} h)`}`).join('; ')}</li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">Nobody booked off.</p>'}</div>`;
+}
+async function decide(kind, id) {
+  const r = T.lreq.find(x => x.id === id); if (!r) return;
+  if (kind === 'no') return OX.dialog(`Not approved: ${pn(r.personId)}`, `<p>${esc(ASK[r.kind] || r.kind)}, ${esc(rangeTxt(r))}</p><label class="f" for="lrW">Reason (they’ll see this)</label><textarea id="lrW" rows="2" placeholder="e.g. We’re short that week for the Christmas storms. Can you take Jan 6–8 instead?"></textarea>`,
+    [{ label: 'Cancel' }, { label: 'Send', cls: 'danger', run: async d => {
+      const reply = $('#lrW').value.trim(); if (!reply) return toast('Add a short reason', 'bad');
+      try { await OX.backend.update('leavereq/' + id, { status: 'denied', reply, by: OX.me(), at2: Date.now(), seen: null }); d.close(); toast('Sent'); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  if (r.days.some(k => locked(r.personId, atMid(k).getTime()))) return toast('Part of that is in an approved pay period. Unlock it first.', 'bad');
+  const lk = r.kind in LEAVE ? r.kind : 'unpaid', ids = r.days.map(() => OX.backend.newId());
+  try {
+    await OX.backend.batch([...r.days.map((k, i) => ({ op: 'set', path: 'leave/' + ids[i], data: { personId: r.personId, day: k, kind: lk, hrs: +r.hrs, note: r.note || '', by: OX.me(), at: Date.now(), reqId: id } })),
+      { op: 'update', path: 'leavereq/' + id, data: { status: 'approved', by: OX.me(), at2: Date.now(), leaveIds: ids, seen: null } }]);
+    toast(`Approved. ${r.days.length} day${r.days.length === 1 ? '' : 's'} added to ${pn(r.personId).split(' ')[0]}’s timesheet.`);
+  } catch (e) { toast(errText(e), 'bad'); }
+}
+function personTime(x) {
+  const t = ptime(x), sc = t.sched || { days: [], start: '' };
+  OX.dialog(`Time settings: ${x.name}`, `<label class="f" for="ptPay">Pay</label><select id="ptPay"><option value="hourly">Hourly (clocks in and out)</option><option value="salary" ${t.pay === 'salary' ? 'selected' : ''}>Salary (no clock; leave tracked)</option></select>
+    <label class="f" for="ptOt">Overtime</label><select id="ptOt">${Object.entries(OT_TXT).map(([k, l]) => `<option value="${k}" ${t.ot === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
+    <p class="small muted">Banked: overtime hours go into their bank 1 for 1 (written overtime agreement needed). Time off taken from the bank is paid at regular rate. Banked hours must be used within 6 months of the end of the pay period, or paid out at 1.5×.</p>
+    <label class="f">Usual work days</label><div>${[1, 2, 3, 4, 5, 6, 0].map(d => `<label class="chk"><input type="checkbox" data-wd="${d}" ${sc.days.includes(d) ? 'checked' : ''}> ${WD[d]}</label>`).join(' ')}</div>
+    <label class="f" for="ptSt">Usual start time</label><input id="ptSt" type="time" value="${esc(sc.start || '')}">
+    <div class="two"><div><label class="f" for="ptB">Banked hours brought forward</label><input id="ptB" type="number" step="0.25" min="0" value="${+t.bankStart || ''}"></div>
+      <div><label class="f" for="ptBd">As of (end of the pay period they were earned)</label><input id="ptBd" type="date" value="${esc(t.bankAsOf || '')}"></div></div>
+    <label class="chk" style="margin-top:10px"><input type="checkbox" id="ptSO" ${t.statOk ? 'checked' : ''}> Qualifies for stat holiday pay (worked 30+ days in the last 12 months, including before this app)</label>
+    <label class="f" for="ptV">Vacation hours per year <span class="muted small">Alberta minimum: 2 weeks (80 h) after 1 year, 3 weeks (120 h) after 5 years</span></label><input id="ptV" type="number" step="1" min="0" value="${+t.vacHrs || ''}">
+    ${(fc => `<p class="small" style="margin-top:10px">🙂 <b>Face check:</b> ${!fc ? 'not set up yet (asked at their next clock-in)' : fc.declined ? `said no thanks ${esc(day(fc.at))}: selfies instead` : fc.desc ? `reference set ${esc(day(fc.at))}${fc.checked ? '' : ' <span class="tag amber">not checked yet</span>'}` : 'agreed, reference not set yet'}${fc ? ` <button class="link small" type="button" id="ptFace">Delete face data</button>` : ''}</p>`)(T.faces.find(y => y.id === x.id))}
+    ${(dv => `<p class="small" style="margin-top:10px">📱 <b>Phone:</b> ${dv ? `${esc(dv.label || 'registered')} since ${esc(day(dv.at))}${dv.ask ? ` <span class="tag amber">asked for a new phone</span>` : ''} <button class="link small" type="button" id="ptDev">Reset (their next sign-in becomes their phone)</button>` : 'none yet: the first phone they sign in on becomes theirs.'}</p>`)(T.devs.find(y => y.id === x.id))}
+    <label class="f" for="ptR">Hourly wage ($) <span class="muted small">office only, for labour cost by job code</span></label><input id="ptR" type="number" step="0.01" min="0" inputmode="decimal" value="${esc((T.rates[x.id] || {}).rate ?? '')}">`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
+      const days = $$('[data-wd]').filter(c => c.checked).map(c => +c.dataset.wd), start = $('#ptSt').value;
+      const time = { pay: $('#ptPay').value, ot: $('#ptOt').value, sched: days.length && start ? { days, start } : null, bankStart: Math.max(0, +$('#ptB').value || 0), bankAsOf: $('#ptBd').value || '', vacHrs: Math.max(0, +$('#ptV').value || 0), statOk: $('#ptSO').checked };
+      const rate = $('#ptR').value;
+      try { await OX.backend.update('people/' + x.id, { time }); if (rate !== String((T.rates[x.id] || {}).rate ?? '')) await OX.backend.set('payrates/' + x.id, { rate: rate === '' ? null : +rate, by: OX.me(), at: Date.now() }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  const rf = $('#ptFace'); if (rf) twoTap(rf, 'Tap again to delete their face data', () => OX.backend.del('faces/' + x.id).then(() => { rf.parentElement.textContent = '🙂 Face data deleted. They’ll be asked again at their next clock-in.'; toast('Face data deleted'); }).catch(e => toast(errText(e), 'bad')));
+  const rd = $('#ptDev'); if (rd) twoTap(rd, 'Tap again to reset their phone', () => OX.backend.del('devices/' + x.id).then(() => { rd.parentElement.textContent = '📱 Phone reset: their next sign-in becomes their phone.'; toast('Phone reset'); }).catch(e => toast(errText(e), 'bad')));
+}
+
+/* ---------- Office: phones and selfies ---------- */
+async function phoneOk(kind, pid) {
+  const d = T.devs.find(x => x.id === pid); if (!d || !d.ask) return;
+  const data = kind === 'ok' ? { dev: d.ask.id, label: d.ask.label, at: Date.now(), by: OX.me(), ask: null, prev: { dev: d.dev || null, label: d.label || '', at: d.at || null } } : { ask: null, refused: { ...d.ask, by: OX.me(), at2: Date.now() } };
+  try { await OX.backend.update('devices/' + pid, data); toast(kind === 'ok' ? `That’s now ${pn(pid).split(' ')[0]}’s phone` : 'Kept their phone'); } catch (e) { toast(errText(e), 'bad'); }
+}
+// Selfies load only when shown (they're small photos kept apart from the time records).
+function fillSelfies(root) {
+  $$('img[data-sf]', root).forEach(async img => {
+    const id = img.dataset.sf;
+    if (!(id in T.sf)) { T.sf[id] = null; try { const d = await OX.backend.get('selfies/' + id); T.sf[id] = d ? d.data : ''; } catch (e) { T.sf[id] = ''; } }
+    if (T.sf[id]) { img.src = T.sf[id]; img.onclick = () => showSelfie(id); } else img.remove();
+  });
+}
+function showSelfie(id) {
+  const r = T.punches.concat(T.open).find(x => x.id === id);
+  OX.dialog(`Selfie: ${r ? pn(r.personId) : ''}`, `<img src="${T.sf[id]}" alt="Selfie" style="max-width:100%;border-radius:10px;display:block;margin:0 auto">
+    ${r ? `<p class="small muted">Clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}${r.inAt ? ' at ' + esc(r.inAt) : ''}${r.devLabel ? ' · ' + esc(r.devLabel) : ''}.</p>` : ''}`, [{ label: 'Close' }]);
+}
+async function request(kind, id) {
+  const r = T.punches.concat(T.open).find(x => x.id === id); if (!r) return;
+  if (kind === 'edit') return punchForm(r);
+  if (locked(r.personId, r.inMs)) return toast('That timesheet is approved. Unlock it first.', 'bad');
+  if (kind === 'ook') { try { await OX.backend.update('punches/' + id, { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } }); toast('OK’d'); } catch (e) { toast(errText(e), 'bad'); } return; }
+  const req = { ...r.req, ok: kind !== 'no', by: OX.me(), at: Date.now() }, data = { req };
+  if (kind === 'start') data.payIn = r.reqStart;
+  try { await OX.backend.update('punches/' + id, data); toast(kind === 'no' ? 'Marked not OK: those hours don’t count' : 'OK’d'); } catch (e) { toast(errText(e), 'bad'); }
+}
+function punchForm(r) {
+  const isNew = !r;
+  if (r && locked(r.personId, r.inMs)) return toast('That timesheet is approved. Unlock it first.', 'bad');
+  OX.dialog(isNew ? 'Add a missed punch' : `Change times: ${pn(r.personId)}`, `${isNew ? `<label class="f" for="pfP">Person</label><select id="pfP">${people().filter(x => ptime(x).pay !== 'salary').map(x => `<option value="${x.id}" ${T.sheet === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
+    <div class="two"><div><label class="f" for="pfI">Clock in</label><input id="pfI" type="datetime-local" value="${r ? dtVal(payIn(r)) : ''}"></div>
+      <div><label class="f" for="pfO">Clock out</label><input id="pfO" type="datetime-local" value="${r && r.outMs ? dtVal(r.outMs) : ''}"></div></div>
+    ${r && r.payIn ? `<p class="small muted">Clocked in on the phone at ${esc(t12(r.inMs))}; paid from ${esc(t12(r.payIn))}.</p>` : ''}
+    ${r && (r.inAt || r.outAt || r.outReq) ? `<p class="small muted">Phone: in at ${esc(r.inAt || 'unknown place')}${r.outMs ? `, out ${r.outAt ? 'at ' + esc(r.outAt) : r.outM != null ? far(r.outM) + ' from the nearest shop or job site' : 'with no GPS'}` : ''}.${r.outReq ? ` Their note: “${esc(r.outReq.note)}”` : ''}</p>` : ''}
+    <label class="f" for="pfN">Reason (kept with the record)</label><input id="pfN" placeholder="e.g. forgot to clock out, confirmed with Art">
+    ${(r && r.edits || []).length ? `<p class="small muted">Changes: ${r.edits.map(e => esc(`${pn(e.by).split(' ')[0]} ${day(e.at)}: ${e.note}`)).join(' · ')}</p>` : ''}`,
+    [...(r ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async d => {
+      const note = $('#pfN').value.trim(); if (!note) return toast('Add a reason', 'bad');
+      try { await OX.backend.update('punches/' + r.id, { status: 'deleted', edits: [...(r.edits || []), { by: OX.me(), at: Date.now(), note: 'Deleted: ' + note }] }); back(d); toast('Deleted'); } catch (e) { toast(errText(e), 'bad'); }
+    } }] : []), { label: 'Cancel', run: back }, { label: 'Save', cls: 'primary', run: async d => {
+      const i = $('#pfI').value, o = $('#pfO').value, note = $('#pfN').value.trim();
+      if (!i) return toast('Enter the clock-in time', 'bad'); if (!note) return toast('Add a reason', 'bad');
+      const inMs = r && dtVal(payIn(r)) === i ? payIn(r) : new Date(i).getTime(), outMs = !o ? null : r && r.outMs && dtVal(r.outMs) === o ? r.outMs : new Date(o).getTime();
+      if (outMs && outMs <= inMs) return toast('Clock-out must be after clock-in', 'bad');
+      if (outMs && outMs - inMs > 24 * HR) return toast('That’s over 24 hours. Check the dates.', 'bad');
+      const pid = r ? r.personId : $('#pfP').value; if (locked(pid, inMs)) return toast('That pay period is approved for them. Unlock it first.', 'bad');
+      const edit = { by: OX.me(), at: Date.now(), note };
+      try {
+        if (r) await OX.backend.update('punches/' + r.id, { payIn: inMs !== r.inMs ? inMs : null, outMs, status: outMs ? 'closed' : 'open', ...(r.req && r.req.ok == null ? { req: { ...r.req, ok: true, by: OX.me(), at: Date.now() } } : {}), ...(outPending(r) ? { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } } : {}), edits: [...(r.edits || []), edit] });
+        else await OX.backend.set('punches/' + OX.backend.newId(), { personId: pid, inMs, outMs, status: outMs ? 'closed' : 'open', src: 'office', inAt: '', outAt: '', inGeo: null, outGeo: null, req: null, edits: [edit] });
+        back(d); toast('Saved');
+      } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  function back(d) { if (T.sheet) openSheet(T.sheet); else d.close(); }
+}
+function leaveForm(pid) {
+  const today = ymd(new Date());
+  OX.dialog('Sick day, vacation or holiday', `<label class="f" for="lvP">Person</label><select id="lvP">${people().map(x => `<option value="${x.id}" ${pid === x.id ? 'selected' : ''}>${esc(x.name)}${ptime(x).pay === 'salary' ? ' (salary)' : ''}</option>`).join('')}</select>
+    <label class="f" for="lvK">Kind</label><select id="lvK">${Object.entries(LEAVE).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+    <div class="two"><div><label class="f" for="lvA">From</label><input id="lvA" type="date" value="${today}"></div><div><label class="f" for="lvB">To</label><input id="lvB" type="date" value="${today}"></div></div>
+    <div class="two"><div><label class="f" for="lvH">Hours per day</label><input id="lvH" type="number" step="0.25" min="0" max="24" value="8"></div><div><label class="chk" style="margin-top:28px"><input type="checkbox" id="lvW" checked> Weekdays only</label></div></div>
+    <label class="f" for="lvN">Note (optional)</label><input id="lvN">
+    <p class="small muted" id="lvBank"></p>`,
+    [{ label: 'Cancel', run: d => T.sheet ? openSheet(T.sheet) : d.close() }, { label: 'Save', cls: 'primary', run: async d => {
+      const who = $('#lvP').value, kind = $('#lvK').value, a = $('#lvA').value, b = $('#lvB').value || a, hrs = +$('#lvH').value, wk = $('#lvW').checked;
+      if (!a || !(hrs > 0)) return toast('Pick the date and hours', 'bad');
+      const ks = []; for (let dd = atMid(a); ymd(dd) <= b; dd = addDays(dd, 1)) if (!wk || (dd.getDay() % 6)) ks.push(ymd(dd));
+      if (!ks.length) return toast('No days in that range', 'bad'); if (ks.length > 31) return toast('Enter at most 31 days at a time', 'bad');
+      if (ks.some(k => locked(who, atMid(k).getTime()))) return toast('Part of that is in an approved pay period. Unlock it first.', 'bad');
+      const note = $('#lvN').value.trim();
+      try { await OX.backend.batch(ks.map(k => ({ op: 'set', path: 'leave/' + OX.backend.newId(), data: { personId: who, day: k, kind, hrs, note, by: OX.me(), at: Date.now() } })));
+        toast(`Added ${ks.length} day${ks.length > 1 ? 's' : ''} of ${LEAVE[kind].toLowerCase()}`); if (T.sheet) openSheet(T.sheet); else d.close(); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  const showBank = () => { const x = OX.people().find(y => y.id === $('#lvP').value); $('#lvBank').textContent = $('#lvK').value === 'banked' && x ? `${x.name.split(' ')[0]} has ${h2(bankInfo(x, T.tsheets, T.cfg.anchor).bal)} banked hours (approved periods). Taken 1 hour for 1 hour, paid at regular rate.` : ''; };
+  $('#lvP').onchange = $('#lvK').onchange = showBank; showBank();
+}
+function shiftForm() {
+  const hourly = people().filter(x => ptime(x).pay !== 'salary' && ((T.cfg.users || []).includes(x.id) || T.punches.some(q => q.personId === x.id)));
+  OX.dialog('Schedule a shift', `<p class="small muted">For one-off start times (a weekend cleanup, an early start). Snow dispatch start times already count; no need to add them here.</p>
+    <label class="f" for="sfS">Start</label><input id="sfS" type="datetime-local">
+    <label class="f" for="sfN">What for (optional)</label><input id="sfN" placeholder="e.g. Saturday yard cleanup">
+    <label class="f" for="sfW">Start at</label><select id="sfW"><option value="">The shop (4605 1st Street SE)</option>${Object.values(OX.sites ? OX.sites() : {}).filter(x => x.active !== false && x.lat != null).sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+    <p class="small muted" style="margin:2px 0 0">Pick a job site to let them clock in there instead of at the shop.</p>
+    <label class="f">Who</label><div>${hourly.map(x => `<label class="chk"><input type="checkbox" data-sfp="${x.id}"> ${esc(x.name)}</label>`).join(' ')}</div>`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
+      const s = $('#sfS').value, who = $$('[data-sfp]').filter(c => c.checked).map(c => c.dataset.sfp);
+      if (!s || !who.length) return toast('Pick a start time and at least one person', 'bad');
+      try { await OX.backend.set('shifts/' + OX.backend.newId(), { startMs: new Date(s).getTime(), people: who, note: $('#sfN').value.trim(), startSite: $('#sfW').value || '', by: OX.me() }); d.close(); toast('Shift scheduled'); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+}
+async function saveTs(pid, data) { const cur = tsOf(pid) || {}; await OX.backend.set('tsheets/' + tsId(pid), { personId: pid, period: T.P.key, notes: cur.notes || [], ...data }, { merge: true }); }
+async function approve(pid, level) {
+  const x = OX.people().find(y => y.id === pid), { s, mine } = sheetOf(x);
+  if (level === 'fin' && mine.some(pending)) return toast('OK or refuse the waiting clock-ins first', 'bad');
+  if (level === 'fin' && mine.some(p => p.status === 'open')) return toast(`${x.name.split(' ')[0]} is still clocked in. Set the clock-out first.`, 'bad');
+  const snap = JSON.parse(JSON.stringify({ ...s, weeks: undefined }));
+  try { await saveTs(pid, level === 'fin' ? { fin: { by: OX.me(), at: Date.now() }, snap } : { ops: { by: OX.me(), at: Date.now() } }); toast(level === 'fin' ? 'Approved and locked' : 'Operations OK saved'); } catch (e) { toast(errText(e), 'bad'); }
+}
+async function approveAll(rows) {
+  let ok = 0; const skip = [];
+  for (const r of rows) {
+    if (r.mine.some(pending) || r.mine.some(p => p.status === 'open')) { skip.push(r.x.name.split(' ')[0]); continue; }
+    const snap = JSON.parse(JSON.stringify({ ...r.s, weeks: undefined }));
+    try { await saveTs(r.x.id, { fin: { by: OX.me(), at: Date.now() }, snap }); ok++; } catch (e) { skip.push(r.x.name.split(' ')[0]); }
+  }
+  toast(`Approved ${ok}${skip.length ? `. Not yet: ${skip.join(', ')} (still clocked in or waiting for an OK)` : ''}`, skip.length ? 'bad' : '');
+}
+
+function openSheet(pid, quiet) {
+  T.sheet = pid;
+  const x = OX.people().find(y => y.id === pid); if (!x) return;
+  const ts = tsOf(pid), { s, days, flags, leave } = sheetOf(x), lock = !!(ts && ts.fin), b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x);
+  const P = T.P, rows = [0, 1].map(w => P.days.slice(w * 7, w * 7 + 7).map(k => days[k]).map(d => `<tr class="${holidaysIn(P).some(h => h.k === d.k) ? 'hol' : ''}"><td>${esc(dLabel(d.k))}${holidaysIn(P).filter(h => h.k === d.k).map(h => `<div class="small muted">${esc(h.name)}</div>`).join('')}</td>
+    <td>${d.list.map(p => `<div class="${p.req && p.req.ok === false ? 'strike' : ''}">${esc(t12(payIn(p)))} – ${p.outMs ? esc(t12(p.outMs)) + (dayKey(p.outMs) !== d.k ? ' <span class="small muted">next day</span>' : '') : '<i>on the clock</i>'} <span class="small muted">${p.outMs ? h2(hoursOf(p)) + ' h' : ''}${p.inAt ? ' · ' + esc(p.inAt) : p.src === 'office' ? ' · added by office' : ''}</span>
+      ${p.selfie ? ` <button class="link small" data-sfv="${p.id}" type="button">📷 photo</button>` : ''}${p.face ? (p.face.ok ? ' <span class="tag green">face ✓</span>' : p.face.enrolled ? ' <span class="tag grey">face reference set</span>' : p.face.err ? ' <span class="tag grey">face check didn’t run</span>' : p.face.none ? ' <span class="tag amber">no face found</span>' : ' <span class="tag red">face didn’t match</span>') : ''}${p.req && (p.req.why || []).includes('phone') ? ' <span class="tag amber">other phone</span>' : ''}${p.req && (p.req.why || []).includes('shared') ? ' <span class="tag red">shared phone</span>' : ''}${p.req && (p.req.why || []).includes('noselfie') ? ' <span class="tag grey">no selfie</span>' : ''}
+      ${pending(p) ? ' <span class="tag amber">waiting for OK</span>' : ''}${p.req && p.req.ok === false ? ' <span class="tag red">not OK’d</span>' : ''}${(p.edits || []).length ? ' <span class="tag grey" title="' + esc(p.edits.map(e => e.note).join('\n')) + '">edited</span>' : ''}
+      ${lock ? '' : `<button class="link small" data-pe="${p.id}" type="button">change</button>`}</div>`).join('')}
+      ${d.leave.map(l => `<div class="small">${esc(LEAVE[l.kind])} ${h2(l.hrs)} h${l.note ? ' · ' + esc(l.note) : ''} ${lock ? '' : `<button class="link small" data-ld="${l.id}" type="button">remove</button>`}</div>`).join('')}</td>
+    <td style="text-align:right">${hz(d.hrs)}</td></tr>`).join('') + `<tr class="wk"><td colspan="2">Week ${w + 1}: ${h2(s.weeks[w].tot)} h worked${s.weeks[w].ot ? ` · ${h2(s.weeks[w].ot)} h overtime` : ''}</td><td></td></tr>`).join('');
+  const notes = (ts && ts.notes) || [];
+  const body = `<div id="tsBody"><div class="row" style="justify-content:space-between"><div><b>${esc(periodTxt(P))}</b><div class="small muted">${t.pay === 'salary' ? 'Salary' : 'Hourly'} · overtime ${esc(OT_TXT[t.ot].toLowerCase())}</div></div><div>${statusTxt(ts)}</div></div>
+    ${flags.length ? `<div class="banner warn small" style="margin-top:8px">${flags.map(esc).join('<br>')}</div>` : ''}
+    <table class="t" style="margin-top:8px"><thead><tr><th>Day</th><th>Clock in – out</th><th style="text-align:right">Hours</th></tr></thead><tbody>${rows}</tbody></table>
+    ${lock ? '' : '<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" id="shAddP" type="button">+ Missed punch</button><button class="btn sm" id="shAddL" type="button">+ Sick / vacation / holiday</button></div>'}
+    <table class="t" style="margin-top:12px"><tbody>
+      <tr><td>Regular</td><td style="text-align:right">${h2(s.reg)}</td></tr>
+      ${s.statWorked ? `<tr><td>Worked on a stat holiday (1.5×)</td><td style="text-align:right">${h2(s.statWorked)}</td></tr>` : ''}
+      <tr><td>Overtime (${h2(s.ot)} h)${t.pay !== 'salary' && s.ot ? `: paid 1.5× <b>${h2(s.otPaid)}</b> · banked <b>${h2(s.banked)}</b>` : ''}</td><td style="text-align:right">${h2(s.otPaid)}</td></tr>
+      ${['sick', 'vacation', 'holiday', 'bankUsed', 'payout', 'unpaid'].map(k => s[k] ? `<tr><td>${esc({ sick: 'Sick', vacation: 'Vacation', holiday: 'Stat holiday pay (regular rate)', bankUsed: 'Banked time off (1×)', payout: 'Bank paid out (1.5×)', unpaid: 'Unpaid / other (not paid)' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>` : '').join('')}
+      <tr><td><b>Total paid hours</b></td><td style="text-align:right"><b>${h2(s.paid)}</b></td></tr></tbody></table>
+    ${(s.stat || []).map(r => `<p class="small">🍁 ${esc(statTxt(r))}</p>`).join('')}${holidaysIn(P).length && !T.H && t.pay !== 'salary' ? '<p class="small muted">Working out stat holiday pay…</p>' : ''}
+    ${s.ot || b.bal || t.ot === 'bank' ? `<div class="card" style="margin-top:10px;padding:10px"><b>Banked overtime</b> · balance from approved periods: <b>${h2(b.bal)} h</b>
+      ${b.lots.map(l => `<div class="small">${esc(l.what)}: ${h2(l.left)} h${l.exp ? ` · use by ${esc(day(l.exp))}` : ''}${l.exp && l.exp < Date.now() + 30 * DAY ? ' <span class="tag amber">use or pay out soon</span>' : ''}</div>`).join('')}
+      ${lock ? '' : `<div class="two" style="margin-top:6px"><div><label class="f" for="shBank">Bank this period’s overtime (hrs)</label><input id="shBank" type="number" step="0.25" min="0" max="${h2(s.ot)}" value="${h2(s.banked)}"></div>
+        <div><label class="f" for="shPay">Pay out from the bank (hrs, at 1.5×)</label><input id="shPay" type="number" step="0.25" min="0" value="${s.payout ? h2(s.payout) : ''}"></div></div><button class="btn sm" id="shBankSave" type="button">Save banking</button>`}</div>` : ''}
+    <h3>Notes and questions</h3>${notes.map(n => `<div class="small"><b>${esc(pn(n.by).split(' ')[0])}</b> ${esc(day(n.at))} ${esc(t12(n.at))}${n.to === 'ops' ? ' <span class="tag blue">question for Ops</span>' : ''}: ${esc(n.text)}</div>`).join('') || '<p class="small muted">None.</p>'}
+    <textarea id="shNote" rows="2" placeholder="${T.cfg.opsBy.length ? 'Ask the Operations Manager a question, or leave a note' : 'Add a note'}"></textarea>
+    <div class="row" style="gap:6px;margin-top:4px">${T.cfg.opsBy.length ? '<button class="btn sm" id="shAsk" type="button">Ask Ops</button>' : ''}<button class="btn sm" id="shNoteB" type="button">${canOps() && openQ(ts) ? 'Answer' : 'Add note'}</button></div>
+    ${ts && (ts.unlocks || []).length ? `<p class="small muted">Unlocked: ${ts.unlocks.map(u => esc(`${pn(u.by).split(' ')[0]} ${day(u.at)}: ${u.why}`)).join(' · ')}</p>` : ''}</div>`;
+  const btns = [{ label: 'Print', run: () => printSheets([{ x, ...sheetOf(x), ts }]) }];
+  if (lock && canFin()) btns.push({ label: 'Unlock', run: () => unlock(pid) });
+  if (!lock && canOps() && !(ts && ts.ops)) btns.push({ label: 'Ops OK', run: () => approve(pid, 'ops') });
+  if (!lock && canFin()) btns.push({ label: T.cfg.opsBy.length && !(ts && ts.ops) ? 'Approve (skip Ops)' : 'Approve', cls: 'primary', run: () => approve(pid, 'fin') });
+  btns.push({ label: 'Close', run: d => { T.sheet = null; d.close(); } });
+  const d = OX.dialog(`Timesheet: ${x.name}`, body, btns); d.classList.add('wide');
+  if (!d._tsClose) { d._tsClose = true; d.addEventListener('close', () => { T.sheet = null; d.classList.remove('wide'); }); }
+  $$('[data-pe]', d).forEach(b2 => b2.onclick = () => punchForm(T.punches.find(p => p.id === b2.dataset.pe)));
+  $$('[data-sfv]', d).forEach(b2 => b2.onclick = async () => { const id = b2.dataset.sfv; if (!T.sf[id]) { const x = await OX.backend.get('selfies/' + id).catch(() => null); T.sf[id] = x ? x.data : ''; } if (T.sf[id]) showSelfie(id); else toast('No selfie saved', 'bad'); });
+  $$('[data-ld]', d).forEach(b2 => twoTap(b2, 'tap again', () => OX.backend.del('leave/' + b2.dataset.ld).catch(e => toast(errText(e), 'bad'))));
+  if ($('#shAddP')) $('#shAddP').onclick = () => punchForm(null);
+  if ($('#shAddL')) $('#shAddL').onclick = () => leaveForm(pid);
+  if ($('#shBankSave')) $('#shBankSave').onclick = async () => {
+    const bk = Math.min(s.ot, Math.max(0, +$('#shBank').value || 0)), po = Math.max(0, +$('#shPay').value || 0);
+    if (po > b.bal + 0.001) return toast(`Only ${h2(b.bal)} h in the bank`, 'bad');
+    try { await saveTs(pid, { bankHrs: bk, payout: po }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
+  };
+  const addNote = async to => { const text = $('#shNote').value.trim(); if (!text) return toast('Type the note first', 'bad');
+    try { await saveTs(pid, { notes: [...notes, { by: OX.me(), at: Date.now(), text, to }] }); } catch (e) { toast(errText(e), 'bad'); } };
+  if ($('#shAsk')) $('#shAsk').onclick = () => addNote('ops');
+  $('#shNoteB').onclick = () => addNote('all');
+}
+function unlock(pid) {
+  OX.dialog('Unlock timesheet', `<p>Unlocking lets you change ${esc(pn(pid))}’s hours for ${esc(periodTxt(T.P))}. If payroll already ran, fix it in QuickBooks too.</p><label class="f" for="ulW">Reason</label><input id="ulW">`,
+    [{ label: 'Cancel', run: () => openSheet(pid) }, { label: 'Unlock', cls: 'danger', run: async () => {
+      const why = $('#ulW').value.trim(); if (!why) return toast('Add a reason', 'bad'); const ts = tsOf(pid) || {};
+      try { await saveTs(pid, { fin: null, ops: null, snap: null, unlocks: [...(ts.unlocks || []), { by: OX.me(), at: Date.now(), why }] }); openSheet(pid); toast('Unlocked'); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+}
+function exportCsv(rows) {
+  const P = T.P, q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const head = ['Employee', 'Period start', 'Period end', 'Regular hours', 'Stat holiday worked (1.5x)', 'Overtime hours (1.5x)', 'Overtime banked (not paid now)', 'Sick hours', 'Vacation hours', 'Stat holiday pay hours (regular rate)', 'Banked time off (1x)', 'Bank paid out (1.5x)', 'Unpaid hours', 'Total paid hours', 'Banked balance', 'Status', 'Approved by', 'Approved on'];
+  const lines = rows.filter(r => r.s.paid || r.s.banked || r.s.unpaid).map(({ x, s, ts }) => [x.name, P.days[0], P.days[13], h2(s.reg), h2(s.statWorked), h2(s.otPaid), h2(s.banked), h2(s.sick), h2(s.vacation), h2(s.holiday), h2(s.bankUsed), h2(s.payout), h2(s.unpaid), h2(s.paid),
+    h2(bankInfo(x, T.tsheets, T.cfg.anchor).bal + (ts && ts.fin ? 0 : s.banked - s.bankUsed - s.payout)), ts && ts.fin ? 'Approved' : 'NOT APPROVED', ts && ts.fin ? pn(ts.fin.by) : '', ts && ts.fin ? new Date(ts.fin.at).toLocaleDateString() : ''].map(q).join(','));
+  if (rows.some(r => !(r.ts && r.ts.fin) && r.s.paid)) toast('Some timesheets aren’t approved yet: they’re marked NOT APPROVED in the file', 'bad');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv' }));
+  a.download = `payroll-${P.days[0]}-to-${P.days[13]}.csv`; a.click();
+}
+function printSheets(rows) {
+  if (!rows.length) return toast('No hours to print for this pay period', 'bad');
+  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print timesheets', 'bad');
+  const P = T.P, logo = new URL('logo.png', location.href).href, co = OX.company ? OX.company() : {};
+  const page = ({ x, s, days, ts }) => `<section class="pg"><header><img src="${logo}" alt=""><div><h1>Timesheet</h1><div>${esc(x.name)} · ${esc(periodTxt(P))}</div></div><div class="co">${esc(co.name || 'Heninger Landscaping')}</div></header>
+    <table><thead><tr><th>Day</th><th>Clock in</th><th>Clock out</th><th>Where</th><th class="n">Hours</th></tr></thead><tbody>
+    ${[0, 1].map(wk => P.days.slice(wk * 7, wk * 7 + 7).map(k => days[k]).map(d => { const ps = d.list.filter(counted); return (ps.length ? ps : [null]).map((p, i) => `<tr><td>${i ? '' : esc(dLabel(d.k))}</td><td>${p ? esc(t12(payIn(p))) : ''}</td><td>${p ? esc(t12(p.outMs)) : ''}</td><td>${p ? esc(p.inAt || (p.src === 'office' ? 'Added by office' : '')) : esc(d.leave.map(l => LEAVE[l.kind] + ' ' + h2(l.hrs) + ' h').join(', '))}</td><td class="n">${p ? h2(hoursOf(p)) : ''}</td></tr>`).join(''); }).join('') + `<tr class="wk"><td colspan="4">Week ${wk + 1}</td><td class="n">${h2(s.weeks[wk].tot)}</td></tr>`).join('')}</tbody></table>
+    <table class="tot"><tbody><tr><td>Regular</td><td class="n">${h2(s.reg)}</td></tr>${s.statWorked ? `<tr><td>Worked on a stat (1.5×)</td><td class="n">${h2(s.statWorked)}</td></tr>` : ''}<tr><td>Overtime paid (1.5×)</td><td class="n">${h2(s.otPaid)}</td></tr><tr><td>Overtime banked</td><td class="n">${h2(s.banked)}</td></tr>
+      ${s.sick ? `<tr><td>Sick</td><td class="n">${h2(s.sick)}</td></tr>` : ''}${s.vacation ? `<tr><td>Vacation</td><td class="n">${h2(s.vacation)}</td></tr>` : ''}${s.holiday ? `<tr><td>Stat holiday pay</td><td class="n">${h2(s.holiday)}</td></tr>` : ''}${s.bankUsed ? `<tr><td>Banked time off</td><td class="n">${h2(s.bankUsed)}</td></tr>` : ''}${s.payout ? `<tr><td>Bank paid out (1.5×)</td><td class="n">${h2(s.payout)}</td></tr>` : ''}
+      <tr><th>Total paid hours</th><th class="n">${h2(s.paid)}</th></tr></tbody></table>
+    <div class="sig"><div>${ts && ts.ops ? `Operations: ${esc(pn(ts.ops.by))} · ${esc(day(ts.ops.at))}` : 'Operations: ____________________'}</div><div>${ts && ts.fin ? `Approved: ${esc(pn(ts.fin.by))} · ${esc(day(ts.fin.at))}` : 'Approved: ____________________'}</div><div>Employee: ____________________</div></div></section>`;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Timesheets ${esc(P.days[0])}</title><style>
+    body{font:12px/1.35 system-ui,Segoe UI,Arial;margin:0;color:#111}.pg{padding:28px 34px;page-break-after:always}header{display:flex;gap:14px;align-items:center;border-bottom:2px solid #1f2a36;padding-bottom:8px;margin-bottom:10px}
+    header img{height:48px}h1{margin:0;font-size:20px}.co{margin-left:auto;font-weight:700}table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border-bottom:1px solid #ddd;padding:4px 6px;text-align:left}.n{text-align:right}
+    tr.wk td{background:#f2f4f6;font-weight:700}.tot{width:50%;margin-left:auto}.sig{display:flex;gap:20px;justify-content:space-between;margin-top:28px}@media print{.pg{padding:10px 6px}}</style></head><body>${rows.map(page).join('')}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}
