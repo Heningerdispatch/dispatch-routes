@@ -24,9 +24,11 @@ export function initAcct(ctx) {
   ctx.unsubs.push(ctx.backend.watchList('acct', [], ds => { A.set = ds.find(d => d.id === 'settings') || {}; A.stmts = ds.filter(d => /^stmt-/.test(d.id)).sort((a, b) => (b.to || '').localeCompare(a.to || '')); if (ctx.tab() === 'poacct' && !A.typing) ctx.draw(); }, () => {}));
 }
 const glList = () => A.set.gl || [];
-const glOpts = (sel, blank = 'Pick a GL account…') => { const l = glList(), exp = l.filter(a => /expense|cost of goods|cogs/i.test(a.type || '')), rest = l.filter(a => !exp.includes(a));
+// Who codes lines can only pick 5000s (cost of goods sold) and 6000s (expenses): no assets, liabilities or revenue.
+const codable = a => /^[56]/.test(String(a.num || a.name || '')) && !/asset|liabilit|equity|income|bank|receivable|payable|credit card/i.test(a.type || '');
+const glOpts = (sel, blank = 'Pick a GL account…', all = false) => { const l = glList().filter(a => all || codable(a)), cogs = l.filter(a => /^5/.test(a.num || '')), exp = l.filter(a => /^6/.test(a.num || '')), rest = l.filter(a => !cogs.includes(a) && !exp.includes(a));
   const o = a => `<option value="${esc(a.name)}" ${a.name === sel ? 'selected' : ''}>${esc((a.num ? a.num + ' · ' : '') + a.name)}</option>`;
-  return `<option value="">${blank}</option>${exp.length ? `<optgroup label="Expenses">${exp.map(o).join('')}</optgroup><optgroup label="Other accounts">${rest.map(o).join('')}</optgroup>` : l.map(o).join('')}${sel && !l.some(a => a.name === sel) ? `<option selected>${esc(sel)}</option>` : ''}`; };
+  return `<option value="">${blank}</option>${cogs.length ? `<optgroup label="5000s · Cost of goods sold">${cogs.map(o).join('')}</optgroup>` : ''}${exp.length ? `<optgroup label="6000s · Expenses">${exp.map(o).join('')}</optgroup>` : ''}${rest.length ? `<optgroup label="${all ? 'Other accounts' : 'Other'}">${rest.map(o).join('')}</optgroup>` : ''}${sel && !l.some(a => a.name === sel) ? `<option selected>${esc(sel)}</option>` : ''}`; };
 async function saveSet(patch) { A.set = { ...A.set, ...patch }; try { const { id, ...rest } = A.set; await X.backend.set('acct/settings', { ...rest, upd: Date.now() }); } catch (e) { toast(errText(e), 'bad'); } }
 const jobCodes = () => Object.values(X.sites() || {}).filter(s => s.jobCode && !s.archived).sort((a, b) => a.jobCode.localeCompare(b.jobCode));
 
@@ -56,28 +58,52 @@ function stmtList(B) {
 }
 function upload() {
   const cards = poCards();
-  X.dialog('Upload a credit card statement', `<label>Card<select id="upC">${cards.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="">Another card…</option></select></label>
-    ${cards.length ? '' : '<p class="small muted">Add your company cards in Settings so they show here and on POs.</p>'}
-    <div class="two"><label>Statement from<input type="date" id="upF"></label><label>to<input type="date" id="upT"></label></div>
-    <label>File (CSV from the bank, or the PDF statement)<input type="file" id="upFile" accept=".csv,text/csv,application/pdf,.pdf"></label><div class="small muted" id="upMsg"></div>`,
-    [{ label: 'Cancel' }, { label: 'Read it', cls: 'primary', run: async dd => {
-      const f = $('#upFile').files[0], msg = $('#upMsg'); if (!f) return toast('Pick the file', 'bad');
-      const cid = $('#upC').value, c = cards.find(x => x.id === cid), from = $('#upF').value, to = $('#upT').value;
-      msg.textContent = 'Reading…';
-      try {
-        if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name)) { const lines = await readPdf(f, from, to); if (!lines.length) return msg.textContent = 'Couldn’t find transaction lines in that PDF. Try the CSV download from the bank instead.'; dd.close(); await create(cid, c, from, to, f.name, lines); }
-        else { const rows = parseCsv(await f.text()); if (rows.length < 2) return msg.textContent = 'That file looks empty.'; dd.close(); mapCsv(cid, c, from, to, f.name, rows); }
-      } catch (e) { msg.textContent = 'Couldn’t read it: ' + errText(e); }
+  X.dialog('Upload credit card statements', `<label>Files: the PDF statements (pick all the cards at once), or a CSV from the bank<input type="file" id="upFile" accept=".csv,text/csv,application/pdf,.pdf" multiple></label>
+    <p class="small muted">For RBC PDF statements the card, the cardholder and the statement dates are read from the statement. For a CSV, say which card and the dates:</p>
+    <label>Card (CSV only)<select id="upC">${cards.map(c => `<option value="${esc(c.id)}">${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="">Another card…</option></select></label>
+    <div class="two"><label>From<input type="date" id="upF"></label><label>to<input type="date" id="upT"></label></div><div class="small" id="upMsg"></div>`,
+    [{ label: 'Cancel' }, { label: 'Read them', cls: 'primary', run: async dd => {
+      const files = [...$('#upFile').files], msg = $('#upMsg'); if (!files.length) return toast('Pick the files', 'bad');
+      const pdfs = files.filter(f => /pdf/i.test(f.type) || /\.pdf$/i.test(f.name)), csvs = files.filter(f => !pdfs.includes(f)), done = [], bad = [];
+      for (const f of pdfs) { msg.textContent = 'Reading ' + f.name + '…';
+        try { const r = await readPdf(f, $('#upF').value, $('#upT').value); if (!r.lines.length) { bad.push(f.name + ' (no transactions found)'); continue; }
+          const c = await cardFor(r.last4, r.holder); await create(c ? c.id : '', c, r.from, r.to, f.name, r.lines, true); done.push(`${c ? c.name : 'Card'}: ${r.lines.length}`); }
+        catch (e) { bad.push(f.name + ': ' + errText(e)); } }
+      if (csvs.length) { const f = csvs[0], cid = $('#upC').value, c = cards.find(x => x.id === cid); try { const rows = parseCsv(await f.text()); if (rows.length < 2) bad.push(f.name + ' looks empty'); else { dd.close(); return mapCsv(cid, c, $('#upF').value, $('#upT').value, f.name, rows); } } catch (e) { bad.push(f.name + ': ' + errText(e)); } }
+      dd.close(); A.sel = null; X.draw();
+      X.dialog('Statements read', `${done.length ? `<p>${done.length} statement${done.length > 1 ? 's' : ''} ready to review:</p><ul class="tclist">${done.map(t => `<li>${esc(t)} lines</li>`).join('')}</ul>` : ''}${bad.length ? `<p><b>Couldn’t read:</b></p><ul class="tclist">${bad.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : ''}<p class="small muted">Payments to the card are left out. Check each statement’s total against the PDF.</p>`, [{ label: 'OK', cls: 'primary' }]);
     } }]);
 }
-async function create(cid, c, from, to, file, lines) {
+// The company card for a statement: matched by its last 4 digits, or added (named after the cardholder) with its QuickBooks account guessed.
+async function cardFor(last4, holder) {
+  if (!last4) return null;
+  const list = poCards().map(c => ({ ...c })); let c = list.find(x => x.last4 === last4);
+  const nice = (holder || '').toLowerCase().replace(/\b\w/g, x => x.toUpperCase());
+  if (!c) { c = { id: nid(), name: nice || 'Card ' + last4, last4 }; list.push(c); await X.backend.set('meta/purchasing', { cards: list }, { merge: true }); }
+  if (!(A.set.cardAcct || {})[c.id]) { const cc = glList().filter(a => /credit card/i.test(a.type || '') && /:/.test(a.name)), last = (holder || c.name || '').trim().split(/\s+/).pop() || '';
+    const first = ((holder || c.name || '').trim()[0] || '').toLowerCase(), byLast = last ? cc.filter(a => a.name.toLowerCase().includes(last.toLowerCase())) : [];
+    const g = cc.find(a => a.name.includes(last4)) || byLast.find(a => a.name.split(':').pop().trim().toLowerCase().startsWith(first)) || (byLast.length === 1 ? byLast[0] : null);
+    if (g) await saveSet({ cardAcct: { ...(A.set.cardAcct || {}), [c.id]: g.name } }); }
+  return c;
+}
+async function create(cid, c, from, to, file, lines, quiet) {
   const ds = lines.map(l => l.date).filter(Boolean).sort();
   const s = { card: cid, cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : 'Credit card', from: from || ds[0] || '', to: to || ds[ds.length - 1] || '', file, status: 'review', at: Date.now(), by: X.me(),
     lines: lines.map(l => ({ id: nid(), date: l.date, desc: l.desc, payee: payeeOf(l.desc), amt: r2(l.amt), gl: '', gst: '', job: '', memo: '', poId: '', ok: false })) };
   autoFill(s, false);
-  const id = 'stmt-' + nid(); await X.backend.set('acct/' + id, s); A.sel = id; A.stmts = [{ id, ...s }, ...A.stmts]; X.draw(); toast(`${s.lines.length} lines read`);
+  const id = 'stmt-' + nid(); await X.backend.set('acct/' + id, s); A.stmts = [{ id, ...s }, ...A.stmts]; if (!quiet) { A.sel = id; X.draw(); toast(`${s.lines.length} lines read`); }
 }
-const payeeOf = d => String(d || '').replace(/\s+#?\d{3,}.*$/, '').replace(/\s{2,}.*/, '').replace(/\b(CALGARY|AB|ALBERTA|CANADA|CA)\b.*$/i, '').trim().slice(0, 40);
+const payeeOf = d => { let t = String(d || '').replace(/^(SQ|SP|TST|PAYPAL)\s*\*\s*/i, '').replace(/^TST-/i, '').replace(/^\d+[-\s]+/, '').replace(/\s+#?\d[\d-]*\b.*$/, '').replace(/\s+[A-Z]{2}$/, '')
+  .replace(/\s+(CALGARY|EDMONTON|MISSISSAUGA|TORONTO|VAUGHAN|MARKHAM|LONDON|NORTH YORK|BURNABY|VERDUN|ACHESON|DEVON)\b.*$/i, '').replace(/[\s-]+$/, '').trim();
+  return (t || String(d || '')).slice(0, 40).toLowerCase().replace(/\b\w/g, c => c.toUpperCase()); };
+// Starting guesses for common merchants (only used when nobody has coded that payee yet). Names must match the GL list.
+const RULES = [[/tim hortons|mcdonald|subway|a&w|boston pizza|cactus club|keg|joey|original joe|firehouse|fergus|establishment brew|restaurant|cafe|pizza/i, /meals/i],
+  [/esso|shell|petro|husky|co-?op gas|fas gas|chevron|centex|bvd/i, /fuel expense - cogs|fuel/i], [/napa|truckpro|rockauto|partify|euro & diesel|auto body|autoglass|shah tires|tire|arn.s equipment/i, /repair/i],
+  [/princess auto|kms tools|home depot|canadian tire|vevor|white cap|b & e electronics/i, /small tools|shop supplies/i], [/bell|shaw|telus|rogers|gps police/i, /telephone/i],
+  [/enmax|atco|epcor|direct energy/i, /utilities/i], [/wcb/i, /wcb/i], [/intuit|adobe|dropbox|godaddy|microsoft|google/i, /website|subscriptions/i], [/law office|lawyer|accounting|cpa/i, /professional/i],
+  [/pest|gfl|waste|janitor/i, /facility maint|janitorial/i], [/overlimit fee|annual fee/i, /bank charges/i], [/interest/i, /interest expense - other/i], [/fine payment|eservices/i, /licensing|fines/i],
+  [/superstore|safeway|walmart|costco|amzn|amazon|staples/i, /office|shop supplies/i], [/immigra/i, /immigration/i], [/landscape management|professional garde|nursery|sod/i, /direct material - landscape/i]];
+const ruleGl = payee => { const r = RULES.find(([re]) => re.test(payee || '')); if (!r) return ''; const a = glList().filter(codable).find(x => r[1].test(x.name)); return a ? a.name : ''; };
 
 /* CSV: show the first rows and let them say which column is which (remembered per card). */
 function parseCsv(t) {
@@ -116,23 +142,35 @@ function mapCsv(cid, c, from, to, file, rows) {
 }
 /* PDF: lines that start with a date and end with an amount. */
 async function readPdf(f, from, to) {
-  const lib = await loadPdfjs(), pdf = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise, out = [];
+  const lib = await loadPdfjs(), pdf = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise, rowsAll = [];
   const MON = { jan: 1, feb: 2, mar: 3, apr: 4, may: 5, jun: 6, jul: 7, aug: 8, sep: 9, oct: 10, nov: 11, dec: 12 };
-  const yEnd = to ? +to.slice(0, 4) : new Date().getFullYear(), mEnd = to ? +to.slice(5, 7) : 12;
-  const mkDate = (mo, d) => { const y = mo > mEnd ? yEnd - 1 : yEnd; return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
   for (let n = 1; n <= pdf.numPages; n++) {
     const tc = await (await pdf.getPage(n)).getTextContent(), rows = {};
-    tc.items.forEach(it => { const y = Math.round(it.transform[5] / 3) * 3; (rows[y] = rows[y] || []).push([it.transform[4], it.str]); });
-    Object.keys(rows).sort((a, b) => b - a).forEach(y => { const t = rows[y].sort((a, b) => a[0] - b[0]).map(x => x[1]).join(' ').replace(/\s+/g, ' ').trim(); let m, date = '', rest = '';
-      if ((m = t.match(/^([A-Za-z]{3})\.?\s+(\d{1,2})\s+(?:[A-Za-z]{3}\.?\s+\d{1,2}\s+)?(.*)$/)) && MON[m[1].toLowerCase()]) { date = mkDate(MON[m[1].toLowerCase()], +m[2]); rest = m[3]; }
-      else if ((m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(?:\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s+)?(.*)$/))) { date = mkDate(+m[1], +m[2]); rest = m[3]; }
-      if (!date) return; const am = rest.match(/(-?\$?\(?[\d,]+\.\d{2}\)?)\s*(CR|-)?$/i); if (!am) return;
-      let amt = num(am[1]); if (amt == null) return; if (am[2]) amt = -Math.abs(amt);
-      const desc = rest.slice(0, am.index).replace(/\s+\d{6,}\s*/g, ' ').trim(); if (!desc || /payment.*thank|previous balance|new balance/i.test(desc)) return;
-      if (from && date < from || to && date > to) { /* keep: statements can include posting-date edges */ }
-      out.push({ date, desc, amt }); });
+    tc.items.forEach(it => { if (!it.str.trim()) return; const y = Math.round(it.transform[5] / 3) * 3; (rows[y] = rows[y] || []).push([it.transform[4], it.str]); });
+    Object.keys(rows).sort((a, b) => b - a).forEach(y => rowsAll.push(rows[y].sort((a, b) => a[0] - b[0])));
   }
-  return out;
+  const texts = rowsAll.map(r => r.map(x => x[1]).join(' ').replace(/\s+/g, ' ').trim()), whole = texts.join('\n');
+  const toK = s2 => { const m = s2.match(/([A-Za-z]{3})\w*\.?\s+(\d{1,2}),?\s+(\d{4})/); return m && MON[m[1].toLowerCase()] ? `${m[3]}-${String(MON[m[1].toLowerCase()]).padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
+  const per = whole.match(/Statement from\s+([A-Za-z]{3}\s+\d{1,2},?\s+\d{4})\s+to\s+([A-Za-z]{3}\s+\d{1,2},?\s+\d{4})/i);
+  from = (per && toK(per[1])) || from; to = (per && toK(per[2])) || to;
+  const an = whole.match(/Account Number:?\s*([\dX*\s-]{8,})/i), last4 = an ? (an[1].replace(/\D/g, '').slice(-4)) : '';
+  // Cardholder: the name in the mailing address block (above the company name and street, left column).
+  let holder = ''; const pi = rowsAll.findIndex(r => /\b[A-Z]\d[A-Z]\s?\d[A-Z]\d\b/.test(r.map(x => x[1]).join(' ')));
+  if (pi > 0) { const px = rowsAll[pi].find(x => /[A-Z]\d[A-Z]/.test(x[1]) || /\b(AB|BC|SK|ON)\b/.test(x[1]))?.[0] ?? rowsAll[pi][0][0];
+    for (let k = pi - 1; k >= Math.max(0, pi - 6); k--) { const t2 = rowsAll[k].filter(x => Math.abs(x[0] - px) < 60).map(x => x[1]).join(' ').trim();
+      if (!t2 || /^\d/.test(t2) || /heninger|landscap|\binc\b|\bltd\b|canada/i.test(t2)) continue; if (/^[A-Za-z .'-]{3,40}$/.test(t2) && !/www|contact|website/i.test(t2)) { holder = t2; break; } } }
+  const yEnd = to ? +to.slice(0, 4) : new Date().getFullYear(), mEnd = to ? +to.slice(5, 7) : 12;
+  const mkDate = (mo, d) => { const y = mo > mEnd ? yEnd - 1 : yEnd; return `${y}-${String(mo).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
+  const lines = [];
+  texts.forEach(t => { let m, date = '', rest = '';
+    if ((m = t.match(/^([A-Za-z]{3})\.?\s+(\d{1,2})\s+(?:[A-Za-z]{3}\.?\s+\d{1,2}\s+)?(.*)$/)) && MON[m[1].toLowerCase()]) { date = mkDate(MON[m[1].toLowerCase()], +m[2]); rest = m[3]; }
+    else if ((m = t.match(/^(\d{1,2})\/(\d{1,2})(?:\/\d{2,4})?\s+(?:\d{1,2}\/\d{1,2}(?:\/\d{2,4})?\s+)?(.*)$/))) { date = mkDate(+m[1], +m[2]); rest = m[3]; }
+    if (!date) return; const am = rest.match(/(-?\$?\(?[\d,]+\.\d{2}\)?)\s*(CR|-)?$/i); if (!am) return;
+    let amt = num(am[1]); if (amt == null) return; if (am[2]) amt = -Math.abs(amt);
+    const desc = rest.slice(0, am.index).replace(/^\d{10,}\s+/, '').replace(/\s+\d{12,}\s*/g, ' ').trim();
+    if (!desc || /payment.*thank|previous (statement )?balance|new balance/i.test(desc)) return;
+    lines.push({ date, desc, amt }); });
+  return { lines, from, to, last4, holder };
 }
 
 /* ---------- Review one statement ---------- */
@@ -143,7 +181,7 @@ function suggest(s, l) {
     const amtOk = Math.abs(a - l.amt) <= Math.max(1, l.amt * 0.03), dateOk = dd >= -3 && dd <= 25; return { p, score: (amtOk ? 2 : 0) + (dateOk ? 1 : 0) + (p.vendor && l.desc.toLowerCase().includes(p.vendor.toLowerCase().split(' ')[0]) ? 1 : 0) }; })
     .filter(x => x.score >= 2).sort((a, b) => b.score - a.score);
 }
-const glFor = (l, po) => (po && (A.set.glCat || {})[po.cat]) || (A.set.vendGl || {})[(l.payee || '').toLowerCase()] || '';
+const glFor = (l, po) => (po && (A.set.glCat || {})[po.cat]) || (A.set.vendGl || {})[(l.payee || '').toLowerCase()] || ruleGl(l.payee + ' ' + l.desc) || '';
 const gstOf = (l) => A.set.gstAuto !== false && l.amt > 0 && l.gl ? r2(l.amt * 5 / 105) : 0;
 function autoFill(s, overwrite) {
   (s.lines || []).forEach(l => { if (!l.poId) { const sg = suggest(s, l); if (sg.length && (sg.length === 1 || sg[0].score > sg[1].score) && sg[0].score >= 3) l.poId = sg[0].p.id; }
@@ -260,11 +298,11 @@ function settings(B) {
   <div class="card"><h3 style="margin-top:0">Default GL account for each PO category</h3><p class="small muted" style="margin-top:0">Used when a card line is matched to a PO, and for bills.</p>
     ${PO_CATS.map(c => `<div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>${esc(c)}</span><select data-gc="${esc(c)}" style="max-width:280px">${glOpts((S.glCat || {})[c], '–')}</select></div>`).join('')}</div>
   <div class="card"><h3 style="margin-top:0">Company credit cards</h3><p class="small muted" style="margin-top:0">These show on POs (“Payment”) and when uploading a statement. Name and last 4 digits only; the QuickBooks account is the card’s account in your chart of accounts.</p>
-    <table class="t"><thead><tr><th>Name</th><th>Last 4</th><th>QuickBooks account</th><th></th></tr></thead><tbody>${cards.map(c => `<tr><td><input data-cd="${esc(c.id)}|name" value="${esc(c.name)}"></td><td><input data-cd="${esc(c.id)}|last4" value="${esc(c.last4 || '')}" maxlength="4" inputmode="numeric" style="width:70px"></td><td><select data-ca="${esc(c.id)}">${glOpts((S.cardAcct || {})[c.id], '–')}</select></td><td><button class="link small" type="button" data-cx="${esc(c.id)}">✕</button></td></tr>`).join('')}</tbody></table>
+    <table class="t"><thead><tr><th>Name</th><th>Last 4</th><th>QuickBooks account</th><th></th></tr></thead><tbody>${cards.map(c => `<tr><td><input data-cd="${esc(c.id)}|name" value="${esc(c.name)}"></td><td><input data-cd="${esc(c.id)}|last4" value="${esc(c.last4 || '')}" maxlength="4" inputmode="numeric" style="width:70px"></td><td><select data-ca="${esc(c.id)}">${glOpts((S.cardAcct || {})[c.id], '–', true)}</select></td><td><button class="link small" type="button" data-cx="${esc(c.id)}">✕</button></td></tr>`).join('')}</tbody></table>
     <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" id="cdAdd">+ Card</button><button class="btn sm primary" type="button" id="cdSave">Save cards</button></div></div>
   <div class="card"><h3 style="margin-top:0">QuickBooks</h3>
-    <div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>GST paid (input tax credits) account</span><select id="stGst" style="max-width:280px">${glOpts(S.gstAcct, '–')}</select></div>
-    <div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>Accounts payable account (bills)</span><select id="stAp" style="max-width:280px">${glOpts(S.apAcct || 'Accounts Payable', '–')}</select></div>
+    <div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>GST paid (input tax credits) account</span><select id="stGst" style="max-width:280px">${glOpts(S.gstAcct, '–', true)}</select></div>
+    <div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>Accounts payable account (bills)</span><select id="stAp" style="max-width:280px">${glOpts(S.apAcct || 'Accounts Payable', '–', true)}</select></div>
     <label class="chk"><input type="checkbox" id="stAuto" ${S.gstAuto !== false ? 'checked' : ''}> Card charges include GST: work it out as 5/105 of each charge (change it on any line)</label>
     <label class="chk"><input type="checkbox" id="stCls" ${S.classJob ? 'checked' : ''}> Put the job code in QuickBooks’ Class (only if you use classes; otherwise it goes in the memo)</label></div>`;
   const parseList = txt => { const out = [];
@@ -273,7 +311,13 @@ function settings(B) {
     const rows = parseCsv(txt); if (rows.length > 1 && rows[0].length > 1) { const h = rows[0].map(x => x.toLowerCase()), iN = h.findIndex(x => /account|name/.test(x)), iT = h.findIndex(x => /type/.test(x)), iU = h.findIndex(x => /num|number|#/.test(x));
       if (iN >= 0) { rows.slice(1).forEach(r => { if ((r[iN] || '').trim()) out.push({ name: r[iN].trim(), type: iT >= 0 ? (r[iT] || '').trim() : '', num: iU >= 0 ? (r[iU] || '').trim() : '' }); }); return out; } }
     txt.split(/\r?\n/).map(l => l.trim()).filter(Boolean).forEach(l => { const m = l.match(/^(\d{3,6})\s*[-·:]?\s*(.+)$/); out.push(m ? { num: m[1], name: m[2].trim(), type: '' } : { name: l, type: '', num: '' }); }); return out; };
-  const setGl = l => { if (!l.length) return toast('No accounts found in that', 'bad'); saveSet({ gl: l }).then(() => { toast(`${l.length} accounts saved`); X.draw(); }); };
+  const setGl = raw => { if (!raw.length) return toast('No accounts found in that', 'bad');
+    // QuickBooks listing names look like "6000 · Repair & Maintenance"; the number is dropped. Sub-account names are kept exactly as QuickBooks has them ("Credit Card Payable:...A. Koch 6563").
+    const l = raw.map(a => { const m = String(a.name).match(/^([\d.]+)\s*·\s*(.*)$/); return { num: a.num || (m ? m[1] : ''), name: (m ? m[2] : a.name).trim(), type: a.type || '' }; }).filter(a => a.name);
+    const find = re => (l.find(a => re.test(a.name)) || {}).name || '', gc = { ...(A.set.glCat || {}) };
+    const pre = { 'Parts & repairs': /^repair/i, 'Fuel': /fuel expense - cogs/i, 'Salt, sand & ice melt': /direct material - snow/i, 'Shop supplies': /^shop supplies/i, 'Small tools': /small tools/i, 'Equipment rental': /equipment rental - cogs/i, 'Subcontractor': /^subcontractor expense/i, 'Safety & PPE': /health & safety/i, 'Office': /^office expense/i };
+    Object.entries(pre).forEach(([c, re]) => { if (!gc[c]) { const a = l.filter(codable).find(x => re.test(x.name)); if (a) gc[c] = a.name; } });
+    saveSet({ gl: l, glCat: gc, gstAcct: A.set.gstAcct || find(/gst/i), apAcct: A.set.apAcct || find(/^accounts payable$/i) }).then(() => { toast(`${l.length} accounts saved (${l.filter(codable).length} can be used for coding)`); X.draw(); }); };
   $('#glUp', B).onchange = async e => { const f = e.target.files[0]; if (f) setGl(parseList(await f.text())); };
   $('#glPaste', B).onclick = () => X.dialog('Paste GL accounts', '<textarea id="glT" rows="12" placeholder="5100 Repairs & Maintenance&#10;5200 Fuel&#10;…"></textarea>', [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { setGl(parseList($('#glT').value)); dd.close(); } }]);
   const clr = $('#glClr', B); if (clr) { let arm = false; clr.onclick = () => { if (!arm) { arm = true; clr.textContent = 'Tap again to clear'; return; } saveSet({ gl: [] }).then(() => X.draw()); }; }
