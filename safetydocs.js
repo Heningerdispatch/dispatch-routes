@@ -5,7 +5,7 @@
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
 import { putFile, fileURL, delFile } from './filestore.js';
 
-export const DOC_CATS = ['Safety manual', 'Policies', 'Safe operating procedures (SOPs)', 'Safe work practices (SWPs)', 'Hazard assessments', 'Emergency response', 'SDS sheets', 'Forms', 'Other'];
+export const DOC_CATS = ['Company certificates', 'Safety manual', 'Policies', 'Safe operating procedures (SOPs)', 'Safe work practices (SWPs)', 'Hazard assessments', 'Emergency response', 'SDS sheets', 'Forms', 'Other'];
 const DAYK = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dLong = k => k ? new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 
@@ -37,7 +37,30 @@ export const HSE_TOC = [
   [233, 'Vehicle Maintenance Inspection Checklist', S10], [235, 'Skid Steer / Loader Maintenance Inspection Checklist', S10], [237, 'Mower / Snow Blower Maintenance Inspection Checklist', S10],
   [238, 'Trimmer / Blower / Push Mower Maintenance Checklist', S10], [239, 'Pre-Use Inspection', S10], [240, 'Work Site Inspection Form', S10], [241, 'Worker Orientation Checklist', S10]];
 
-const D = { list: [], sigs: [], ctx: null };
+const D = { list: [], sigs: [], ctx: null, meta: {} };
+// Emergency contacts and useful links (meta/safety.contacts / .links). Starting values checked on the official sites, Dec 2026; edit them in the office.
+export const DEFAULT_CONTACTS = [
+  { name: 'Emergency: ambulance, fire, police', phone: '911', note: 'Call first if anyone is badly hurt' },
+  { name: 'Heninger Operations', phone: '403-453-1466', note: 'Report every incident and near miss' },
+  { name: 'Nearest hospital / clinic', phone: '', note: 'Fill in for the shop and main sites' },
+  { name: 'Alberta OHS Contact Centre', phone: '1-866-415-8690', note: 'Serious injuries and incidents must be reported to OHS' },
+  { name: 'WCB-Alberta', phone: '1-866-922-9221', note: 'Injury claims' },
+  { name: 'Poison & Drug Information (PADIS)', phone: '1-800-332-1414', note: '24/7, chemical exposures' },
+  { name: 'Health Link (nurse advice)', phone: '811', note: '' },
+  { name: 'Utility Safety Partners (locates)', phone: '1-800-242-3447', note: 'Before any ground disturbance' }];
+export const DEFAULT_LINKS = [
+  { t: 'Alberta OHS Act, Regulation and Code (searchable)', url: 'https://search-ohs-laws.alberta.ca' },
+  { t: 'OHS Act, regulation and code (Government of Alberta)', url: 'https://www.alberta.ca/ohs-act-regulation-code' },
+  { t: 'Report an OHS concern', url: 'https://www.alberta.ca/file-complaint-online' },
+  { t: 'WCB: report an injury (workers)', url: 'https://wcb.ab.ca/claims/report-an-injury/for-workers.html' },
+  { t: 'Submit a locate request (Utility Safety Partners)', url: 'https://utilitysafety.ca/wheres-the-line/submit-a-locate-request/' }];
+export const HSC_ROLES = ['Health & Safety Representative', 'Committee co-chair (workers)', 'Committee co-chair (employer)', 'Committee member (workers)', 'Committee member (employer)'];
+const contactsOf = m => (m && m.contacts) || DEFAULT_CONTACTS, linksOf = m => (m && m.links) || DEFAULT_LINKS, hscOf = m => (m && m.hsc) || {};
+export const hscRole = pid => hscOf(D.meta)[pid] ? hscOf(D.meta)[pid].role : '';
+const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
+// Company certificates (COR, Safety Fitness Certificate…) expiring within 60 days or expired.
+export const certsDue = () => D.list.filter(d => d.cat === 'Company certificates' && d.expires && d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.expires.localeCompare(b.expires));
+const isImg = d => /^image\//.test(d.ftype || '');
 const isCrew = p => !!p && (['crew', 'shop'].includes(p.group) || (!p.group && p.role !== 'admin'));
 const mustSign = (d, p) => !!p && p.active !== false && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)));
 const signedBy = (d, pid) => D.sigs.find(s => s.docId === d.id && s.ver === (d.ver || 1) && s.pid === pid);
@@ -47,13 +70,15 @@ export const docTodo = (people) => D.list.filter(d => d.sign && d.sign !== 'none
 export function initDocs(ctx) {
   D.ctx = ctx;
   ctx.unsubs.push(ctx.backend.watchList('sdocs', [], ds => { D.list = ds; if (['sdocs', 'sdash'].includes(ctx.tab())) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watch('meta/safety', m => { D.meta = m || {}; if (['sdocs', 'sdash', 'speople'].includes(ctx.tab())) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('sdocsigs', [], ss => { D.sigs = ss; if (['sdocs', 'sdash'].includes(ctx.tab())) ctx.draw(); }, () => {}));
 }
 export function docsTab(p) {
   const X = D.ctx, ppl = X.people().filter(x => x.active !== false);
-  const byCat = DOC_CATS.map(c => [c, D.list.filter(d => (d.cat || 'Other') === c).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
+  const byCat = DOC_CATS.filter(c => c !== 'Company certificates').map(c => [c, D.list.filter(d => (d.cat || 'Other') === c).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Safety documents</h2><p class="small muted" style="margin:2px 0 0">Everything here is on the HL crew app too (📘 button). Files are kept in the company database, so only people signed in to the apps can open them.</p></div>
-      <button class="btn primary" type="button" id="sdAdd">+ Add a document</button></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn">+ SDS sheets (pick many PDFs)<input type="file" id="sdSds" accept="application/pdf,.pdf" multiple hidden></label><button class="btn primary" type="button" id="sdAdd">+ Add a document</button></div></div>
+    ${infoCards(X)}
     ${byCat.length ? byCat.map(([c, l]) => `<div class="card"><h3 style="margin-top:0">${esc(c)}</h3><div class="tscroll"><table class="t"><thead><tr><th>Document</th><th>Version</th><th>Read & sign</th><th></th></tr></thead><tbody>
       ${l.map(d => { const need = ppl.filter(x => mustSign(d, x)), done = need.filter(x => signedBy(d, x.id));
         return `<tr><td><button class="link" type="button" data-sdopen="${d.id}"><b>${esc(d.title)}</b></button><div class="small muted">${d.pages ? d.pages + ' pages · ' : ''}${d.size ? (d.size / 1048576).toFixed(1) + ' MB' : ''}${(d.toc || []).length ? ` · ${d.toc.length} sections` : ''}</div></td>
@@ -63,6 +88,8 @@ export function docsTab(p) {
       : '<div class="card"><p class="muted" style="margin:0">No documents yet. Add the HSE manual first: it’s split into sections automatically so crews can jump straight to, say, “SOP 0014 Operating a Skid Steer”.</p></div>'}
     ${(() => { const todo = docTodo(ppl); return todo.length ? `<div class="card"><h3 style="margin-top:0">Haven’t read and signed yet (${todo.length})</h3><p class="small muted" style="margin-top:0">They see “📘 Read and sign” at the top of their HL crew app until they do.</p><ul class="tclist">${todo.map(({ d, p }) => `<li><b>${esc(p.name)}</b>: ${esc(d.title)}${d.signAt ? ` <span class="small muted">· asked ${esc(dLong(new Date(d.signAt).toISOString().slice(0, 10)))}</span>` : ''}</li>`).join('')}</ul></div>` : ''; })()}`;
   $('#sdAdd', p).onclick = () => docForm(null);
+  wireInfo(p, X);
+  $('#sdSds', p).onchange = e => bulkSds(X, [...e.target.files]);
   $$('[data-sdopen]', p).forEach(b => b.onclick = () => openViewer(X.backend, D.list.find(d => d.id === b.dataset.sdopen)));
   $$('[data-sdedit]', p).forEach(b => b.onclick = () => docForm(D.list.find(d => d.id === b.dataset.sdedit)));
 }
@@ -74,7 +101,8 @@ function docForm(d) {
     <label class="f" for="sdT">Title</label><input id="sdT" value="${esc((d && d.title) || '')}" placeholder="e.g. HSE Manual 2026">
     <div class="two"><div><label class="f" for="sdC">Kind</label><select id="sdC">${DOC_CATS.map(c => `<option ${((d && d.cat) || 'Safety manual') === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div><label class="f" for="sdD">Version date</label><input id="sdD" type="date" value="${esc((d && d.date) || DAYK())}"></div></div>
-    <label class="f" for="sdF">${d ? 'Replace with a new version (PDF, optional)' : 'File (PDF)'}</label><input id="sdF" type="file" accept="application/pdf,.pdf">
+    <label class="f" for="sdF">${d ? 'Replace with a new version (optional)' : 'File: PDF, or a photo (e.g. a certificate)'}</label><input id="sdF" type="file" accept="application/pdf,.pdf,image/*">
+    <label class="f" for="sdX">Expires (optional, e.g. a certificate)</label><input id="sdX" type="date" value="${esc((d && d.expires) || '')}">
     <label class="f" for="sdS">Read and sign</label><select id="sdS">${[['none', 'Not required'], ['all', 'Everyone must read and sign'], ['crew', 'Crew must read and sign']].map(([v, l]) => `<option value="${v}" ${((d && d.sign) || 'none') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <p class="small muted" style="margin:2px 0 8px">Uploading a new version asks everyone to read and sign again.</p>
     <details ${d && (d.toc || []).length ? '' : 'open'}><summary class="small"><b>Table of contents</b> (page | title, “# Section” lines group them)</summary><textarea id="sdTOC" rows="10" style="width:100%;font-family:ui-monospace,monospace;font-size:.8rem" placeholder="# 1. Policies&#10;3 | Message from the President&#10;4 | Health and Safety Policy">${esc(tocText(d && d.toc))}</textarea>
@@ -88,17 +116,18 @@ function docForm(d) {
         let toc = tocParse($('#sdTOC').value), extra = {};
         if (file) {
           const pr = $('#sdProg'), fid = X.backend.newId('sfiles'); pr.textContent = 'Reading the PDF…';
-          let pages = 0; try { const lib = await loadPdfjs(); const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; pages = pdf.numPages; } catch (e) {}
+          let pages = 0; if (!/^image\//.test(file.type)) try { const lib = await loadPdfjs(); const pdf = await lib.getDocument({ data: new Uint8Array(await file.arrayBuffer()) }).promise; pages = pdf.numPages; } catch (e) {}
           if (!toc.length && pages === 241 && /hse|safety/i.test(title + file.name)) toc = HSE_TOC;
           const r = await putFile(X.backend, fid, file, f => { pr.textContent = `Uploading… ${Math.round(f * 100)}%`; });
           if (d && d.fileId) delFile(X.backend, d.fileId, d.parts).catch(() => {});
-          extra = { fileId: fid, parts: r.parts, size: r.size, pages, ver: d ? (d.ver || 1) + 1 : 1, signAt: Date.now() };
+          extra = { fileId: fid, parts: r.parts, size: r.size, pages, ftype: file.type || 'application/pdf', ver: d ? (d.ver || 1) + 1 : 1, signAt: Date.now() };
         }
-        const sign = $('#sdS').value, data = { title, cat: $('#sdC').value, date: $('#sdD').value, sign, toc, ...extra, upd: Date.now(), updBy: X.me(), ...(d ? {} : { by: X.me(), at: Date.now() }) };
+        const sign = $('#sdS').value, data = { title, cat: $('#sdC').value, date: $('#sdD').value, expires: $('#sdX').value || null, sign, toc, ...extra, upd: Date.now(), updBy: X.me(), ...(d ? {} : { by: X.me(), at: Date.now() }) };
         if (d && sign !== 'none' && (d.sign || 'none') === 'none') data.signAt = Date.now();
         await X.backend.set('sdocs/' + ((d && d.id) || X.backend.newId('sdocs')), data, { merge: true }); dd.close(); toast(file ? `Saved${toc.length ? ` with ${toc.length} sections` : ''}` : 'Saved');
       } catch (e) { toast(errText(e), 'bad'); btns.forEach(b => b.disabled = false); }
     } }]);
+  if (d === null && docForm.preset) { const ps = docForm.preset; docForm.preset = null; $('#sdT').value = ps.title; $('#sdC').value = ps.cat; }
   $('#sdF').onchange = e => { file = e.target.files[0] || null; if (file && !$('#sdT').value.trim()) $('#sdT').value = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '); };
 }
 
@@ -111,6 +140,13 @@ function loadPdfjs() {
 }
 export async function openViewer(be, d, { page = 1, onSign = null } = {}) {
   if (!d) return;
+  if (isImg(d)) {   // a photo (e.g. a certificate): show it full screen
+    const ov = document.createElement('div'); ov.className = 'pdfv'; ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Close</button><b class="pdfvt">${esc(d.title)}</b></div><div class="pdfvp"><p class="muted">Opening…</p></div>${onSign ? '<div class="pdfvf"><button class="btn primary" type="button" data-s>✍️ I’ve read it: sign</button></div>' : ''}`;
+    document.body.appendChild(ov); document.body.style.overflow = 'hidden'; const close = () => { ov.remove(); document.body.style.overflow = ''; };
+    $('[data-x]', ov).onclick = close; const sb = $('[data-s]', ov); if (sb) sb.onclick = () => onSign(close);
+    try { const u = await fileURL(be, d.fileId); $('.pdfvp', ov).innerHTML = `<img src="${u}" alt="${esc(d.title)}" style="max-width:100%;background:#fff">`; } catch (e) { $('.pdfvp', ov).innerHTML = `<p class="muted">Couldn’t open it: ${esc(errText(e))}</p>`; }
+    return;
+  }
   const ov = document.createElement('div'); ov.className = 'pdfv'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-label', d.title);
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-pv="close">‹ Close</button><b class="pdfvt">${esc(d.title)}</b>
       <button class="btn sm" type="button" data-pv="toc">☰ Contents</button><span class="small pdfvn"></span><button class="btn sm" type="button" data-pv="out" aria-label="Smaller">−</button><button class="btn sm" type="button" data-pv="in" aria-label="Bigger">+</button></div>
@@ -176,6 +212,7 @@ export function startCrewDocs(ctx) {
   C.ctx = ctx; const host = document.getElementById('docbar'), btn = document.getElementById('docBtn');
   if (btn) btn.onclick = () => crewDocList();   // shown by the crew app when Safety is turned on for this person
   const u1 = ctx.backend.watchList('sdocs', [], ds => { C.list = ds; paint(); }, () => {});
+  const u3 = ctx.backend.watch('meta/safety', m => { C.meta = m || {}; }, () => {});
   const u2 = ctx.backend.watchList('sdocsigs', [['pid', '==', ctx.me()]], ss => { C.mine = Object.fromEntries(ss.map(s => [s.docId + '_' + s.ver, s])); paint(); }, () => {});
   function paint() {
     if (!host) return; const me = ctx.people().find(p => p.id === ctx.me());
@@ -183,12 +220,16 @@ export function startCrewDocs(ctx) {
     host.innerHTML = todo.length ? `<div class="wrap">${todo.map(d => { const late = d.signAt && Date.now() - d.signAt > 7 * 864e5; return `<button type="button" class="banner ${late ? 'bad' : 'info'} signask" data-dsign="${d.id}">📘 <b>${late ? 'Overdue: read and sign' : 'Read and sign'}</b> ${esc(d.title)} <span class="small">Tap to open ›</span></button>`; }).join('')}</div>` : '';
     $$('[data-dsign]', host).forEach(b => b.onclick = () => crewRead(C.list.find(d => d.id === b.dataset.dsign), true));
   }
-  return () => { u1(); u2(); if (host) host.innerHTML = ''; if (btn) btn.hidden = true; };
+  return () => { u1(); u2(); u3(); if (host) host.innerHTML = ''; if (btn) btn.hidden = true; };
 }
 function crewDocList() {
   const byCat = DOC_CATS.map(c => [c, C.list.filter(d => (d.cat || 'Other') === c).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
   const ov = document.createElement('div'); ov.className = 'pdfv';
-  ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety documents</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
+  const m = C.meta || {}, hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ p: C.ctx.people().find(x => x.id === pid), ...v })).filter(x => x.p);
+  ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
+    <h3 style="margin:14px 0 6px">🚨 Emergency contacts</h3><div class="ecl">${contactsOf(m).filter(c => c.phone).map(c => `<a class="ec" href="tel:${esc(telOf(c.phone))}"><b>${esc(c.name)}</b><span>${esc(c.phone)}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</a>`).join('')}</div>
+    ${hsc.length ? `<h3 style="margin:16px 0 6px">👷 Health & Safety ${hsc.some(x => /Committee/.test(x.role)) ? 'Committee' : 'Representative'}</h3><div class="ecl">${hsc.map(x => `<${x.p.phone ? `a href="tel:${esc(telOf(x.p.phone))}"` : 'div'} class="ec"><b>${esc(x.p.name)}</b><span>${esc(x.p.phone || '')}</span><small>${esc(x.role)}</small></${x.p.phone ? 'a' : 'div'}>`).join('')}</div>` : ''}
+    <h3 style="margin:16px 0 6px">🔗 Links</h3>${linksOf(m).map(l => `<a class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a>`).join('')}
     ${byCat.length ? byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" data-dopen="${d.id}">${esc(d.title)}${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}</button>`).join('')}`).join('') : '<p class="muted" style="margin-top:20px">No documents yet.</p>'}
     ${(() => { const m = C.list.find(d => (d.toc || []).length); return m ? `<h3 style="margin:18px 0 6px">Quick links: ${esc(m.title)}</h3><input id="cdQ" placeholder="Find a policy, SOP or SWP (e.g. skid steer)" style="margin-bottom:6px"><div id="cdL">${quick(m, '')}</div>` : ''; })()}</div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
@@ -222,3 +263,48 @@ function signPad(d, me, closeV) {
       catch (err) { toast(errText(err), 'bad'); } } });
 }
 void twoTap;
+
+/* ---------- Office: certificates, emergency contacts, links, H&S committee (Safety → Documents) ---------- */
+function infoCards(X) {
+  const m = D.meta || {}, certs = D.list.filter(d => d.cat === 'Company certificates').sort((a, b) => a.title.localeCompare(b.title)), today = DAYK();
+  const has = re => certs.some(d => re.test(d.title)), hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ pid, p: X.people().find(x => x.id === pid), ...v })).filter(x => x.p);
+  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">🏅 Company certificates</h3><div class="row" style="gap:6px">${has(/COR/i) ? '' : '<button class="btn sm" type="button" data-cert="Certificate of Recognition (COR)">+ COR certificate</button>'}${has(/fitness/i) ? '' : '<button class="btn sm" type="button" data-cert="Safety Fitness Certificate">+ Safety Fitness Certificate</button>'}<button class="btn sm" type="button" data-cert="">+ Other</button></div></div>
+      ${certs.length ? `<ul class="tclist">${certs.map(d => `<li><button class="link" type="button" data-sdopen="${d.id}"><b>${esc(d.title)}</b></button> ${d.expires ? `<span class="tag ${d.expires < today ? 'red' : d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10) ? 'amber' : 'green'}">${d.expires < today ? 'expired' : 'expires'} ${esc(dLong(d.expires))}</span>` : ''} <button class="link small" type="button" data-sdedit="${d.id}">Edit</button></li>`).join('')}</ul>` : '<p class="small muted" style="margin:6px 0 0">Upload a PDF or take a photo of each certificate. Add the expiry date to get a reminder on the Safety dashboard 60 days ahead.</p>'}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">🚨 Emergency contacts</h3><button class="btn sm" type="button" id="ecEdit">Edit</button></div>
+      <p class="small muted" style="margin:2px 0 6px">On the crew app under 📘, tap to call.</p><div class="ecl">${contactsOf(m).map(c => `<div class="ec"><b>${esc(c.name)}</b><span>${esc(c.phone || '—')}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</div>`).join('')}</div></div>
+    <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">🔗 Links (OH&S Act and more)</h3><button class="btn sm" type="button" id="lkEdit">Edit</button></div>
+      <ul class="tclist">${linksOf(m).map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a></li>`).join('')}</ul></div>
+    <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">👷 Health & Safety Committee / Representative</h3><button class="btn sm" type="button" id="hsAdd">+ Add a person</button></div>
+      ${hsc.length ? `<ul class="tclist">${hsc.sort((a, b) => HSC_ROLES.indexOf(a.role) - HSC_ROLES.indexOf(b.role)).map(x => `<li><b>${esc(x.p.name)}</b> · ${esc(x.role)}${x.since ? ` <span class="small muted">since ${esc(dLong(x.since))}</span>` : ''} <button class="link small" type="button" data-hsx="${x.pid}">Remove</button></li>`).join('')}</ul>` : '<p class="small muted" style="margin:6px 0 0">Nobody named yet. They show on the crew app under 📘 and on their employee profile.</p>'}</div>`;
+}
+function wireInfo(p, X) {
+  $$('[data-cert]', p).forEach(b => b.onclick = () => { docForm.preset = { title: b.dataset.cert, cat: 'Company certificates' }; docForm(null); });
+  const saveMeta = async (data, msg) => { try { await X.backend.set('meta/safety', data, { merge: true }); toast(msg || 'Saved'); } catch (e) { toast(errText(e), 'bad'); } };
+  $('#ecEdit', p).onclick = () => listEditor('Emergency contacts', contactsOf(D.meta), [['name', 'Who'], ['phone', 'Phone'], ['note', 'Note']], list => saveMeta({ contacts: list }), DEFAULT_CONTACTS);
+  $('#lkEdit', p).onclick = () => listEditor('Links', linksOf(D.meta), [['t', 'Name'], ['url', 'Web address']], list => saveMeta({ links: list.map(l => ({ ...l, url: /^https?:\/\//.test(l.url) ? l.url : 'https://' + l.url })) }), DEFAULT_LINKS);
+  $('#hsAdd', p).onclick = () => { const cur = hscOf(D.meta), ppl = X.people().filter(x => x.active !== false && !cur[x.id]).sort((a, b) => a.name.localeCompare(b.name));
+    X.dialog('Health & Safety Committee / Representative', `<label class="f" for="hsP">Employee</label><select id="hsP">${ppl.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
+      <label class="f" for="hsR">Role</label><select id="hsR">${HSC_ROLES.map(r => `<option>${esc(r)}</option>`).join('')}</select><label class="f" for="hsS">Since</label><input type="date" id="hsS" value="${DAYK()}">`,
+      [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', run: async dd => { const pid = $('#hsP').value; if (!pid) return; await saveMeta({ hsc: { ...cur, [pid]: { role: $('#hsR').value, since: $('#hsS').value } } }, 'Added'); dd.close(); } }]); };
+  $$('[data-hsx]', p).forEach(b => twoTap(b, 'Tap again to remove', () => { const cur = { ...hscOf(D.meta) }; delete cur[b.dataset.hsx]; saveMeta({ hsc: cur }, 'Removed'); }));
+}
+// Small editable list (rows of text fields) in a dialog.
+function listEditor(title, list, cols, save, defaults) {
+  const X = D.ctx; let rows = list.map(r => ({ ...r }));
+  const paint = d => { const b = $('#leB', d); b.innerHTML = rows.map((r, i) => `<div class="lerow">${cols.map(([k, l]) => `<input data-le="${i}|${k}" placeholder="${esc(l)}" value="${esc(r[k] || '')}" aria-label="${esc(l)}">`).join('')}<button class="link small" type="button" data-lex="${i}" aria-label="Remove">✕</button></div>`).join('');
+    $$('[data-le]', b).forEach(x => x.oninput = () => { const [i, k] = x.dataset.le.split('|'); rows[+i][k] = x.value; });
+    $$('[data-lex]', b).forEach(x => x.onclick = () => { rows.splice(+x.dataset.lex, 1); paint(d); }); };
+  const d = X.dialog(title, `<div id="leB"></div><div class="row" style="gap:8px;margin-top:8px"><button class="btn sm" type="button" id="leAdd">+ Add</button><button class="link small" type="button" id="leDef">Put back the starting list</button></div>`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => { await save(rows.filter(r => cols.some(([k]) => (r[k] || '').trim())).map(r => Object.fromEntries(cols.map(([k]) => [k, (r[k] || '').trim()])))); dd.close(); } }]);
+  $('#leAdd', d).onclick = () => { rows.push({}); paint(d); }; $('#leDef', d).onclick = () => { rows = defaults.map(r => ({ ...r })); paint(d); };
+  paint(d);
+}
+// Many SDS sheets at once: each PDF becomes its own document (title from the file name), under SDS sheets.
+async function bulkSds(X, files) {
+  if (!files.length) return; let n = 0;
+  for (const f of files) { toast(`Uploading SDS ${++n} of ${files.length}…`);
+    try { const fid = X.backend.newId('sfiles'), r = await putFile(X.backend, fid, f);
+      await X.backend.set('sdocs/' + X.backend.newId('sdocs'), { title: f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim(), cat: 'SDS sheets', date: DAYK(), sign: 'none', toc: [], fileId: fid, parts: r.parts, size: r.size, pages: 0, ftype: 'application/pdf', ver: 1, by: X.me(), at: Date.now(), upd: Date.now() });
+    } catch (e) { toast(`${f.name}: ${errText(e)}`, 'bad'); } }
+  toast(`${files.length} SDS sheet${files.length === 1 ? '' : 's'} added`);
+}

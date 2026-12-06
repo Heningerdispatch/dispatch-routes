@@ -480,3 +480,8 @@ tr.asgrp th { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); te
 .asphoto img { width: 100%; display: block }
 .asdoc { padding: 6px 0; border-bottom: 1px solid var(--line) } .asdoc:last-child { border-bottom: 0 } .asdoc .red { color: #b8323a; font-weight: 600 }
 @media (max-width: 600px) { .asdocs { grid-template-columns: 1fr } .asphoto { width: 100% } }
+/* Emergency contacts, H&S committee, docs extras */
+.ecl { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px }
+.ec { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; text-decoration: none }
+a.ec:active, a.ec:hover { border-color: var(--accent) } .ec span { font-size: 1.05rem; font-weight: 700; color: var(--accent) } .ec small { color: var(--muted); font-size: .78rem }
+.lerow { display: flex; gap: 6px; align-items: center; margin: 4px 0 } .lerow input { flex: 1; min-width: 0 }
