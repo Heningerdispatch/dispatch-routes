@@ -87,7 +87,8 @@ function loginView() {
 /* ---------- Data ---------- */
 function start() {
   S.me = S.ident.personId; S.tab = 'my';   // every sign-in opens on the person's own My day
-  S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
+  // Face ID unlock is for phones only: on a computer the office app keeps the normal sign-in.
+  if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
   S.unsubs.push(backend.watchList('events', [], es => {
     S.events = es.sort((a, b) => (b.startMs || 0) - (a.startMs || 0));
