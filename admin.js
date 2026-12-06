@@ -6,7 +6,7 @@ import {
 } from './common.js';
 import { initDocs, docsTab } from './safetydocs.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
-import { initAudit, auditTab } from './coraudit.js';
+import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
@@ -32,6 +32,7 @@ backend.onAuth(async user => {
   if (!user) return loginView();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (S.ident && S.ident.role === 'admin' && S.ident.active !== false) return start();
+  if (S.ident && S.ident.role === 'auditor') return import('./auditview.js').then(m => m.startAuditor(app, backend, S.ident)).catch(e => { app.innerHTML = `<div class="card"><p>${esc(errText(e))}</p></div>`; });
   // Signed in, but this login isn't linked to an office admin. Show what an admin needs to link it; the owner's very first setup lives behind a fold.
   app.innerHTML = `<div class="card" style="margin-top:20px"><h2>This login isn’t linked to the office yet</h2>
     <p>You’re signed in as <b>${esc(user.email || '')}</b>, but this login isn’t set up as an office admin.</p>
@@ -112,6 +113,7 @@ function start() {
   sctx.fleetStats = async (from, to) => { const lo = dayMs(from), hi = nextDay(to), act = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired'), ws = allWOs();
     const fin = ws.filter(w => w.work && w.work.at >= lo && w.work.at < hi);
     return { assets: act.length, withSvc: act.filter(a => a.svcNext || a.svcNextHrs || a.svcNextKm).length, done: fin.length, sched: fin.filter(w => w.kind === 'scheduled').length, open: ws.filter(w => !['done', 'closed', 'cancelled'].includes(w.status)).length }; };
+  sctx.auditNote = auditNote;
   initSafety(sctx); initDocs(sctx); initAudit(sctx);
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }

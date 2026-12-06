@@ -419,8 +419,12 @@ const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#1420
   .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}.opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px}.opts.c2{display:grid;grid-template-columns:1fr 1fr}
   .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;   // margin 0 hides the browser's own date/time and web address on the printout
 function printRec(r, blank = false) {
-  const def = FORM(r.type), d = r.data || {}, co = X.company() || {};
   const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.write(recDoc(r, blank)); w.document.close();
+}
+// The whole printable page for one form (also saved as a copy for the COR auditor).
+export function recDoc(r, blank = false) {
+  const def = FORM(r.type), d = r.data || {}, co = X.company() || {};
   const val = v => v ? esc(v) : blank ? '<span class="line"></span>' : '<span style="color:#9aa">–</span>';
   const fmt = (f, v) => f.t === 'date' ? val(dLong(v)) : f.t === 'time' ? val(t12s(v)) : `<span class="pre">${val(v)}</span>`;
   const img = (v, cls) => v ? `<span class="${cls}"><img src="${v}" alt=""></span>` : blank ? '<span class="line"></span>' : '<span style="color:#9aa">Not signed</span>';
@@ -459,11 +463,10 @@ function printRec(r, blank = false) {
   }
   flush();
   const by = blank ? 'Fill in by hand at the meeting, then enter it in the HL office app afterwards (Safety → Safety forms)' : r.byName ? `Entered by ${esc(r.byName)}` : '';
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
+  return (`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(def.name.toUpperCase())}</h1><div class="sub">${esc([r.title, dLong(recDate(r))].filter(Boolean).join(' · '))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
     ${html}<p class="foot">${by}${by ? '.' : ''}</p></section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
-  w.document.close();
 }
 
 // Safety meetings over the last 12 months: one row per month (red if none was held), attendance by person, open action items.
@@ -585,11 +588,13 @@ export function safetyDash(p) {
   const qz = quizPending(), docs = docTodo(X.people());
   const onsite = recs.filter(r => r.type === 'visitor' && !r.data.tout);
   const ytd = today().slice(0, 4) + '-01-01', mo = today().slice(0, 7), sM = corLocal(mo + '-01', today()), sY = corLocal(ytd, today());
+  const an = X.auditNote ? X.auditNote() : null;
   const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-sdgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
     <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(schOver.length, 'Scheduled safety items overdue', schOver.length ? 'red' : sch.some(x => x.st === 'soon') ? 'amber' : 'green', 'sched')}
       ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Meeting signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
-      ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${certsDue().length ? tile(certsDue().length, 'Company certificates expiring', certsDue().some(d => d.expires < today()) ? 'red' : 'amber', 'docs') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div></div>
+      ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${certsDue().length ? tile(certsDue().length, 'Company certificates expiring', certsDue().some(d => d.expires < today()) ? 'red' : 'amber', 'docs') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}</div>
+      ${an ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid ${an.red ? '#b8323a' : '#2f6b3a'};background:${an.red ? '#fdf1ec' : '#eef3ef'}"><span>📋 ${an.html}</span><button class="btn sm" type="button" data-sdgo="audit">COR audit ›</button></div>` : ''}</div>
     <div class="card" id="sd_sched"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety schedule</h3><button class="btn sm" type="button" id="sdSchedEdit">Change schedule</button></div>
       <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>What</th><th>How often</th><th>Last done</th><th>Next due</th><th></th></tr></thead><tbody>${sch.map(x => `<tr><td>${FORM(x.type).icon} ${esc(FORM(x.type).name)}</td><td>${esc((FREQ.find(f => f[0] === x.f) || [])[1] || '')}</td><td>${x.last ? esc(dLong(x.last)) : '<span class="muted">Never</span>'}</td>
         <td><span class="tag ${x.st === 'over' ? 'red' : x.st === 'soon' ? 'amber' : 'green'}">${x.st === 'ok' ? (x.f === 'year' ? 'Next by ' + esc(dLong(x.due)) : '✓ Done this ' + (x.f === 'quarter' ? 'quarter' : 'month')) : x.st === 'over' ? 'Overdue' + (x.f === 'year' && x.last ? ' since ' + esc(dLong(x.due)) : '') : 'Due by ' + esc(dLong(x.due))}</span></td>
@@ -610,7 +615,7 @@ export function safetyDash(p) {
       <p class="small muted" style="margin:6px 0 0">FLHA counts from the crew app and Nektar are on the COR stats page.</p></div>`;
   wireCommon(p);
   $$('[data-sdgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.sdgo;
-    if (g === 'cor') return X.go('scor'); if (g === 'docs') return X.go('sdocs');
+    if (g === 'cor') return X.go('scor'); if (g === 'audit') return X.go('saudit'); if (g === 'docs') return X.go('sdocs');
     const el = $('#sd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-sdnew]', p).forEach(b => b.onclick = () => { SF.draft = { id: null, type: b.dataset.sdnew, data: newData(FORM(b.dataset.sdnew)) }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); });
   $('#sdSchedEdit', p).onclick = () => { const sc = schedOf();
@@ -775,7 +780,7 @@ function printProfile(x, m) {
   w.document.close();
 }
 // Red badge on the Safety dashboard tab: follow-ups past due + signatures over 24 h + pre-use defects not fixed.
-export const safetyAlerts = () => SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + schedRows().filter(x => x.st === 'over').length + trainingDue().filter(x => x.late).length + SF.list.filter(r => r.type === 'incident' && ['WCB report overdue', 'New from crew: office to finish'].includes(incFlag(r.data || {}))).length;
+export const safetyAlerts = () => (X && X.auditNote && (X.auditNote() || {}).red ? 1 : 0) + SF.list.reduce((a, r) => a + actionsOf(r).filter(x => x.row.due && x.row.due < today()).length, 0) + lateSigs().length + schedRows().filter(x => x.st === 'over').length + trainingDue().filter(x => x.late).length + SF.list.filter(r => r.type === 'incident' && ['WCB report overdue', 'New from crew: office to finish'].includes(incFlag(r.data || {}))).length;
 // Addresses → edit a site: its work site inspections, and a button to start one with the site and its route crews filled in.
 export const inspectionsFor = siteId => SF.list.filter(r => r.type === 'site' && r.data && r.data.siteId === siteId).sort((a, b) => recDate(b).localeCompare(recDate(a)));
 export function inspectHTML(siteId) {
@@ -798,6 +803,16 @@ export function auditSafety(from, to) {
     quiz: quizState.results.filter(q => q.passed && inR(new Date(q.at).toISOString().slice(0, 10))).length,
     actions: recs.flatMap(r => actionsOf(r)).length,
     open: (r) => { SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); },
-    title: r => `${FORM(r.type).name}${r.title ? ': ' + r.title : ''}, ${dLong(recDate(r))}`, date: recDate };
+    title: r => `${FORM(r.type).name}${r.title ? ': ' + r.title : ''}, ${dLong(recDate(r))}`, date: recDate, doc: r => recDoc(r) };
 }
 export const RENEW_KINDS = RENEW;
+// Training & tickets for everyone active, as one printable page (a copy for the COR auditor).
+export function trainingDoc() {
+  const co = X.company() || {}, ppl = X.people().filter(p => p.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  const rows = ppl.map(p => { const cs = SF.certs.filter(c => c.pid === p.id).sort((a, b) => (a.kind || '').localeCompare(b.kind || ''));
+    return `<tr><td><b>${esc(p.name)}</b>${hscRole(p.id) ? '<br><small>' + esc(hscRole(p.id)) + '</small>' : ''}${(p.time || {}).hired ? '<br><small>Hired ' + esc(dLong(p.time.hired)) + '</small>' : ''}</td><td>${cs.length ? cs.map(c => `${esc(c.kind)}${c.issued ? ' · ' + esc(dLong(c.issued)) : ''}${c.expires ? ` · <span class="${c.expires < today() ? 'no' : ''}">expires ${esc(dLong(c.expires))}</span>` : ''}`).join('<br>') : '<span style="color:#9aa">None on file</span>'}</td>
+      <td>${(() => { const q = lastPass(p.id); return q ? 'Passed ' + esc(dLong(new Date(q.at).toISOString().slice(0, 10))) : ''; })()}</td></tr>`; }).join('');
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Training records</title><style>${PCSS}</style></head><body><section class="pg">
+    <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING &amp; TICKETS</h1><div class="sub">Active employees · ${esc(dLong(today()))}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
+    <table><thead><tr><th style="width:28%">Employee</th><th>Training, tickets &amp; certificates</th><th style="width:16%">Safety quiz</th></tr></thead><tbody>${rows}</tbody></table></section></body></html>`;
+}

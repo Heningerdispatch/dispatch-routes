@@ -6,7 +6,7 @@
 // Evidence items: { id, k: 'doc'|'page'|'file'|'link'|'note'|'form', aud (false = keep from auditor), ... }.
 import { $, $$, esc, toast, errText } from './common.js';
 import { ELEMENTS, ACSA_Q } from './coraudit-data.js';
-import { auditSafety } from './safetyforms.js';
+import { auditSafety, trainingDoc } from './safetyforms.js';
 import { auditDocs, manualDoc, openDoc, HSE_TOC } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
@@ -24,7 +24,7 @@ const qOf = n => { const d = A.doc; d.q = d.q || {}; return (d.q[n] = d.q[n] || 
 
 export function initAudit(ctx) {
   X = ctx;
-  ctx.unsubs.push(ctx.backend.watch('coraudit/main', d => { A.doc = d || { q: {}, custom: [] }; A.doc.q = A.doc.q || {}; A.doc.custom = A.doc.custom || []; A.ready = true; if (ctx.tab() === 'saudit' && !A.typing) ctx.draw(); }, e => { A.ready = true; A.err = errText(e); A.doc = { q: {}, custom: [] }; }));
+  ctx.unsubs.push(ctx.backend.watch('coraudit/main', d => { A.doc = d || { q: {}, custom: [] }; A.doc.q = A.doc.q || {}; A.doc.custom = A.doc.custom || []; A.ready = true; if ((ctx.tab() === 'saudit' && !A.typing) || ctx.tab() === 'sdash') ctx.draw(); }, e => { A.ready = true; A.err = errText(e); A.doc = { q: {}, custom: [] }; }));
 }
 let saveT = null;
 function save(now) {
@@ -105,12 +105,13 @@ export function auditTab(p) {
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">COR audit binder</h2>
       <p class="small muted" style="margin:2px 0 0">ACSA 2023 audit instrument: 10 elements, 108 questions. Each question shows where the proof already is in the app. Add your own documents, files and notes, mark it ready, and keep a practice score.</p></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="auSet">Audit settings</button><button class="btn sm" type="button" id="auInt">🖨 Interview prep</button><button class="btn sm primary" type="button" id="auPrint">🖨 Print binder</button></div></div>
-    <p class="small" style="margin:8px 0 0"><b>${d.type === 'maint' ? 'Maintenance year audit' : 'Certification (external) audit'}</b>${d.auditor ? ' · auditor: ' + esc(d.auditor) : ''} · records from ${esc(dLong(from))} to ${esc(dLong(to))}${A.busy ? ' · <span class="muted">loading crew app and fleet numbers…</span>' : ''}</p>
+    <p class="small" style="margin:8px 0 0"><b>${d.type === 'maint' ? 'Maintenance year audit' : 'Certification (external) audit'}</b>${d.audStart ? ' · ' + esc(dLong(d.audStart)) + (d.audEnd && d.audEnd !== d.audStart ? ' to ' + esc(dLong(d.audEnd)) : '') : ' · <span class="muted">audit dates not set</span>'}${d.auditor ? ' · auditor: ' + esc(d.auditor) : ''} · records from ${esc(dLong(from))} to ${esc(dLong(to))}${A.busy ? ' · <span class="muted">loading crew app and fleet numbers…</span>' : ''}</p>
     <div class="sdtiles" style="margin-top:10px"><div class="sdtile ${totReady === totAll ? 'green' : 'amber'}"><b>${totReady}/${totAll}</b><span>Questions ready</span></div>
       <div class="sdtile ${!els.some(e => e.scored) ? '' : pct >= need && !low.length ? 'green' : 'red'}"><b>${els.some(e => e.scored) ? pct + '%' : '–'}</b><span>Practice score (need ${need}%${d.type === 'maint' ? '' : ', no element under 50%'})</span></div>
       <div class="sdtile"><b>${got}/${avail}</b><span>Points</span></div></div>
     <div class="tscroll" style="margin-top:10px"><table class="t"><thead><tr><th>Element</th><th class="n">Ready</th><th class="n">Points</th><th class="n">Score</th></tr></thead><tbody>
       ${els.map(e => `<tr><td><button class="link" type="button" data-auel="${e.i}">${e.i + 1}. ${esc(e.n)}</button></td><td class="n">${e.ready}/${e.all}</td><td class="n">${e.got}/${e.avail}</td><td class="n">${e.scored ? `<span class="tag ${e.pct < 50 ? 'red' : e.pct < need ? 'amber' : 'green'}">${e.pct}%</span>` : '<span class="muted">–</span>'}</td></tr>`).join('')}</tbody></table></div></div>
+  ${accessCard()}
   <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap"><input type="search" id="auS" placeholder="Search questions" value="${esc(A.s)}" style="flex:1;min-width:160px">
     <select id="auF" style="width:auto">${[['all', 'All questions'], ['todo', 'Not ready yet'], ['D', 'Documentation'], ['I', 'Interview'], ['O', 'Observation']].map(([v, l]) => `<option value="${v}" ${A.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
     <button class="btn sm" type="button" id="auAll">${Object.values(A.open).some(Boolean) ? 'Close all' : 'Open all'}</button></div></div>
@@ -183,6 +184,7 @@ function wire(p, S, D) {
   $$('[data-aucdel]', p).forEach(b => { let armed = false; b.onclick = () => { if (!armed) { armed = true; b.textContent = 'Tap again to delete'; return; } const c = A.doc.custom.find(x => x.id === b.dataset.aucdel);
     (c.ev || []).filter(i => i.k === 'file').forEach(i => delFile(X.backend, i.fileId, i.parts).catch(() => {})); A.doc.custom = A.doc.custom.filter(x => x !== c); save(true); X.draw(); }; });
   $('#auSet', p).onclick = settings;
+  wireAccess(p);
   $('#auPrint', p).onclick = () => printBinder();
   $('#auInt', p).onclick = printInterviews;
 }
@@ -219,10 +221,12 @@ function settings() {
   const d = A.doc, [from, to] = range();
   X.dialog('Audit settings', `<label>Type of audit<select id="auTy"><option value="cert" ${d.type !== 'maint' ? 'selected' : ''}>Certification (external auditor): need 80%, no element under 50%</option><option value="maint" ${d.type === 'maint' ? 'selected' : ''}>Maintenance year (internal): need 60%</option></select></label>
     <label>Auditor (name and company)<input id="auAu" value="${esc(d.auditor || '')}"></label>
+    <div class="row" style="gap:8px"><label style="flex:1">Audit starts<input type="date" id="auAs" value="${esc(d.audStart || '')}"></label><label style="flex:1">Audit ends<input type="date" id="auAe" value="${esc(d.audEnd || '')}"></label></div>
+    <p class="small muted" style="margin-top:0">The safety dashboard counts down to the audit, and reminds you to turn off the auditor’s access when it’s over.</p>
     <div class="row" style="gap:8px"><label style="flex:1">Records from<input type="date" id="auFr" value="${esc(from)}"></label><label style="flex:1">to<input type="date" id="auTo" value="${esc(to)}"></label></div>
     <p class="small muted">The counts from the app (forms, FLHAs, inspections, work orders) use these dates. Auditors usually look at the last 12 months.</p>
     <p class="small muted" style="margin-bottom:0">Start over for next year: <button class="link small" type="button" id="auReset" style="color:#b8323a">clear every status, score and note</button> (attached documents stay).</p>`,
-    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { d.type = $('#auTy').value; d.auditor = $('#auAu').value.trim(); d.from = $('#auFr').value || ''; d.to = $('#auTo').value || ''; save(true); dd.close(); X.draw(); } }]);
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { d.type = $('#auTy').value; d.auditor = $('#auAu').value.trim(); d.from = $('#auFr').value || ''; d.to = $('#auTo').value || ''; d.audStart = $('#auAs').value || ''; d.audEnd = $('#auAe').value || (d.audStart || ''); save(true); dd.close(); X.draw(); } }]);
   let armed = false; $('#auReset').onclick = e => { if (!armed) { armed = true; e.target.textContent = 'Tap again: clears statuses, scores and notes'; return; }
     Object.values(d.q).forEach(q => { delete q.st; delete q.score; delete q.na; delete q.note; }); d.custom.forEach(c => { c.st = ''; c.note = ''; }); save(true); $('#dlg').close(); X.draw(); toast('Cleared for a new audit'); };
 }
@@ -259,4 +263,106 @@ function printInterviews() {
   const pages = LV.map(([l, re]) => { const qs = IQ.filter(q => re.test(q.lv)); return `<section class="pg page">${header('COR interview prep: ' + l, 'Questions the auditor may ask in person. Go over these at a safety meeting.', co)}
     <table><thead><tr><th style="width:44px">#</th><th>Question</th><th style="width:38%">Our answer / where it is</th></tr></thead><tbody>${qs.map(q => `<tr><td><b>${q.n}</b></td><td>${esc(q.q)}</td><td>${esc(((A.doc.q[q.n] || {}).note || '').slice(0, 300))}</td></tr>`).join('')}</tbody></table></section>`; }).join('');
   printDoc('COR interview prep', pages);
+}
+
+/* ---------- External auditor access ----------
+   The auditor gets their own sign-in (same office page). They only see a copy of this binder (audpack/main), the documents and files
+   attached to it, and copies of the attached safety forms (audforms/*). Items marked "office only" are left out, and so are our notes,
+   statuses and scores. The copy is refreshed with "Update the auditor's copy". Access ends on the date set, or when turned off. */
+const endOf = k => new Date(k + 'T23:59:59').getTime();
+const kOf = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function accessCard() {
+  const au = A.doc.auditors || [], pk = A.doc.packAt;
+  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h3 style="margin:0">External auditor access</h3>
+      <p class="small muted" style="margin:2px 0 0">You make the auditor a sign-in (their email and a password you give them). They sign in on the office page and see this binder read-only: the questions, where the proof is, and every item not marked “office only”. They don’t see notes, statuses, scores or anything else in the app.</p></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="auPack">${pk ? 'Update the auditor’s copy' : 'Make the auditor’s copy'}</button><button class="btn sm primary" type="button" id="auNew">+ Add an auditor</button></div></div>
+    <p class="small" style="margin:6px 0 0">${pk ? `Auditor’s copy last updated ${esc(new Date(pk).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}. Update it after you add or change evidence.` : '<span class="muted">No copy made yet. It is made when you add an auditor.</span>'}</p>
+    ${au.length ? `<div class="tscroll" style="margin-top:6px"><table class="t"><thead><tr><th>Auditor</th><th>Access until</th><th></th></tr></thead><tbody>${au.map(a => { const live = a.active && a.until > Date.now();
+      return `<tr><td><b>${esc(a.name || '')}</b><div class="small muted">${esc(a.email)}</div></td><td><span class="tag ${live ? 'green' : 'grey'}">${live ? esc(dLong(kOf(a.until))) : a.active ? 'Ended ' + esc(dLong(kOf(a.until))) : 'Turned off'}</span></td>
+        <td style="white-space:nowrap"><button class="btn sm" type="button" data-auaed="${a.uid}">Change date</button> <button class="btn sm" type="button" data-auaon="${a.uid}">${a.active ? 'Turn off' : 'Turn on'}</button> <button class="link small" type="button" data-auapw="${a.uid}">Show sign-in</button></td></tr>`; }).join('')}</tbody></table></div>` : ''}</div>`;
+}
+function wireAccess(p) {
+  const au = () => (A.doc.auditors = A.doc.auditors || []);
+  $('#auPack', p).onclick = () => publishPack();
+  $('#auNew', p).onclick = () => { const d0 = A.doc.audEnd ? new Date(A.doc.audEnd + 'T12:00') : new Date(Date.now() + 30 * 864e5); if (A.doc.audEnd) d0.setDate(d0.getDate() + 7); if (d0.getTime() < Date.now()) d0.setTime(Date.now() + 30 * 864e5);
+    const def = kOf(d0.getTime()), pw = 'HL-' + String(Math.floor(1000 + Math.random() * 9000)) + '-' + Array.from({ length: 4 }, () => 'abcdefghjkmnpqrstuvwxyz'[Math.floor(Math.random() * 23)]).join('');
+    X.dialog('Add an external auditor', `<label>Name and company<input id="aaN" placeholder="e.g. Pat Smith, ABC Safety Audits" value="${esc(A.doc.auditor || '')}"></label><label>Their email (this is their sign-in name)<input id="aaE" type="email" autocomplete="off"></label>
+      <label>Password you’ll give them<input id="aaP" value="${pw}" autocomplete="off"></label><label>Access until<input id="aaU" type="date" value="${def}"></label>
+      <p class="small muted" style="margin-bottom:0">Nothing is emailed. Tell them their email and this password, and to sign in at <b>${esc(new URL('admin.html', location.href).href)}</b>. You can look it up again here any time. Access stops on this date, or sooner if you turn it off.</p><div class="err" id="aaErr"></div>`,
+      [{ label: 'Cancel' }, { label: 'Add auditor', cls: 'primary', run: async dd => {
+        const name = $('#aaN').value.trim(), email = $('#aaE').value.trim().toLowerCase(), pass = $('#aaP').value.trim(), until = $('#aaU').value, err = $('#aaErr');
+        if (!name || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return err.textContent = 'Type their name and an email.';
+        if (pass.length < 6) return err.textContent = 'The password needs at least 6 characters.';
+        if (!until || endOf(until) < Date.now()) return err.textContent = 'Pick an end date in the future.';
+        err.textContent = 'Setting up…';
+        try {
+          const uid = await X.backend.createLogin(email, pass);
+          await X.backend.set('uids/' + uid, { role: 'auditor', active: true, until: endOf(until), name, email });
+          au().push({ uid, email, name, pw: pass, until: endOf(until), active: true, at: Date.now() }); await save(true);
+          await publishPack(true);
+          dd.close(); X.draw(); showLogin(au().find(x => x.uid === uid));
+        } catch (e) { err.textContent = /email-already-in-use/.test(e.code || e.message || '') ? 'That email already has a sign-in here. If it’s an auditor from before, turn them back on in the list instead.' : errText(e); }
+      } }]); };
+  $$('[data-auaon]', p).forEach(b => b.onclick = async () => { const a = au().find(x => x.uid === b.dataset.auaon); a.active = !a.active;
+    try { await X.backend.update('uids/' + a.uid, { active: a.active }); await save(true); toast(a.active ? 'Access turned on' : 'Access turned off'); X.draw(); } catch (e) { toast(errText(e), 'bad'); } });
+  $$('[data-auaed]', p).forEach(b => b.onclick = () => { const a = au().find(x => x.uid === b.dataset.auaed);
+    X.dialog('Access until', `<input type="date" id="aaU" value="${kOf(a.until)}">`, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => { const v = $('#aaU').value; if (!v) return; a.until = endOf(v);
+      try { await X.backend.update('uids/' + a.uid, { until: a.until }); await save(true); dd.close(); X.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]); });
+  $$('[data-auapw]', p).forEach(b => b.onclick = () => showLogin(au().find(x => x.uid === b.dataset.auapw)));
+}
+function showLogin(a) {
+  const url = new URL('admin.html', location.href).href, txt = `COR audit binder for Heninger Landscaping\nSign in at: ${url}\nEmail: ${a.email}\nPassword: ${a.pw || '(not saved)'}\nAccess until ${dLong(kOf(a.until))}`;
+  const d = X.dialog('Auditor sign-in', `<p style="margin-top:0"><b>${esc(a.name)}</b></p><div class="card" style="padding:10px;font-size:1.05rem;line-height:1.7">Sign in at: <b>${esc(url)}</b><br>Email: <b>${esc(a.email)}</b><br>Password: <b>${esc(a.pw || '(not saved)')}</b></div>
+    <p class="small muted">Access until ${esc(dLong(kOf(a.until)))}${a.active ? '' : ' (turned off now)'}. Give them this by text, email or on paper.</p>`,
+    [{ label: 'Copy', run: async () => { try { await navigator.clipboard.writeText(txt); toast('Copied'); } catch (e) { toast('Couldn’t copy. Select the text instead.', 'bad'); } } }, { label: 'Done', cls: 'primary' }]);
+  return d;
+}
+// For the safety dashboard: audit countdown, and a reminder to turn off the auditor's access once the audit is over.
+export function auditNote() {
+  const d = A.doc; if (!d) return null;
+  const t = today(), live = (d.auditors || []).filter(a => a.active && a.until > Date.now()), lines = [];
+  let red = false, ready = 0, all = 0; ELEMENTS.forEach((_, i) => { const e = elStats(i); ready += e.ready; all += e.all; });
+  if (d.audStart) {
+    const days = Math.round((new Date(d.audStart + 'T12:00') - new Date(t + 'T12:00')) / 864e5), end = d.audEnd || d.audStart, when = dLong(d.audStart) + (end !== d.audStart ? ' to ' + dLong(end) : '');
+    if (days > 0) lines.push(`<b>COR audit ${esc(when)}</b>: in ${days} day${days === 1 ? '' : 's'} · ${ready} of ${all} questions ready`);
+    else if (t <= end) lines.push(`<b>COR audit underway</b> (${esc(when)}) · ${ready} of ${all} questions ready`);
+    else if (live.length) { red = true; lines.push(`<b>The COR audit finished ${esc(dLong(end))}.</b> Turn off the auditor’s access: ${live.map(a => esc(a.name)).join(', ')}`); }
+  }
+  if (live.length && !red) lines.push(`Auditor access is on: ${live.map(a => `${esc(a.name)} until ${esc(dLong(kOf(a.until)))}`).join(', ')}`);
+  if (!lines.length) return null;
+  return { red, html: lines.join('<br>') };
+}
+// Build the auditor's copy: every question with its evidence (no notes, statuses or scores), the files they may open, and copies of the forms.
+async function publishPack(quiet) {
+  const [from, to] = range(), S = auditSafety(from, to), D = auditDocs(), d = A.doc, man = manualDoc();
+  let E = A.ext; if (!E) { const [c, f] = await Promise.all([X.corData ? X.corData(from, to).catch(() => null) : null, X.fleetStats ? X.fleetStats(from, to).catch(() => null) : null]); E = { c, f }; }
+  const files = new Set(), forms = new Map(); let training = false;
+  const fileItem = (o, fid) => { if (fid) files.add(fid); return o; };
+  const itemsOf = (x, autos) => { const hide = x.hide || [], out = [];
+    (autos || []).filter(t => !hide.includes(t)).forEach(t => { const l = autoLine(t, S, D, E); if (!l) return; const [k, v] = t.split(':');
+      if (k === 'm') out.push(man ? fileItem({ k: 'page', txt: l.txt, p: +v, fileId: man.fileId, ftype: man.ftype || 'application/pdf', title: man.title }, man.fileId) : { k: 'text', txt: l.txt });
+      else if (k === 'f') { const l2 = (S.byType[v] || []).slice().sort((a, b) => S.date(b).localeCompare(S.date(a))); l2.forEach(r => forms.set(r.id, r)); out.push({ k: 'forms', txt: l.txt, ids: l2.map(r => ({ id: r.id, t: S.title(r) })) }); }
+      else if (v === 'certs' || v === 'firstaid') { training = true; out.push({ k: 'snap', txt: l.txt, id: 'training', t: 'Training & tickets records' }); }
+      else out.push({ k: 'text', txt: l.txt }); });
+    (x.ev || []).filter(it => it.aud !== false).forEach(it => {
+      if (it.k === 'doc') { const dd = D.list.find(y => y.id === it.docId); if (dd) out.push(fileItem({ k: 'file', txt: '📄 ' + dd.title, fileId: dd.fileId, ftype: dd.ftype || 'application/pdf', title: dd.title }, dd.fileId)); }
+      else if (it.k === 'page') out.push(man ? fileItem({ k: 'page', txt: '📘 ' + itemText(it, D, S), p: +it.p, fileId: man.fileId, ftype: man.ftype || 'application/pdf', title: man.title }, man.fileId) : { k: 'text', txt: '📘 ' + itemText(it, D, S) });
+      else if (it.k === 'file') out.push(fileItem({ k: 'file', txt: '📎 ' + it.name, fileId: it.fileId, ftype: it.ftype, title: it.name }, it.fileId));
+      else if (it.k === 'link') out.push({ k: 'link', txt: '🔗 ' + (it.t || it.url), url: it.url });
+      else if (it.k === 'note') out.push({ k: 'text', txt: '✏️ ' + it.t });
+      else if (it.k === 'form') { const r = Object.values(S.byType).flat().find(y => y.id === it.formId); if (r) { forms.set(r.id, r); out.push({ k: 'forms', txt: '📋 ' + S.title(r), ids: [{ id: r.id, t: S.title(r) }] }); } } });
+    return out; };
+  const qs = ACSA_Q.map(q => { const x = d.q[q.n] || {}; return { n: q.n, q: q.q, m: q.m, pts: q.pts, lv: q.lv, el: +q.n.split('.')[0], na: !!x.na, items: x.na ? [] : itemsOf(x, q.ev) }; })
+    .concat(d.custom.map(c => ({ n: '', q: c.t, el: c.el, items: itemsOf(c, []) })));
+  toast('Making the auditor’s copy…');
+  try {
+    const old = (await X.backend.get('audpack/main').catch(() => null)) || {}, keep = [...forms.keys()].concat(training ? ['training'] : []);
+    let i = 0; for (const [id, r] of forms) { await X.backend.set('audforms/' + id, { t: S.title(r), html: S.doc(r).replace(/<script>[\s\S]*?<\/script>/, ''), at: Date.now() }); i++; }
+    if (training) await X.backend.set('audforms/training', { t: 'Training & tickets records', html: trainingDoc(), at: Date.now() });
+    for (const id of (old.forms || [])) if (!keep.includes(id)) await X.backend.del('audforms/' + id).catch(() => {});
+    const co = X.company() || {};
+    await X.backend.set('audpack/main', { co: { name: co.name || 'Heninger Landscaping', address: co.address || '', phone: co.phone || '' }, type: d.type || 'cert', from, to, elements: ELEMENTS, qs, files: [...files], forms: keep, at: Date.now() });
+    d.packAt = Date.now(); await save(true);
+    if (!quiet) toast(`Auditor’s copy updated: ${qs.length} questions, ${files.size} files, ${keep.length} forms`); X.draw();
+  } catch (e) { toast('Couldn’t make the auditor’s copy: ' + errText(e), 'bad'); throw e; }
 }
