@@ -976,3 +976,6 @@ export function trendData(year, ext) {
       orient: ppl.filter(p => SF.list.some(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === (p.name || '').trim().toLowerCase())).length, quiz: ppl.filter(p => lastPass(p.id)).length } };
 }
 export const COR_LISTS = () => ({ COR_INC, COR_ACT });
+// For the shared calendar: safety forms coming due, and tickets/certificates expiring.
+export const safetyDue = () => schedRows().map(x => ({ date: x.due, title: `${FORM(x.type).name} due`, over: x.st === 'over', done: x.st === 'ok' }));
+export const certExpiries = () => { const act = X.people().filter(p => p.active !== false); return SF.certs.filter(c => c.expires && act.some(p => p.id === c.pid)).map(c => ({ date: c.expires, pid: c.pid, kind: c.kind })); };

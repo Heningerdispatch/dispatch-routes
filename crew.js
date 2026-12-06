@@ -9,6 +9,7 @@ import { startCrewSign } from './safetyforms.js';
 import { startCrewDocs } from './safetydocs.js';
 import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
+import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
 import { groupsCfg, canUse } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
@@ -119,6 +120,7 @@ function startWatches() {
   S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
+  S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });

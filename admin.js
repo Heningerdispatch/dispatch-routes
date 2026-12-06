@@ -9,6 +9,12 @@ import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initAcct, acctTab } from './accounting.js';
+import { initMyDay, myDayTab, calTab } from './myday.js';
+import { startLock } from './applock.js';
+import { safetyDue, certExpiries } from './safetyforms.js';
+import { auditDates } from './coraudit.js';
+import { onbFirstDays } from './onboarding.js';
+import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
 import { onbFacts } from './safetyforms.js';
@@ -80,7 +86,8 @@ function loginView() {
 
 /* ---------- Data ---------- */
 function start() {
-  S.me = S.ident.personId;
+  S.me = S.ident.personId; S.tab = 'my';   // every sign-in opens on the person's own My day
+  S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
   S.unsubs.push(backend.watchList('events', [], es => {
     S.events = es.sort((a, b) => (b.startMs || 0) - (a.startMs || 0));
@@ -99,6 +106,8 @@ function start() {
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, draw, dialog });
+  initMyDay({ backend, unsubs: S.unsubs, me: () => S.me, person: meP, tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
+    tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
@@ -208,6 +217,7 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // Side menu: one entry per module; the module's pages show as tabs across the top. The first page is the module's home.
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
+  { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar']] },
   { k: 'snow', icon: '🗺️', label: 'Dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['rep:Snow & sites', 'Reports']] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
@@ -242,7 +252,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -3086,4 +3096,40 @@ function data(p) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(all, null, 1)], { type: 'application/json' }));
     a.download = `dispatch-routes-backup-${new Date().toISOString().slice(0, 10)}.json`; a.click();
   };
+}
+
+/* ---------- My day: what each module needs from this person ---------- */
+function myPins() {
+  const g = groupOf(S.gcfg || groupsCfg(null), meP()).id, all = navMods().flatMap(m => m.tabs.map(([k]) => k));
+  const want = { ops: ['dash', 'events', 'time', 'wo', 'fdash'], office: ['time', 'contracts', 'podash', 'sdash', 'people'], cfo: ['podash', 'poacct', 'contracts'], owner: ['dash', 'podash', 'fdash', 'sdash', 'time'], shop: ['wo', 'fdash', 'po'] }[g] || ['dash', 'events'];
+  return want.filter(k => all.includes(k));
+}
+function myFlags() {
+  const out = [], add = (n, label, go, color) => { if (n) out.push({ n, label, go, color }); };
+  if (running().length) add(running().length, `Snow event${running().length > 1 ? 's' : ''} running`, 'dash', 'blue');
+  if (modOk('time')) { const t = timeFlags(); if (t) { add(t.review, 'Time clock items to review', 'time', 'amber'); add(t.lreq, 'Time-off requests', 'time:off', 'amber'); add(t.stale, 'Clocked in over 14 hours', 'time', 'red'); } }
+  if (modOk('po')) { add(poBadge(), 'POs waiting for your approval', 'po', 'amber'); const g = groupOf(S.gcfg || groupsCfg(null), meP());
+    if (g.poBooks) add(allPOs().filter(p => p.status === 'received' && p.pay !== 'card').length, 'Bills to enter in QuickBooks', 'poacct', 'amber'); }
+  if (modOk('assets')) { add(allWOs().filter(w => w.status === 'new').length, 'New work orders', 'wo', 'amber');
+    add(assetList().filter(a => a.active !== false && /non operational/i.test(a.status || '')).length, 'Units out of service', 'fdash', 'red'); }
+  if (modOk('sforms')) { add(safetyAlerts(), 'Safety items overdue or due', 'sdash', 'red'); }
+  return out;
+}
+function mySnow() {
+  const r = running(); if (!r.length) return '';
+  return `<div class="card" style="border-left:5px solid #1d5fa8"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>❄️ ${r.map(e => esc(e.name || 'Snow event')).join(', ')}</b><div class="small muted">running since ${esc(day(r[0].startMs))} ${esc(t12(r[0].startMs))}</div></div><button class="btn primary" type="button" data-go="dash">Live dashboard ›</button></div></div>`;
+}
+function myCal(from, to) {
+  const out = [], inR = k => k && k >= from && k <= to, pn2 = id => pname(id) || '';
+  const ymdK = v => !v ? '' : typeof v === 'number' ? new Date(v).toISOString().slice(0, 10) : String(v).slice(0, 10);
+  if (modOk('time')) { const { leave, lreq } = timeLeaveAll();
+    leave.filter(l => inR(l.day)).forEach(l => out.push({ date: l.day, title: `${pn2(l.personId)}: ${LEAVE_K[l.kind] || 'Off'}`, src: l.kind === 'sick' ? 'sick' : 'off', go: 'time:off' }));
+    lreq.filter(r => r.status === 'pending').forEach(r => { for (let k = r.from; k && k <= (r.to || r.from); ) { if (inR(k)) out.push({ date: k, title: `${pn2(r.personId)}: asked for time off`, src: 'off', go: 'time:off' }); const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + 1); k = d.toISOString().slice(0, 10); if (out.length > 2000) break; } }); }
+  [...new Set([from.slice(0, 4), to.slice(0, 4)])].flatMap(y => hols(+y)).filter(h => inR(h.k)).forEach(h => out.push({ date: h.k, title: h.name, src: 'hol' }));
+  if (modOk('sforms')) { safetyDue().filter(x => !x.done && inR(x.date)).forEach(x => out.push({ date: x.date, title: x.title, src: 'safety', go: 'sdash' }));
+    const a = auditDates(); if (a) for (let k = a.start; k <= a.end; ) { if (inR(k)) out.push({ date: k, title: 'COR audit', src: 'audit', go: 'saudit' }); const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + 1); k = d.toISOString().slice(0, 10); }
+    certExpiries().filter(c => inR(c.date)).forEach(c => out.push({ date: c.date, title: `${pn2(c.pid)}: ${c.kind} expires`, src: 'tickets', go: 'speople' }));
+    onbFirstDays().filter(o => inR(o.date)).forEach(o => out.push({ date: o.date, title: `First day: ${pn2(o.pid)}`, src: 'hire', go: 'speople' })); }
+  if (modOk('assets')) assetList().filter(a => a.active !== false).forEach(a => { [['insExp', 'insurance expires'], ['regExp', 'registration expires'], ['svcNext', 'service due']].forEach(([f, l]) => { const k = ymdK(a[f]); if (inR(k)) out.push({ date: k, title: `${a.unit}: ${l}`, src: 'fleet', go: 'fdash' }); }); });
+  return out;
 }

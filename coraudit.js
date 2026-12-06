@@ -379,3 +379,4 @@ async function publishPack(quiet) {
 
 // The binder's practice status, score and note for a question (shown to the internal auditors).
 export function binderNote(n) { const q = A.doc && A.doc.q && A.doc.q[n]; if (!q) return null; return { st: q.na ? 'N/A' : (ST[q.st || ''] || [''])[0], score: q.score, note: q.note || '' }; }
+export const auditDates = () => (A.doc && A.doc.audStart ? { start: A.doc.audStart, end: A.doc.audEnd || A.doc.audStart } : null);

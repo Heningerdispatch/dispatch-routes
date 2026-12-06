@@ -1262,3 +1262,13 @@ function printSheets(rows) {
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Timesheets ${esc(P.days[0])}</title><style>${PRINT_CSS}.tot{width:55%;margin-left:auto}.appr{margin-top:18px;padding-top:8px;border-top:1px solid #dde3e8}@page{size:portrait}body{max-width:780px;margin:0 auto}</style></head><body>${rows.map(page).join('')}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
+
+// For "My day": what's waiting in the Time Clock, and leave for the shared calendar.
+export function timeFlags() {
+  if (!T.P) return null;
+  const reqs = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.req && p.req.ok == null && p.status !== 'deleted').length;
+  const outs = T.punches.filter(outPending).length, stale = T.open.filter(o => Date.now() - o.inMs > 14 * HR).length;
+  const faces = T.faces.filter(f => f.desc && !f.checked).length, devs = T.devs.filter(d => d.ask && d.ask.id !== d.dev).length, lreq = T.lreq.filter(r => r.status === 'pending').length;
+  return { review: reqs + outs + faces + devs, stale, lreq, onNow: T.open.filter(o => Date.now() - o.inMs <= 14 * HR).length };
+}
+export const timeLeaveAll = () => ({ leave: T.yleave || [], lreq: T.lreq || [] });

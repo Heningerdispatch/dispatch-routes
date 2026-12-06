@@ -256,3 +256,4 @@ function crewSteps(ctx, getO, steps) {
   }
   paint();
 }
+export const onbFirstDays = () => Object.values(O.list).filter(o => o.first && o.first.start).map(o => ({ pid: o.id, date: o.first.start }));

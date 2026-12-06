@@ -1,0 +1,131 @@
+// "My day": each office user's home page, and the shared office calendar.
+// My day: flags from every module they can use (built by admin.js), their own recurring task list, shortcuts, and today/this week from the calendar.
+//   mytasks/{personId} = { tasks: [{ id, t, freq: 'daily'|'weekly'|'monthly'|'once', wd, md, due, link }], done: { taskId: periodKey }, pins: [tab] }
+// Calendar: office events (calev/{id} = { title, date, end, time, notes, kind, by, at }) plus items pulled from the modules
+//   (time off and sick days, stat holidays, safety due dates, audits, expiring tickets and papers, service due, new hires' first days).
+import { $, $$, esc, toast, errText } from './common.js';
+
+let X = null;
+const M = { mine: null, ev: [], mon: null, off: {}, sel: '' };
+const pad = n => String(n).padStart(2, '0');
+const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const today = () => ymd(new Date());
+const addD = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d); };
+const dLong = k => new Date(k + 'T12:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+const nid = () => Math.random().toString(36).slice(2, 9);
+const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const FREQ = [['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['once', 'Once (by a date)']];
+export const SRC = { ev: ['Office events', '#1d5fa8'], off: ['Time off', '#7a4cc2'], sick: ['Sick days', '#b8323a'], hol: ['Stat holidays', '#c96a12'], safety: ['Safety due', '#2f6b3a'], audit: ['COR audit', '#2f6b3a'], tickets: ['Tickets & certificates', '#8a6d1d'], fleet: ['Fleet papers & service', '#4a5a68'], hire: ['New hires', '#0f7d7d'] };
+
+export function initMyDay(ctx) {
+  X = ctx;
+  try { M.off = JSON.parse(localStorage.getItem('hl-cal-off') || '{}'); } catch (e) { M.off = {}; }
+  ctx.unsubs.push(ctx.backend.watch('mytasks/' + ctx.me(), d => { M.mine = d || { tasks: [], done: {}, pins: [] }; if (['my'].includes(ctx.tab()) && !M.typing) ctx.draw(); }, () => { M.mine = { tasks: [], done: {}, pins: [] }; }));
+  ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));
+}
+const mine = () => M.mine || { tasks: [], done: {}, pins: [] };
+async function saveMine(patch) { M.mine = { ...mine(), ...patch }; try { await X.backend.set('mytasks/' + X.me(), M.mine); } catch (e) { toast(errText(e), 'bad'); } X.draw(); }
+
+/* ---------- Tasks ---------- */
+const monday = k => { const d = new Date(k + 'T12:00'), w = (d.getDay() + 6) % 7; d.setDate(d.getDate() - w); return ymd(d); };
+function periodOf(t, k) {   // the key for "this time round", or null if it isn't due on day k
+  const d = new Date(k + 'T12:00');
+  if (t.freq === 'daily') return k;
+  if (t.freq === 'weekdays') return d.getDay() % 6 ? k : null;
+  if (t.freq === 'weekly') return 'w' + monday(k);
+  if (t.freq === 'monthly') return k.slice(0, 7);
+  return 'once';
+}
+// Today's list: daily ones, this week's and this month's until done (shown from their weekday / day of month on), and one-offs until done.
+function todays() {
+  const k = today(), d = new Date(k + 'T12:00'), dn = mine().done || {};
+  return (mine().tasks || []).map(t => { const p = periodOf(t, k); if (!p) return null;
+    if (t.freq === 'weekly' && t.wd != null && (d.getDay() + 6) % 7 < (+t.wd + 6) % 7 && dn[t.id] !== p) return null;
+    if (t.freq === 'monthly' && t.md && d.getDate() < +t.md && dn[t.id] !== p) return null;
+    if (t.freq === 'once' && dn[t.id] === 'once' && dn[t.id + '_at'] && dn[t.id + '_at'] < k) return null;
+    const late = t.freq === 'once' && t.due && t.due < k && dn[t.id] !== p;
+    return { t, p, done: dn[t.id] === p, late }; }).filter(Boolean);
+}
+function taskForm(t) {
+  const tabs = X.tabs();
+  X.dialog(t ? 'Task' : 'Add a task', `<label>Task<input id="tkT" value="${esc((t && t.t) || '')}" placeholder="e.g. Approve timesheets"></label>
+    <div class="two"><label>How often<select id="tkF">${FREQ.map(([v, l]) => `<option value="${v}" ${((t && t.freq) || 'daily') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      <label id="tkWl">On<select id="tkW">${WD.map((w, i) => `<option value="${i}" ${(t && +t.wd === i) || (!t && i === 1) ? 'selected' : ''}>${w}</option>`).join('')}</select></label>
+      <label id="tkMl">Day of the month<input type="number" id="tkM" min="1" max="28" value="${esc((t && t.md) || 1)}"></label><label id="tkDl">By<input type="date" id="tkD" value="${esc((t && t.due) || '')}"></label></div>
+    <label>Opens (optional)<select id="tkL"><option value="">–</option>${tabs.map(([k, l]) => `<option value="${esc(k)}" ${(t && t.link) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`,
+    [...(t ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: dd => { saveMine({ tasks: mine().tasks.filter(x => x.id !== t.id) }); dd.close(); } }] : []), { label: 'Cancel' },
+     { label: 'Save', cls: 'primary', run: dd => { const v = $('#tkT').value.trim(); if (!v) return toast('Say what the task is', 'bad');
+       const r = { id: (t && t.id) || nid(), t: v, freq: $('#tkF').value, wd: +$('#tkW').value, md: +$('#tkM').value || 1, due: $('#tkD').value, link: $('#tkL').value };
+       saveMine({ tasks: t ? mine().tasks.map(x => x.id === t.id ? r : x) : [...(mine().tasks || []), r] }); dd.close(); } }]);
+  const sh = () => { const f = $('#tkF').value; $('#tkWl').hidden = f !== 'weekly'; $('#tkMl').hidden = f !== 'monthly'; $('#tkDl').hidden = f !== 'once'; }; $('#tkF').onchange = sh; sh();
+}
+
+/* ---------- My day ---------- */
+export function myDayTab(p) {
+  const me = X.person() || {}, hr = new Date().getHours(), first = (me.name || '').split(' ')[0];
+  const flags = X.flags(), td = todays(), week = items(today(), addD(today(), 7)).filter(i => !M.off[i.src]), pins = mine().pins || [], tabs = X.tabs();
+  const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
+  p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
+  ${disp}
+  <div class="card"><h3 style="margin-top:0">Needs you</h3>${flags.length ? `<div class="sdtiles">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:0">Nothing waiting on you right now. 👍</p>'}</div>
+  <div class="mdgrid"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">My tasks</h3><button class="btn sm" type="button" id="tkAdd">+ Task</button></div>
+      ${td.length ? `<ul class="mdtasks">${td.map(x => `<li class="${x.done ? 'done' : ''}"><label class="chk"><input type="checkbox" data-tk="${x.t.id}" ${x.done ? 'checked' : ''}> <span>${esc(x.t.t)}</span></label>
+        <span class="small muted">${x.t.freq === 'daily' || x.t.freq === 'weekdays' ? '' : x.t.freq === 'weekly' ? 'this week' : x.t.freq === 'monthly' ? 'this month' : x.t.due ? (x.late ? '<b style="color:#b8323a">was due ' + esc(dLong(x.t.due)) + '</b>' : 'by ' + esc(dLong(x.t.due))) : ''}</span>
+        ${x.t.link ? `<button class="link small" type="button" data-go="${esc(x.t.link)}">open ›</button>` : ''}<button class="link small" type="button" data-tke="${x.t.id}" aria-label="Edit">✎</button></li>`).join('')}</ul>` : '<p class="muted small">No tasks for today. Add the daily, weekly and monthly things you do so they remind you.</p>'}
+      ${(mine().tasks || []).length > td.length ? `<details><summary class="small">All my tasks (${mine().tasks.length})</summary><ul class="tclist">${mine().tasks.map(t => `<li>${esc(t.t)} <span class="small muted">${esc((FREQ.find(f => f[0] === t.freq) || [])[1] || '')}${t.freq === 'weekly' ? ', ' + WD[t.wd || 0] : t.freq === 'monthly' ? ', day ' + (t.md || 1) : ''}</span> <button class="link small" type="button" data-tke="${t.id}">edit</button></li>`).join('')}</ul></details>` : ''}</div>
+    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
+      ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${(pins.length ? pins : X.defaultPins()).map(k => { const t = tabs.find(x => x[0] === k); return t ? `<button class="btn" type="button" data-go="${esc(k)}">${esc(t[1])}</button>` : ''; }).join('')}</div></div>`;
+  $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
+  $('#tkAdd', p).onclick = () => taskForm(null);
+  $$('[data-tke]', p).forEach(b => b.onclick = () => taskForm(mine().tasks.find(t => t.id === b.dataset.tke)));
+  $$('[data-tk]', p).forEach(c => c.onchange = () => { const x = td.find(y => y.t.id === c.dataset.tk), dn = { ...(mine().done || {}) }; if (c.checked) { dn[x.t.id] = x.p; dn[x.t.id + '_at'] = today(); } else { delete dn[x.t.id]; delete dn[x.t.id + '_at']; } saveMine({ done: dn }); });
+  $('#pnEdit', p).onclick = () => { const cur = pins.length ? pins : X.defaultPins();
+    X.dialog('Shortcuts on My day', `<div class="sfopts">${tabs.map(([k, l]) => `<label class="chk"><input type="checkbox" data-pn="${esc(k)}" ${cur.includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`,
+      [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { saveMine({ pins: $$('[data-pn]').filter(c => c.checked).map(c => c.dataset.pn) }); dd.close(); } }]); };
+}
+
+/* ---------- Calendar ---------- */
+function items(from, to) {
+  const ev = M.ev.filter(e => (e.end || e.date) >= from && e.date <= to).flatMap(e => { const out = []; for (let k = e.date < from ? from : e.date; k <= (e.end || e.date) && k <= to; k = addD(k, 1)) out.push({ date: k, title: e.title, time: k === e.date ? e.time : '', src: 'ev', id: e.id }); return out; });
+  return [...ev, ...(X.calItems ? X.calItems(from, to) : [])].filter(i => SRC[i.src]).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.src.localeCompare(b.src));
+}
+export function calTab(p) {
+  const base = M.mon || today().slice(0, 7), first = new Date(base + '-01T12:00'), start = addD(base + '-01', -((first.getDay() + 6) % 7));
+  const days = Array.from({ length: 42 }, (_, i) => addD(start, i)), all = items(days[0], days[41]).filter(i => !M.off[i.src]);
+  const by = {}; all.forEach(i => { (by[i.date] = by[i.date] || []).push(i); });
+  const t = today(), sel = M.sel || t, selL = by[sel] || [];
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div class="row" style="gap:6px;align-items:center"><button class="btn sm" type="button" id="cmP" aria-label="Previous month">‹</button><h2 style="margin:0;min-width:180px;text-align:center">${esc(first.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' }))}</h2><button class="btn sm" type="button" id="cmN" aria-label="Next month">›</button><button class="btn sm" type="button" id="cmT">Today</button></div>
+      <button class="btn sm primary" type="button" id="ceAdd">+ Event</button></div>
+    <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:8px">${Object.entries(SRC).map(([k, [l, c]]) => `<label class="chk small calsrc"><input type="checkbox" data-src="${k}" ${M.off[k] ? '' : 'checked'}> <span class="mddot" style="background:${c}"></span>${esc(l)}</label>`).join('')}</div></div>
+  <div class="card calcard"><div class="calgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="calh">${d}</div>`).join('')}
+    ${days.map(k => { const l = by[k] || []; return `<button type="button" class="calday ${k.slice(0, 7) !== base ? 'other' : ''} ${k === t ? 'today' : ''} ${k === sel ? 'sel' : ''}" data-day="${k}"><span class="caln">${+k.slice(8)}</span>
+      ${l.slice(0, 3).map(i => `<span class="calchip" style="background:${SRC[i.src][1]}">${esc(i.title)}</span>`).join('')}${l.length > 3 ? `<span class="small muted">+${l.length - 3} more</span>` : ''}</button>`; }).join('')}</div></div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(new Date(sel + 'T12:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }))}</h3><button class="btn sm" type="button" id="ceAddDay">+ Event this day</button></div>
+    ${selL.length ? `<ul class="mdcal">${selL.map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span>${i.time ? '<b>' + esc(i.time) + '</b> ' : ''}${esc(i.title)} <span class="small muted">${esc(SRC[i.src][0])}</span></span>${i.id ? ` <button class="link small" type="button" data-ev="${i.id}">edit</button> <button class="link small" type="button" data-ics="${i.id}">📅 add to my calendar</button>` : i.go ? ` <button class="link small" type="button" data-go="${esc(i.go)}">open ›</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Nothing this day.</p>'}</div>`;
+  const mv = n => { const d = new Date(base + '-15T12:00'); d.setMonth(d.getMonth() + n); M.mon = ymd(d).slice(0, 7); X.draw(); };
+  $('#cmP', p).onclick = () => mv(-1); $('#cmN', p).onclick = () => mv(1); $('#cmT', p).onclick = () => { M.mon = null; M.sel = ''; X.draw(); };
+  $$('[data-src]', p).forEach(c => c.onchange = () => { M.off[c.dataset.src] = !c.checked; try { localStorage.setItem('hl-cal-off', JSON.stringify(M.off)); } catch (e) {} X.draw(); });
+  $$('[data-day]', p).forEach(b => b.onclick = () => { M.sel = b.dataset.day; X.draw(); });
+  $('#ceAdd', p).onclick = () => evForm(null, sel); $('#ceAddDay', p).onclick = () => evForm(null, sel);
+  $$('[data-ev]', p).forEach(b => b.onclick = () => evForm(M.ev.find(e => e.id === b.dataset.ev)));
+  $$('[data-ics]', p).forEach(b => b.onclick = () => ics(M.ev.find(e => e.id === b.dataset.ics)));
+  $$('[data-go]', p).forEach(b => b.onclick = () => X.go(b.dataset.go));
+}
+function evForm(e, day) {
+  X.dialog(e ? 'Event' : 'Add an event', `<label>What<input id="evT" value="${esc((e && e.title) || '')}" placeholder="e.g. Safety meeting, insurance renewal call"></label>
+    <div class="two"><label>Date<input type="date" id="evD" value="${esc((e && e.date) || day || today())}"></label><label>Ends (optional, for more than a day)<input type="date" id="evE" value="${esc((e && e.end) || '')}"></label></div>
+    <label>Time (optional)<input type="time" id="evH" value="${esc((e && e.time) || '')}"></label><label>Notes<textarea id="evN" rows="2">${esc((e && e.notes) || '')}</textarea></label>
+    ${e ? `<p class="small muted">Added by ${esc(X.pname(e.by) || '')}</p>` : ''}`,
+    [...(e ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async dd => { try { await X.backend.del('calev/' + e.id); dd.close(); } catch (er) { toast(errText(er), 'bad'); } } }] : []), { label: 'Cancel' },
+     { label: 'Save', cls: 'primary', run: async dd => { const title = $('#evT').value.trim(), date = $('#evD').value; if (!title || !date) return toast('Add what and when', 'bad');
+       const end = $('#evE').value > date ? $('#evE').value : '', data = { title, date, end, time: $('#evH').value, notes: $('#evN').value.trim(), ...(e ? { upd: Date.now() } : { by: X.me(), at: Date.now() }) };
+       try { await X.backend.set('calev/' + ((e && e.id) || X.backend.newId('calev')), data, { merge: true }); dd.close(); toast('Saved'); } catch (er) { toast(errText(er), 'bad'); } } }]);
+}
+function ics(e) {
+  const dt = k => k.replace(/-/g, ''), st = e.time ? `DTSTART:${dt(e.date)}T${e.time.replace(':', '')}00` : `DTSTART;VALUE=DATE:${dt(e.date)}`;
+  const en = e.time ? `DTEND:${dt(e.date)}T${String(+e.time.slice(0, 2) + 1).padStart(2, '0')}${e.time.slice(3)}00` : `DTEND;VALUE=DATE:${dt(addD(e.end || e.date, 1))}`;
+  const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Heninger HL//EN', 'BEGIN:VEVENT', `UID:${e.id}@hl`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, st, en, `SUMMARY:${e.title.replace(/[,;]/g, ' ')}`, e.notes ? `DESCRIPTION:${e.notes.replace(/\n/g, '\\n').replace(/[,;]/g, ' ')}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = e.title.replace(/[^\w ]/g, '').slice(0, 40) + '.ics'; a.click();
+}
