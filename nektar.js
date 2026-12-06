@@ -4,6 +4,7 @@
 import { $, $$, esc, day, t12, toast, errText } from './common.js';
 import { assetList, importFiles as importAssets } from './assets.js';
 import { PREUSE, preuseFor } from './checklists.js';
+import { header, printDoc } from './printkit.js';
 
 const DAY = 864e5;
 const N = { fuel: [], unsubs: [] };
@@ -174,21 +175,51 @@ export function wireHistory(p) {
   const i = $('#nkImp', p); if (i) i.onchange = () => { const fs = [...i.files]; i.value = ''; if (fs.length) importNektar(fs).catch(e => toast(errText(e), 'bad')); };
   const v = $('#nkView', p); if (v) v.onclick = () => browse();
 }
-async function browse() {
+export async function browse(kind) {
+  if (kind) H.kind = kind;
   if (!H.list) { H.list = await CX.backend.list('nlog'); H.list.sort((a, b) => b.at - a.at); }
   const q = H.q.toLowerCase(), rows = H.list.filter(x => x.kind === H.kind).filter(x => (!H.from || x.day >= H.from) && (!H.to || x.day <= H.to))
     .filter(x => !q || [x.job, x.jobNo, x.by, JSON.stringify(x.d)].join(' ').toLowerCase().includes(q));
   const sum = x => x.kind === 'daily' ? `${x.d.task || ''}${x.d.material ? ' · ' + x.d.material : ''}${x.d.weather ? ' · ' + x.d.weather + '°' : ''}` : x.kind === 'flha' ? `${x.d.task || ''} · ${x.d.hazards.join('; ')}` : x.d.topics.slice(0, 3).join('; ');
   const d = CX.dialog('Nektar history', `<div class="row" style="gap:6px;flex-wrap:wrap">${[['daily', 'Daily logs'], ['flha', 'FLHAs'], ['toolbox', 'Toolbox meetings']].map(([k, l]) => `<button class="btn sm ${H.kind === k ? 'primary' : ''}" data-hk="${k}" type="button">${l} (${H.list.filter(x => x.kind === k).length})</button>`).join('')}</div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input type="date" id="hkF" value="${H.from}" style="width:auto"><input type="date" id="hkT" value="${H.to}" style="width:auto"><input id="hkQ" placeholder="Search site, job #, person, task" value="${esc(H.q)}" style="flex:1 1 160px;width:auto"><button class="btn sm" id="hkCsv" type="button">CSV</button></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input type="date" id="hkF" value="${H.from}" style="width:auto"><input type="date" id="hkT" value="${H.to}" style="width:auto"><input id="hkQ" placeholder="Search site, job #, person, task" value="${esc(H.q)}" style="flex:1 1 160px;width:auto"><button class="btn sm" id="hkPr1" type="button">🖨 Print these (one page each)</button><button class="btn sm" id="hkPrL" type="button">🖨 Print list</button><button class="btn sm" id="hkCsv" type="button">CSV</button></div>
     <p class="small muted">${rows.length} shown${rows.length > 300 ? ' (first 300)' : ''}</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site / job</th><th>By</th><th>Details</th></tr></thead><tbody>${rows.slice(0, 300).map(x => `<tr><td style="white-space:nowrap">${esc(day(x.at))}${x.kind === 'daily' ? '<div class="small muted">' + esc(t12(x.at)) + '</div>' : ''}</td><td>${esc(x.job || '')}<div class="small muted">${esc(x.jobNo || '')}</div></td><td>${esc(x.by)}</td>
+    <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site / job</th><th>By</th><th>Details</th></tr></thead><tbody>${rows.slice(0, 300).map(x => `<tr><td style="white-space:nowrap"><button class="link small" type="button" data-hkp="${esc(x.id)}" title="Print">🖨</button> ${esc(day(x.at))}${x.kind === 'daily' ? '<div class="small muted">' + esc(t12(x.at)) + '</div>' : ''}</td><td>${esc(x.job || '')}<div class="small muted">${esc(x.jobNo || '')}</div></td><td>${esc(x.by)}</td>
       <td class="small">${esc(sum(x))}${x.d.crew && x.d.crew.length ? `<div class="muted">Crew: ${esc(x.d.crew.join(', '))}</div>` : ''}${x.d.comments || x.d.notes ? `<div>${esc(x.d.comments || x.d.notes)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None. Import the Nektar exports first.</td></tr>'}</tbody></table></div>`, [{ label: 'Close' }]);
   $$('[data-hk]', d).forEach(b => b.onclick = () => { H.kind = b.dataset.hk; browse(); });
   $('#hkF', d).onchange = () => { H.from = $('#hkF', d).value; browse(); }; $('#hkT', d).onchange = () => { H.to = $('#hkT', d).value; browse(); };
   $('#hkQ', d).onchange = () => { H.q = $('#hkQ', d).value; browse(); };
+  $('#hkPr1', d).onclick = () => { if (!rows.length) return toast('Nothing to print', 'bad'); if (rows.length > 300) return toast(`${rows.length} is too many at once. Narrow the dates or search.`, 'bad'); printLogs(rows.slice().reverse()); };
+  $('#hkPrL', d).onclick = () => printLogList(rows.slice().reverse());
+  $$('[data-hkp]', d).forEach(b => b.onclick = () => { const x = H.list.find(y => y.id === b.dataset.hkp); if (x) printLogs([x]); });
   $('#hkCsv', d).onclick = () => {
     const qq = v => `"${String(v ?? '').replace(/"/g, '""')}"`, out = [['Date', 'Site', 'Job #', 'By', 'Details', 'Crew', 'Comments'].map(qq).join(','), ...rows.map(x => [x.day, x.job, x.jobNo, x.by, sum(x), (x.d.crew || []).join('; '), x.d.comments || x.d.notes || ''].map(qq).join(','))];
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\r\n')], { type: 'text/csv' })); a.download = `nektar-${H.kind}.csv`; a.click();
   };
+}
+
+/* ---------- Printing Nektar records (FLHA, toolbox meeting, daily log) with the company look ---------- */
+const KT = { flha: 'Field Level Hazard Assessment (FLHA)', toolbox: 'Toolbox meeting', daily: 'Daily log' };
+const dl = k => new Date(k + 'T12:00').toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+const kvh = pairs => `<div class="kv">${pairs.filter(([, v]) => v != null && v !== '').map(([l, v]) => `<div><span>${esc(l)}:</span>${esc(v)}</div>`).join('')}</div>`;
+function logPage(x) {
+  const d = x.d || {}, site = [x.job, x.jobNo ? '#' + x.jobNo : ''].filter(Boolean).join(' ');
+  let body = kvh([['Date', dl(x.day)], ['Site / job', site], ['Recorded by', x.by], ['Supervisor', d.supervisor], ...(x.kind === 'daily' ? [['Time', t12(x.at)]] : [])]);
+  if (x.kind === 'flha') body += `<h2>Task</h2><p class="pre">${esc(d.task || '')}</p>
+    <h2>Hazards (priority)</h2>${(d.hazards || []).length ? `<table><tbody>${d.hazards.map((h, i) => `<tr><td style="width:24px">${i + 1}</td><td>${esc(h)}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None listed.</p>'}
+    <h2>Controls & emergency</h2>${kvh([['PPE', d.ppe], ['Working alone', d.alone], ['Muster point', d.muster], ['Emergency response plan', d.erp]])}`;
+  if (x.kind === 'toolbox') body += `<h2>Topics</h2>${(d.topics || []).length ? `<ul>${d.topics.map(t => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="muted">None listed.</p>'}${d.notes ? `<h2>Meeting notes</h2><p class="pre">${esc(d.notes)}</p>` : ''}${d.action ? `<h2>Further action</h2><p class="pre">${esc(d.action)}</p>` : ''}`;
+  if (x.kind === 'daily') body += `<h2>Work</h2>${kvh([['Task', d.task], ['People on site', d.people], ['Weather / temperature', d.weather], ['Material', d.material]])}${d.comments ? `<h2>Comments</h2><p class="pre">${esc(d.comments)}</p>` : ''}`;
+  if ((d.crew || []).length) body += `<h2>Crew</h2><table><thead><tr><th>Name</th></tr></thead><tbody>${d.crew.map(n => `<tr><td>${esc(n)}</td></tr>`).join('')}</tbody></table>${d.signed != null ? `<p class="muted">${d.signed} of ${d.crew.length} signed in Nektar (signatures are kept in Nektar).</p>` : ''}`;
+  if (x.kind !== 'daily') body += `<p><b>Reviewed by supervisor:</b> ${d.reviewed ? '✓ Yes' : 'No'}</p>`;
+  return `<section class="pg page">${header(KT[x.kind].toUpperCase(), `${esc(site)} · ${esc(dl(x.day))}`, CX.company ? CX.company() : {})}${body}<p class="foot">From Nektar.</p></section>`;
+}
+export function printLogs(list) { if (!list.length) return; printDoc(list.length === 1 ? `${KT[list[0].kind]} ${list[0].day}` : KT[list[0].kind] + 's', list.map(logPage).join('')); }
+function printLogList(list) {
+  const k = H.kind, sub = `${list.length} records${H.from ? ' from ' + dl(H.from) : ''}${H.to ? ' to ' + dl(H.to) : ''}${H.q ? ' · “' + H.q + '”' : ''}`;
+  const cols = k === 'flha' ? ['Date', 'Site / job', 'By', 'Task', 'Hazards', 'Crew', 'Reviewed'] : k === 'toolbox' ? ['Date', 'Site / job', 'By', 'Topics', 'Reviewed'] : ['Date', 'Site / job', 'By', 'Task', 'Crew'];
+  const row = x => { const d = x.d || {}, site = esc([x.job, x.jobNo ? '#' + x.jobNo : ''].filter(Boolean).join(' '));
+    return k === 'flha' ? [esc(dl(x.day)), site, esc(x.by), esc(d.task || ''), esc((d.hazards || []).join('; ')), esc((d.crew || []).join(', ')), d.reviewed ? '✓' : '']
+      : k === 'toolbox' ? [esc(dl(x.day)), site, esc(x.by), esc((d.topics || []).join('; ')), d.reviewed ? '✓' : ''] : [esc(dl(x.day)), site, esc(x.by), esc(d.task || ''), esc((d.crew || []).join(', '))]; };
+  printDoc(KT[k] + ' list', `<section class="pg">${header((KT[k] + 's').toUpperCase(), esc(sub), CX.company ? CX.company() : {})}<table><thead><tr>${cols.map(c => `<th>${c}</th>`).join('')}</tr></thead><tbody>${list.map(x => `<tr>${row(x).map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table><p class="foot">From Nektar.</p></section>`, { landscape: true });
 }

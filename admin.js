@@ -13,7 +13,7 @@ import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsse
 import { preTab, woBlockHTML, fleetDash, fleetNews } from './workorders.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
 import { maintFor } from './checklists.js';
-import { startNektar, fuelFor, historyCard, wireHistory } from './nektar.js';
+import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
@@ -93,7 +93,7 @@ function start() {
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, company: () => S.company || {} }));
-  S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog }));
+  S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, company: () => S.company || {} }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
     isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
@@ -104,7 +104,7 @@ function start() {
     sites: () => S.sites || {}, me: () => S.me, people: () => S.people, pname, dialog, draw, tab: () => S.tab, company: () => S.company || {} });
   const sctx = { backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, sites: () => S.sites || {}, routes: () => (S.routes || []).filter(r => !r.archived), units: () => assetList().map(a => ({ unit: a.unit, label: assetLabel(a) })),
     dialog, draw, tab: () => S.tab, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),
-    flhaEditor: el => flhaTab(el),   // FLHA lists, shown inside Safety forms
+    flhaEditor: el => flhaTab(el), nektarBrowse: k => nektarBrowse(k).catch(e => toast(errText(e), 'bad')),   // FLHA lists, shown inside Safety forms
     go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); },
     corData: async (from, to) => { const L = await loadVisits(dayMs(from), nextDay(to)), nl = await backend.list('nlog', [['day', '>=', from], ['day', '<=', to]]), pre = await backend.list('preuse', [['day', '>=', from], ['day', '<=', to]]);
       return { visits: L.inRange.filter(v => v.status === 'done').map(v => ({ k: ymdOf(v.startMs), flha: flhaOk(v.flha) })), nlog: nl.map(x => ({ k: x.day, kind: x.kind })), preuse: pre.map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { k: x.day, def: (x.fails || []).length > 0, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }) }; } };
