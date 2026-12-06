@@ -2,7 +2,7 @@
 // at or under the requester's own limit it's approved straight away; over it, someone with a high enough limit approves.
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Entered in QuickBooks (closed).
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
-import { groupsCfg, groupOf, canApprove, limitTxt } from './groups.js';
+import { groupsCfg, groupOf, canApprove, limitTxt, pvMe } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
 import { loadPdfjs } from './safetydocs.js';
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
@@ -20,7 +20,7 @@ const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'op
 // How a PO is paid: on account (the vendor bills us) or one of the company credit cards (meta/purchasing.cards: [{ id, name, last4 }]).
 export const payTxt = po => po.pay === 'card' ? `Credit card${po.cardName ? ': ' + po.cardName : ''}` : po.pay === 'account' ? 'On account' : '';
 export const poCards = () => (X.pm.cards || []);
-export const poCanBooks = () => !!(CX && myGroup().poBooks);
+export const poCanBooks = () => !!(CX && (myGroup().poBooks || pvMe()));
 let CX = null;
 const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};

@@ -27,7 +27,7 @@ import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, prin
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
-import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse } from './groups.js';
+import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
 
 const app = $('#app');
@@ -213,7 +213,11 @@ function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.oncl
 const TAB_MOD = { sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'sforms', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
 const meP = () => S.people.find(p => p.id === S.me);
-const modOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
+const realOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
+const modOk = mod => realOk(mod) || isPreview(S.gmeta, meP());
+// Preview people see a module they don't have yet, but nothing they do there saves.
+const viewOnly = () => { const m = TAB_MOD[baseTab(S.tab)] || (S.tab === 'poacct' ? 'po' : ''); return !!m && !realOk(m) && isPreview(S.gmeta, meP()) || (S.tab === 'poacct' && isPreview(S.gmeta, meP()) && !groupOf(S.gcfg || groupsCfg(null), meP()).poBooks); };
+['set', 'update', 'del', 'batch'].forEach(k => { const f = backend[k].bind(backend); backend[k] = (...a) => { if (S.ident && viewOnly()) { toast('View only for now: nothing here saves yet', 'bad'); const e = new Error('View only for now'); e.code = 'view-only'; return Promise.reject(e); } return f(...a); }; });
 const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // Side menu: one entry per module; the module's pages show as tabs across the top. The first page is the module's home.
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
@@ -244,9 +248,9 @@ function drawNow() {
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
   if (!modOk(TAB_MOD[baseTab(S.tab)])) S.tab = 'dash';
   const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === S.tab))) S.tab = 'dash';
-  const mod = modOfTab(S.tab);
+  const mod = modOfTab(S.tab); setPv(isPreview(S.gmeta, meP()));
   app.innerHTML = `<div class="oshell"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
-    <div class="omain"><nav class="otabs noprint" role="tablist">${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav><div id="pane"></div></div></div>`;
+    <div class="omain"><nav class="otabs noprint" role="tablist">${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? '<div class="banner warn noprint" style="margin:8px 0">👀 <b>Preview, view only.</b> You can look around this module, but nothing you change here will save yet.</div>' : ''}<div id="pane"></div></div></div>`;
   $$('[data-mod]').forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
@@ -3026,6 +3030,8 @@ function groupsCard() {
     <div class="card"><h2>Modules turned on for staff</h2><p class="small muted">A module that’s off is only visible to the Owner, so you can try it on real data first. Turn it on and each group’s settings above decide who sees it.</p>
     ${MODULES.map(([k, l]) => `<label class="chk" style="display:flex"><input type="checkbox" data-mod="${k}" ${launchedOf(S.gmeta)[k] ? 'checked' : ''} ${isOwner(meP) ? '' : 'disabled'}> ${esc(l)} ${launchedOf(S.gmeta)[k] ? '<span class="tag green">on</span>' : '<span class="tag grey">Owner only</span>'}</label>`).join('')}
     <p class="small muted">The time clock in the crew app is switched on person by person in Time → Time clock settings.</p>
+    <h3 style="margin-bottom:4px">Preview, view only</h3><p class="small muted" style="margin-top:0">These people see every module in the office app, but can’t change anything in a module they don’t have yet (a “view only” banner shows). Modules they already have work as normal.</p>
+    <div class="row" style="gap:4px 14px;flex-wrap:wrap">${S.people.filter(p => p.active !== false && !isOwner(p) && (p.admin || p.office || p.role === 'admin' || isPreview(S.gmeta, p))).sort((x, y) => x.name.localeCompare(y.name)).map(p => `<label class="chk"><input type="checkbox" data-pv="${p.id}" ${isPreview(S.gmeta, p) ? 'checked' : ''} ${isOwner(meP) ? '' : 'disabled'}> ${esc(p.name)}</label>`).join('')}</div>
     ${isOwner(meP) ? '<button class="btn primary" id="mSave" type="button">Save modules</button>' : ''}</div>`;
 }
 function wireGroups(p) {
@@ -3040,8 +3046,8 @@ function wireGroups(p) {
     try { await backend.set('meta/groups', { groups }, { merge: true }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
   const m = $('#mSave', p); if (m) m.onclick = async () => {
-    const launched = {}; $$('[data-mod]', p).forEach(x => { launched[x.dataset.mod] = x.checked; });
-    try { await backend.set('meta/groups', { launched }, { merge: true }); toast('Modules saved'); } catch (e) { toast(errText(e), 'bad'); }
+    const launched = {}; $$('[data-mod]', p).forEach(x => { launched[x.dataset.mod] = x.checked; }); const preview = $$('[data-pv]', p).filter(x => x.checked).map(x => x.dataset.pv);
+    try { await backend.set('meta/groups', { launched, preview }, { merge: true }); toast('Modules saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
 }
 

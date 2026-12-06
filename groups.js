@@ -25,4 +25,9 @@ export const limitTxt = l => l == null ? 'No limit' : l > 0 ? '$' + Number(l).to
 export const MODULES = [['po', 'Purchasing (POs)'], ['assets', 'Assets, work orders & pre-use inspections'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['tickets', 'Editing field tickets'], ['sforms', 'Safety forms (office)']];
 export const isOwner = p => !!p && (groupId(p) === 'owner' || /^jody\b/i.test((p.name || '').trim()));
 export const launchedOf = m => ({ ...((m && m.launched) || {}) });
+// People who can look at every office module before it's turned on for them, without changing anything (Settings → Groups & access).
+// Until the Owner saves that list, Ryan, Dianna and Art preview.
+export const PREVIEW_DEFAULT = /^(ryan|dianna|art)\b/i;
+export const isPreview = (m, p) => !!p && !isOwner(p) && (m && Array.isArray(m.preview) ? m.preview.includes(p.id) : PREVIEW_DEFAULT.test((p.name || '').trim()));
+let PV = false; export const setPv = v => { PV = !!v; }; export const pvMe = () => PV;
 export const canUse = (m, cfg, p, mod) => !!p && (isOwner(p) || (!!launchedOf(m)[mod] && !!groupOf(cfg, p)[mod]));
