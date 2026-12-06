@@ -2,7 +2,7 @@
 // at or under the requester's own limit it's approved straight away; over it, someone with a high enough limit approves.
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Coded (accounting checked GL, GST, job; or sent back to fix) → Entered in QuickBooks (closed).
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
-import { groupsCfg, groupOf, canApprove, limitTxt, pvMe } from './groups.js';
+import { groupsCfg, groupOf, canApprove, limitTxt, pvMe, isOwner } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
 import { loadPdfjs } from './safetydocs.js';
 import { header as pkHeader, printDoc as pkPrint, printWin } from './printkit.js';
@@ -221,11 +221,15 @@ export function openPO(id) {
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
   if (po.back && po.status === 'received' && (mine || g.poAll || g.poBooks)) btns.push({ label: '✓ Fixed: back to accounting', cls: 'primary', run: async () => { await setSt(po, 'received', 'Fixed, sent back to accounting', { back: null }); openPO(po.id); } });
   if (!['cancelled'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
+  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this PO and its photos for good', run: async d => { await delPO(po); d.close(); } });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
   if ((po.photo || po.nPh) && $('#poPh')) Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])
     .then(ps => { const el = $('#poPh'); if (el) el.innerHTML = ps.filter(p => p && p.img).map(p => `<a href="${p.img}" target="_blank" rel="noopener"><img src="${p.img}" alt="Receipt or invoice"></a>`).join('') || 'No photos'; }).catch(() => {});
 }
+// Owner only: erase a PO and its photos (for test POs and mistakes). Nothing is kept.
+async function delPO(po) { try { const ids = [...(po.photo ? ['pophotos/' + po.id] : []), ...Array.from({ length: po.nPh || 0 }, (_, i) => `pophotos/${po.id}~${i + 1}`)];
+  for (const x of ids) await CX.backend.del(x).catch(() => {}); await CX.backend.del('pos/' + po.id); toast(`${po.no} deleted`); CX.draw && CX.draw(); } catch (e) { toast(errText(e), 'bad'); } }
 async function setSt(po, status, what, extra = {}) {
   try { await CX.backend.update('pos/' + po.id, { status, ...extra, log: [...(po.log || []), { by: me(), at: Date.now(), what }] }); toast(what); }
   catch (e) { toast(errText(e), 'bad'); }
@@ -351,6 +355,26 @@ function groupSum(rows, key) { const o = {}; rows.forEach(p => { const k = key(p
 const unitTxt = p => p.unit ? p.unit + (assetByUnit(p.unit) ? ' · ' + assetLabel(assetByUnit(p.unit)) : '') : '';
 const jobTxt = p => p.job ? (p.jobCode ? p.jobCode + ' · ' : '') + p.job : '';
 const BYS = [['Category', p => p.cat], ['Job code', jobTxt], ['Unit', unitTxt], ['Vendor', p => p.vendor], ['Requested by', p => pn(p.by)]];
+// Owner only (bottom of the Purchasing dashboard): set the next PO number, and erase POs in bulk.
+async function ownerTools(p) {
+  const seq = await CX.backend.get('meta/poSeq').catch(() => null), next = ((seq && seq.n) || 1000) + 1, nums = X.pos.map(x => +String(x.no || '').replace(/\D/g, '')).filter(Boolean), hi = nums.length ? Math.max(...nums) : 0;
+  if (!p.isConnected || $('#poOwn', p)) return;
+  p.insertAdjacentHTML('beforeend', `<div class="card" id="poOwn"><h3 style="margin-top:0">🔒 Owner tools</h3><p class="small muted" style="margin-top:0">Only you see this. Deleting erases the PO and its photos for good (tap twice). You can also delete from inside a PO.</p>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><label>Next PO number<input id="poNx" type="number" min="1" step="1" value="${next}" style="width:130px"></label><button class="btn sm" type="button" id="poNxS">Save</button>
+      <span class="small muted">${X.pos.length} PO${X.pos.length === 1 ? '' : 's'} in the app${hi ? `, highest PO-${hi}` : ''}.</span></div>
+    <h3 style="margin:14px 0 4px">Delete POs one at a time</h3>
+    ${X.pos.length ? `<div class="tscroll" style="max-height:360px"><table class="t small"><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>For</th><th class="n">Amount</th><th>Status</th><th></th></tr></thead><tbody>${[...X.pos].sort((a, b) => b.at - a.at).map(x => `<tr><td><button class="link" type="button" data-po="${x.id}"><b>${esc(x.no)}</b></button></td><td>${esc(day(x.at))}</td><td>${esc(x.vendor || '')}</td><td>${esc(poDesc(x))}</td><td class="n">${money(finalAmt(x))}</td><td>${stTag(x)}</td><td><button class="btn sm danger" type="button" data-podel="${x.id}">🗑 Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">No POs.</p>'}
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:10px"><button class="btn sm danger" type="button" id="poWipe" ${X.pos.length ? '' : 'disabled'}>Delete ALL ${X.pos.length} POs and start numbering again</button></div></div>`);
+  $$('#poOwn [data-po]', p).forEach(b => b.onclick = () => openPO(b.dataset.po));
+  $$('[data-podel]', p).forEach(b => twoTap(b, 'Tap again to delete', async () => { const po = X.pos.find(x => x.id === b.dataset.podel); if (po) await delPO(po); }));
+  $('#poNxS', p).onclick = async () => { const n = Math.floor(+$('#poNx', p).value); if (!(n > 0)) return toast('Enter a number', 'bad');
+    if (n <= hi) return toast(`PO-${hi} already exists: pick a number above it, or delete those POs first`, 'bad');
+    try { await CX.backend.set('meta/poSeq', { n: n - 1 }); toast(`Next PO will be PO-${n}`); } catch (e) { toast(errText(e), 'bad'); } };
+  let arm = 0; $('#poWipe', p).onclick = async e => { const b = e.target;
+    if (arm < 2) { arm++; b.textContent = arm === 1 ? `Sure? This erases all ${X.pos.length} POs and their photos for good` : 'Last chance: tap once more to erase everything'; return; }
+    b.disabled = true; b.textContent = 'Deleting…'; for (const po of [...X.pos]) await delPO(po);
+    try { await CX.backend.set('meta/poSeq', { n: 1000 }); } catch (er) {} toast('All POs deleted. The next PO will be PO-1001'); CX.draw && CX.draw(); };
+}
 export function poDash(p) {
   const [from, to, lbl, prev] = pdRange(), all = X.pos, inR = (x, a, b) => { const k = ymd(x.at); return k >= a && k <= b; };
   const rows = all.filter(x => live(x) && inR(x, from, to)), spend = rows.reduce((s, x) => s + finalAmt(x), 0);
@@ -370,7 +394,7 @@ export function poDash(p) {
   ${shown ? `<div class="card" id="pdList"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc((FLAGS.find(f => f[0] === PD.show) || STEPS.find(s => s[0] === PD.show) || [])[1] || '')} (${shown.length})</h3><button class="link small" type="button" id="pdHide">Hide</button></div>
     <div class="tscroll" style="margin-top:6px"><table class="t"><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>By</th><th>Category</th><th>Job</th><th>Unit</th><th class="n">Amount</th><th></th></tr></thead><tbody>
     ${shown.map(x => `<tr><td><button class="link" type="button" data-po="${x.id}"><b>${esc(x.no)}</b></button></td><td>${esc(day(x.at))}</td><td>${esc(x.vendor)}</td><td>${esc(pn(x.by))}</td><td>${esc(x.cat || '')}</td><td>${esc(jobTxt(x))}</td><td>${esc(x.unit || '')}</td><td class="n">${money(finalAmt(x))}</td><td>${FLAGS.find(f => f[0] === PD.show) && PD.show !== 'receipt' && PD.show !== 'diff' ? `<button class="btn sm" type="button" data-pda="${x.id}">Allocate</button>` : PD.show === 'receipt' ? `<button class="btn sm" type="button" data-pdph="${x.id}">📷 Add</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">None. 👍</td></tr>'}</tbody></table></div></div>` : ''}
-  <div class="card"><h3 style="margin-top:0">Spend · ${esc(lbl)}</h3><div class="pdgrid">${BYS.map(([l, f]) => `<div><h4 style="margin:4px 0">${esc(l)}</h4>${bar(groupSum(rows, f))}</div>`).join('')}</div></div>`;
+  <div class="card"><h3 style="margin-top:0">Spend · ${esc(lbl)}</h3><div class="pdgrid">${BYS.filter(([l]) => l !== 'Unit').map(([l, f]) => `<div><h4 style="margin:4px 0">${esc(l)}</h4>${bar(groupSum(rows, f))}</div>`).join('')}</div></div>`;
   $('#pdP', p).onchange = e => { PD.per = e.target.value; CX.draw(); };
   const f = $('#pdF', p), t = $('#pdT', p); if (f) f.onchange = () => { PD.from = f.value; CX.draw(); }; if (t) t.onchange = () => { PD.to = t.value; CX.draw(); };
   $$('[data-pds]', p).forEach(b => b.onclick = () => { PD.show = PD.show === b.dataset.pds ? '' : b.dataset.pds; CX.draw(); setTimeout(() => { const el = $('#pdList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30); });
@@ -379,6 +403,7 @@ export function poDash(p) {
   $$('[data-pdph]', p).forEach(b => b.onclick = () => addPhotos(X.pos.find(x => x.id === b.dataset.pdph)));
   wireRows(p);
   $('#pdNew', p).onclick = () => poForm(null);
+  if (CX.app === 'office' && isOwner(mePerson())) ownerTools(p);
   $('#pdRep', p).onclick = () => CX.go ? CX.go('porep') : reportForm();
 }
 // Fix a PO's category or job site (with its job code), at any stage; the amount doesn't change.
