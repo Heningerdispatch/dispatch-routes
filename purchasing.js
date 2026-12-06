@@ -5,6 +5,7 @@ import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './com
 import { groupsCfg, groupOf, canApprove, limitTxt } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
 import { loadPdfjs } from './safetydocs.js';
+import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
 
 export const PO_CATS = ['Parts & repairs', 'Fuel', 'Salt, sand & ice melt', 'Shop supplies', 'Small tools', 'Equipment rental', 'Subcontractor', 'Safety & PPE', 'Office', 'Other'];
 export const PO_ST = { pending: ['Waiting for approval', 'amber'], approved: ['Approved', 'blue'], received: ['Received', 'green'], closed: ['Entered in QuickBooks', 'grey'], rejected: ['Not approved', 'red'], cancelled: ['Cancelled', 'grey'] };
@@ -15,7 +16,11 @@ export const poTotals = po => { const sub = (po.lines || []).reduce((s, l) => s 
 const finalAmt = po => po.recv && po.recv.amount != null ? +po.recv.amount : poTotals(po).total;
 const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return `<span class="tag ${c}">${esc(l)}</span>`; };
 
-const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '' };
+const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', pm: {} };
+// How a PO is paid: on account (the vendor bills us) or one of the company credit cards (meta/purchasing.cards: [{ id, name, last4 }]).
+export const payTxt = po => po.pay === 'card' ? `Credit card${po.cardName ? ': ' + po.cardName : ''}` : po.pay === 'account' ? 'On account' : '';
+export const poCards = () => (X.pm.cards || []);
+export const poCanBooks = () => !!(CX && myGroup().poBooks);
 let CX = null;
 const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};
@@ -25,11 +30,13 @@ const posFor = () => { resub(); return myGroup().poAll ? X.pos : X.pos.filter(p 
 // Waiting for me: over the requester's own limit, within mine, and not my own request.
 const waitingForMe = () => X.pos.filter(p => p.status === 'pending' && p.by !== me() && canApprove(X.gcfg, mePerson(), poTotals(p).total));
 export const allPOs = () => X.pos;
+export const setPOStatus = (po, st, what, extra) => setSt(po, st, what, extra);
 export const poBadge = () => { resub(); return waitingForMe().length; };
 
 export function startPO(ctx) {
   stopPO(); CX = ctx; const be = ctx.backend, fail = () => {};
   X.unsubs.push(be.watch('meta/groups', d => { X.gcfg = groupsCfg(d); resub(); ctx.changed && ctx.changed(); }, () => resub()));
+  X.unsubs.push(be.watch('meta/purchasing', d => { X.pm = d || {}; }, () => {}));
   X.unsubs.push(be.watchList('vendors', [], vs => { X.vendors = vs.sort((a, b) => a.name.localeCompare(b.name)); }, fail));
   return stopPO;
 }
@@ -59,7 +66,7 @@ function dlg(title, body, buttons) {
 function listHTML(rows) {
   return rows.length ? `<div class="polist">${rows.map(p => { const t = poTotals(p); return `<button type="button" class="poitem" data-po="${p.id}">
     <div class="row" style="justify-content:space-between;gap:6px"><b>${esc(p.no || 'PO')} · ${esc(p.vendor || '')}</b><span>${money(finalAmt(p))}</span></div>
-    <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
+    <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}${p.pay === 'card' ? ' · 💳' : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
 }
 const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'], ['books', 'To enter in QuickBooks'], ['all', 'All']];
 function filtered() {
@@ -120,6 +127,7 @@ function poForm(po, pre) {
       <div><label class="f" for="pfUs">Unit / equipment (optional)</label><select id="pfUs"><option value="">None</option>${CATS.map(c => { const l = units.filter(a => (a.cat || 'Other') === c); return l.length ? `<optgroup label="${esc(c)}">${l.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>` : ''; }).join('')}
         ${(() => { const rest = units.filter(a => !CATS.includes(a.cat || 'Other')); return rest.length ? `<optgroup label="Other">${rest.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>` : ''; })()}<option value="__other" ${unitIn ? 'selected' : ''}>Something else (type it)</option></select>
         <input id="pfU" value="${esc(unitIn ? po.unit : '')}" placeholder="Unit #" ${unitIn ? '' : 'hidden'} style="margin-top:6px"><div class="small muted" id="pfUl"></div></div></div>
+    <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
     <label class="f">Items</label><div class="polines" id="pfL">${po.lines.map(lineRow).join('')}</div><button class="btn sm" id="pfAdd" type="button">+ Add item</button>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="pfG" ${po.gst === false ? '' : 'checked'}> Add GST (5%)</label>
     <div class="pototal" id="pfT"></div>
@@ -149,7 +157,8 @@ function poForm(po, pre) {
     if (!lines.length || lines.some(l => !l.desc)) return toast('Each item needs a description', 'bad');
     const js = $('#pfJs').value, site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : '';
     const uv = unitVal(), asset = assetByUnit(uv);
-    const data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : uv, assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: false };
+    const data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : uv, assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: false,
+      ...(pv => { const [k, id] = pv.split(':'), c = poCards().find(x => x.id === id); return k === 'card' ? { pay: 'card', card: id || '', cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : '' } : { pay: 'account', card: '', cardName: '' }; })($('#pfPay').value) };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     const btns = $$('#poDlg .df button'); btns.forEach(b => b.disabled = true);
     try {
@@ -180,7 +189,7 @@ export function openPO(id) {
   const canEdit = ['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0);
   const canRecv = po.status === 'approved' && (mine || g.poReceive);
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(po.no)}</b> · ${esc(po.vendor)}</div><div>${stTag(po)}</div></div>
-    <div class="small muted">${esc(po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
+    <div class="small muted">${esc(po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''}${payTxt(po) ? ' · 💳 ' + esc(payTxt(po)) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
     ${po.status === 'approved' ? `<div class="banner info" style="margin-top:8px">Approved. Give the vendor PO number <b>${esc(po.no)}</b>, then tap <b>Received</b> and add a photo of the receipt.</div>` : ''}
     ${po.status === 'pending' ? `<div class="banner warn" style="margin-top:8px">Waiting for approval. Needs someone with a limit of ${money(t.total)} or more.</div>` : ''}
     <table class="t" style="margin-top:8px"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each</th><th style="text-align:right">Amount</th></tr></thead><tbody>
@@ -201,7 +210,6 @@ export function openPO(id) {
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
   if (!['cancelled'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
-  if (po.status === 'received' && g.poBooks) btns.push({ label: 'Entered in QuickBooks', cls: 'primary', run: () => books(po) });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
   if ((po.photo || po.nPh) && $('#poPh')) Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])
@@ -263,7 +271,7 @@ function addPhotos(po) {
   } }]);
   wirePhotos(po, imgs);
 }
-function books(po) {
+export function books(po) {
   dlg(`Entered in QuickBooks: ${po.no}`, `<label class="f" for="bkR">QuickBooks bill # or reference (optional)</label><input id="bkR">`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Mark entered', cls: 'primary', run: async () => { await setSt(po, 'closed', 'Entered in QuickBooks', { books: { by: me(), at: Date.now(), ref: $('#bkR').value.trim() } }); openPO(po.id); } }]);
 }
@@ -290,7 +298,7 @@ function printPO(po) {
     <header><img src="${logo}" alt=""><div><h1>Purchase Order ${esc(po.no)}</h1><div>${esc(new Date(po.at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b><br>${esc(co.phone || '403-453-1466')}<br>${esc(co.email || 'admin@heningerlandscaping.com')}</div></header>
     <div class="meta"><div><b>Vendor:</b> ${esc(po.vendor)}</div><div><b>Requested by:</b> ${esc(pn(po.by))}</div><div><b>Category:</b> ${esc(po.cat || '')}</div><div><b>Job / unit:</b> ${esc([po.jobCode, po.job, po.unit].filter(Boolean).join(' · '))}</div>
-      <div><b>Status:</b> ${esc((PO_ST[po.status] || [po.status])[0])}</div><div><b>Approved by:</b> ${esc(appr ? pn(appr.by) + ' · ' + day(appr.at) : '')}</div></div>
+      <div><b>Payment:</b> ${esc(payTxt(po))}</div><div><b>Status:</b> ${esc((PO_ST[po.status] || [po.status])[0])}</div><div><b>Approved by:</b> ${esc(appr ? pn(appr.by) + ' · ' + day(appr.at) : '')}</div></div>
     <table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Each</th><th class="n">Amount</th></tr></thead><tbody>${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${esc(l.qty)}</td><td class="n">${money(l.price)}</td><td class="n">${money(l.qty * l.price)}</td></tr>`).join('')}
     <tr><td colspan="3" class="n">Subtotal</td><td class="n">${money(t.sub)}</td></tr><tr><td colspan="3" class="n">GST</td><td class="n">${money(t.tax)}</td></tr><tr><th colspan="3" class="n">Total</th><th class="n">${money(t.total)}</th></tr></tbody></table>
     ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}<p style="margin-top:30px">Please quote <b>${esc(po.no)}</b> on your invoice.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
@@ -298,10 +306,115 @@ function printPO(po) {
 }
 function exportCsv(rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Job code', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
+  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Payment', 'Job code', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
   const lines = rows.map(p => { const t = poTotals(p), ap = (p.log || []).filter(l => /approved/i.test(l.what) && !/not approved/i.test(l.what)).pop();
-    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, p.jobCode || '', p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
+    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, payTxt(p), p.jobCode || '', p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
       p.recv ? p.recv.inv : '', (PO_ST[p.status] || [p.status])[0], ap ? pn(ap.by) : '', p.recv ? new Date(p.recv.at).toLocaleDateString() : '', p.books ? new Date(p.books.at).toLocaleDateString() : '', p.books ? p.books.ref : ''].map(q).join(','); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv' }));
   a.download = `purchase-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
+}
+
+/* ---------- Purchasing dashboard (office) ----------
+   Spend for a period, what's waiting at each step, and POs that need fixing: no job or unit, no job code, parts without a unit,
+   no receipt, amount far off the PO. Each flagged PO can be allocated in one step. Plus a printed report with the logo. */
+const PD = { per: 'month', from: '', to: '', show: '' };
+const SHOP = 'Shop / overhead';
+const ymd = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+function pdRange() {
+  const n = new Date(), y = n.getFullYear(), m = n.getMonth(), k = (yy, mm, dd) => ymd(new Date(yy, mm, dd).getTime());
+  if (PD.per === 'month') return [k(y, m, 1), k(y, m + 1, 0), 'This month', [k(y, m - 1, 1), k(y, m, 0)]];
+  if (PD.per === 'last') return [k(y, m - 1, 1), k(y, m, 0), 'Last month', [k(y, m - 2, 1), k(y, m - 1, 0)]];
+  if (PD.per === 'ytd') return [k(y, 0, 1), ymd(Date.now()), 'Year to date', [k(y - 1, 0, 1), k(y - 1, m, n.getDate())]];
+  if (PD.per === 'm12') return [k(y, m - 11, 1), ymd(Date.now()), 'Last 12 months', [k(y, m - 23, 1), k(y, m - 11, 0)]];
+  if (PD.per === 'lastyr') return [k(y - 1, 0, 1), k(y - 1, 11, 31), 'Last year', [k(y - 2, 0, 1), k(y - 2, 11, 31)]];
+  return [PD.from || k(y, m, 1), PD.to || ymd(Date.now()), 'Custom dates', null];
+}
+const live = p => !['cancelled', 'rejected'].includes(p.status);
+const hasPh = p => !!(p.photo || p.nPh);
+const FLAGS = [
+  ['alloc', 'Not allocated to a job site or unit', p => live(p) && !p.job && !p.unit],
+  ['code', 'Job site without a job code', p => live(p) && p.job && p.job !== SHOP && !p.jobCode],
+  ['parts', 'Parts & repairs with no unit', p => live(p) && p.cat === 'Parts & repairs' && !p.unit],
+  ['other', 'Category “Other”', p => live(p) && (p.cat || 'Other') === 'Other'],
+  ['receipt', 'Received with no receipt or invoice', p => ['received', 'closed'].includes(p.status) && !hasPh(p)],
+  ['diff', 'Final amount off the PO by 10% or more', p => p.recv && p.recv.amount != null && Math.abs(p.recv.amount - poTotals(p).total) >= Math.max(10, poTotals(p).total * 0.1)]];
+const STEPS = [['pending', 'Waiting for approval', 'amber'], ['oldApp', 'Approved over 7 days, not received', 'red'], ['approved', 'Approved, not received yet', 'blue'], ['received', 'Received, not in QuickBooks', 'amber']];
+const stepOf = (k, p) => k === 'oldApp' ? p.status === 'approved' && Date.now() - p.at > 7 * DAY : p.status === k;
+function groupSum(rows, key) { const o = {}; rows.forEach(p => { const k = key(p) || '(none)'; o[k] = o[k] || { n: 0, amt: 0 }; o[k].n++; o[k].amt += finalAmt(p); }); return Object.entries(o).sort((a, b) => b[1].amt - a[1].amt); }
+const unitTxt = p => p.unit ? p.unit + (assetByUnit(p.unit) ? ' · ' + assetLabel(assetByUnit(p.unit)) : '') : '';
+const jobTxt = p => p.job ? (p.jobCode ? p.jobCode + ' · ' : '') + p.job : '';
+const BYS = [['Category', p => p.cat], ['Job code', jobTxt], ['Unit', unitTxt], ['Vendor', p => p.vendor], ['Requested by', p => pn(p.by)]];
+export function poDash(p) {
+  const [from, to, lbl, prev] = pdRange(), all = X.pos, inR = (x, a, b) => { const k = ymd(x.at); return k >= a && k <= b; };
+  const rows = all.filter(x => live(x) && inR(x, from, to)), spend = rows.reduce((s, x) => s + finalAmt(x), 0);
+  const pSpend = prev ? all.filter(x => live(x) && inR(x, prev[0], prev[1])).reduce((s, x) => s + finalAmt(x), 0) : null;
+  const flagged = FLAGS.map(([k, l, f]) => [k, l, all.filter(f)]);
+  const tile = (k, n, l, c, amt) => `<button type="button" class="sdtile ${n ? c : 'green'} ${PD.show === k ? 'on' : ''}" data-pds="${k}"><b>${n}</b><span>${esc(l)}${amt != null && n ? ' · ' + money(amt) : ''}</span></button>`;
+  const shown = PD.show ? (FLAGS.find(f => f[0] === PD.show) ? all.filter(FLAGS.find(f => f[0] === PD.show)[2]) : all.filter(x => stepOf(PD.show, x))) : null;
+  const bar = (list) => { const max = Math.max(1, ...list.map(([, v]) => v.amt)); return list.slice(0, 8).map(([k, v]) => `<div class="pdbar"><span class="pdl">${esc(k)}</span><span class="pdb"><i style="width:${Math.max(2, v.amt / max * 100)}%"></i></span><span class="pdv">${money(v.amt)}<small> · ${v.n}</small></span></div>`).join('') || '<p class="muted small">None.</p>'; };
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Purchasing dashboard</h2><p class="small muted" style="margin:2px 0 0">Spend, what’s waiting at each step, and POs that need fixing.</p></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="pdP" style="width:auto">${[['month', 'This month'], ['last', 'Last month'], ['ytd', 'Year to date'], ['m12', 'Last 12 months'], ['lastyr', 'Last year'], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${PD.per === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${PD.per === 'custom' ? `<input type="date" id="pdF" value="${esc(from)}" style="width:auto"><input type="date" id="pdT" value="${esc(to)}" style="width:auto">` : ''}<button class="btn sm primary" type="button" id="pdRep">🖨 Purchasing report</button><button class="btn sm" type="button" id="pdNew">+ New PO</button></div></div>
+    <div class="sdtiles" style="margin-top:10px"><div class="sdtile"><b>${money(spend)}</b><span>Spent · ${esc(lbl)} · ${rows.length} PO${rows.length === 1 ? '' : 's'}</span></div>
+      ${pSpend != null ? `<div class="sdtile"><b>${money(pSpend)}</b><span>Same period before${pSpend ? ` · ${spend >= pSpend ? '▲' : '▼'} ${Math.abs(Math.round((spend - pSpend) / pSpend * 100))}%` : ''}</span></div>` : ''}
+      <div class="sdtile"><b>${money(rows.filter(x => x.status === 'closed').reduce((s, x) => s + finalAmt(x), 0))}</b><span>Entered in QuickBooks</span></div></div></div>
+  <div class="card"><h3 style="margin-top:0">Where things are</h3><div class="sdtiles">${STEPS.map(([k, l, c]) => { const l2 = all.filter(x => stepOf(k, x)); return tile(k, l2.length, l, c, l2.reduce((s, x) => s + finalAmt(x), 0)); }).join('')}</div></div>
+  <div class="card"><h3 style="margin-top:0">Needs fixing</h3><p class="small muted" style="margin-top:0">All POs, any date. Tap a box to see them, then <b>Allocate</b> to fix the job, unit or category.</p><div class="sdtiles">${flagged.map(([k, l, list]) => tile(k, list.length, l, 'amber')).join('')}</div></div>
+  ${shown ? `<div class="card" id="pdList"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc((FLAGS.find(f => f[0] === PD.show) || STEPS.find(s => s[0] === PD.show) || [])[1] || '')} (${shown.length})</h3><button class="link small" type="button" id="pdHide">Hide</button></div>
+    <div class="tscroll" style="margin-top:6px"><table class="t"><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>By</th><th>Category</th><th>Job</th><th>Unit</th><th class="n">Amount</th><th></th></tr></thead><tbody>
+    ${shown.map(x => `<tr><td><button class="link" type="button" data-po="${x.id}"><b>${esc(x.no)}</b></button></td><td>${esc(day(x.at))}</td><td>${esc(x.vendor)}</td><td>${esc(pn(x.by))}</td><td>${esc(x.cat || '')}</td><td>${esc(jobTxt(x))}</td><td>${esc(x.unit || '')}</td><td class="n">${money(finalAmt(x))}</td><td>${FLAGS.find(f => f[0] === PD.show) && PD.show !== 'receipt' && PD.show !== 'diff' ? `<button class="btn sm" type="button" data-pda="${x.id}">Allocate</button>` : PD.show === 'receipt' ? `<button class="btn sm" type="button" data-pdph="${x.id}">📷 Add</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">None. 👍</td></tr>'}</tbody></table></div></div>` : ''}
+  <div class="card"><h3 style="margin-top:0">Spend · ${esc(lbl)}</h3><div class="pdgrid">${BYS.map(([l, f]) => `<div><h4 style="margin:4px 0">${esc(l)}</h4>${bar(groupSum(rows, f))}</div>`).join('')}</div></div>`;
+  $('#pdP', p).onchange = e => { PD.per = e.target.value; CX.draw(); };
+  const f = $('#pdF', p), t = $('#pdT', p); if (f) f.onchange = () => { PD.from = f.value; CX.draw(); }; if (t) t.onchange = () => { PD.to = t.value; CX.draw(); };
+  $$('[data-pds]', p).forEach(b => b.onclick = () => { PD.show = PD.show === b.dataset.pds ? '' : b.dataset.pds; CX.draw(); setTimeout(() => { const el = $('#pdList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30); });
+  const h = $('#pdHide', p); if (h) h.onclick = () => { PD.show = ''; CX.draw(); };
+  $$('[data-pda]', p).forEach(b => b.onclick = () => allocate(X.pos.find(x => x.id === b.dataset.pda)));
+  $$('[data-pdph]', p).forEach(b => b.onclick = () => addPhotos(X.pos.find(x => x.id === b.dataset.pdph)));
+  wireRows(p);
+  $('#pdNew', p).onclick = () => poForm(null);
+  $('#pdRep', p).onclick = reportForm;
+}
+// Fix a PO's category, job site (with its job code) or unit, at any stage; the amount doesn't change.
+function allocate(po) {
+  const sites = Object.values(CX.sites() || {}).filter(s => s.active !== false && !s.archived && s.name).sort((a, b) => (a.jobCode || 'zzz').localeCompare(b.jobCode || 'zzz') || a.name.localeCompare(b.name));
+  const units = assetList().filter(a => a.active !== false).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  const cur = po.siteId || (sites.find(s => s.name === po.job) || {}).id || (po.job === SHOP ? '__shop' : '');
+  dlg(`Allocate ${po.no}`, `<p class="small muted" style="margin-top:0">${esc(po.vendor)} · ${money(finalAmt(po))} · ${esc((po.lines || []).map(l => l.desc).join(', '))}</p>
+    <label class="f" for="alC">Category</label><select id="alC">${PO_CATS.map(c => `<option ${c === po.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    <label class="f" for="alJ">Job site</label><select id="alJ"><option value="">None</option><option value="__shop" ${cur === '__shop' ? 'selected' : ''}>${SHOP}</option>${sites.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}</select>
+    <label class="f" for="alU">Unit / equipment</label><select id="alU"><option value="">None</option>${units.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</select>`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
+      const j = $('#alJ').value, s = sites.find(x => x.id === j), a = assetByUnit($('#alU').value), what = [];
+      const data = { cat: $('#alC').value, job: s ? s.name : j === '__shop' ? SHOP : '', jobCode: s ? (s.jobCode || '') : '', siteId: s ? s.id : null, unit: a ? a.unit : '', assetId: a ? a.id : null };
+      if (data.cat !== po.cat) what.push('category ' + data.cat); if (data.job !== (po.job || '')) what.push('job ' + (data.jobCode || data.job || 'none')); if (data.unit !== (po.unit || '')) what.push('unit ' + (data.unit || 'none'));
+      try { await CX.backend.update('pos/' + po.id, { ...data, log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Allocated: ' + (what.join(', ') || 'no change') }] }); d.close(); toast('Saved'); CX.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+// Printed purchasing report (same look as the other reports: logo, company block, green section bars).
+function reportForm() {
+  const [from, to] = pdRange(), jobs = [...new Set(X.pos.map(jobTxt).filter(Boolean))].sort(), units = [...new Set(X.pos.map(p => p.unit).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), vends = [...new Set(X.pos.map(p => p.vendor).filter(Boolean))].sort();
+  dlg('Purchasing report', `<div class="two"><label>From<input type="date" id="rpF" value="${esc(from)}"></label><label>To<input type="date" id="rpT" value="${esc(to)}"></label></div>
+    <label>Report on<select id="rpK"><option value="">Everything</option><option value="job">One job site (job costing)</option><option value="unit">One unit</option><option value="vendor">One vendor</option><option value="cat">One category</option></select></label>
+    <select id="rpV" hidden></select>
+    <label class="chk"><input type="checkbox" id="rpL" checked> Include the list of every PO</label><label class="chk"><input type="checkbox" id="rpA" checked> Include “Needs fixing”</label>`,
+    [{ label: 'Cancel' }, { label: '🖨 Print', cls: 'primary', run: d => { const o = { from: $('#rpF').value, to: $('#rpT').value, k: $('#rpK').value, v: $('#rpV').value, list: $('#rpL').checked, fix: $('#rpA').checked }; d.close(); printReport(o); } }]);
+  const opts = { job: jobs, unit: units, vendor: vends, cat: PO_CATS };
+  $('#rpK').onchange = () => { const k = $('#rpK').value, l = opts[k]; $('#rpV').hidden = !l; if (l) $('#rpV').innerHTML = l.map(v => `<option>${esc(v)}</option>`).join(''); };
+}
+function printReport(o) {
+  const key = { job: jobTxt, unit: p => p.unit, vendor: p => p.vendor, cat: p => p.cat }[o.k], inR = p => { const k = ymd(p.at); return k >= o.from && k <= o.to; };
+  const rows = X.pos.filter(p => live(p) && inR(p) && (!key || key(p) === o.v)).sort((a, b) => a.at - b.at), spend = rows.reduce((s, p) => s + finalAmt(p), 0);
+  const tax = rows.reduce((s, p) => s + poTotals(p).tax, 0), dl = k => new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
+  const title = o.k === 'job' ? 'Job cost: purchases' : o.k === 'unit' ? 'Unit purchases' : o.k === 'vendor' ? 'Vendor purchases' : o.k === 'cat' ? 'Purchases by category' : 'Purchasing report';
+  const sumT = (l, list) => `<h2>${esc(l)}</h2><table><thead><tr><th>${esc((x => x[0].toUpperCase() + x.slice(1))(l.replace(/^By /, '')))}</th><th class="n">POs</th><th class="n">Amount</th><th class="n">Share</th></tr></thead><tbody>${list.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.n}</td><td class="n">${money(v.amt)}</td><td class="n">${spend ? Math.round(v.amt / spend * 100) : 0}%</td></tr>`).join('')}</tbody></table>`;
+  const st = Object.entries(PO_ST).map(([k, [l]]) => [l, rows.filter(p => p.status === k)]).filter(([, l]) => l.length);
+  const fix = FLAGS.map(([k, l, f]) => [l, rows.filter(f)]).filter(([, l]) => l.length);
+  const body = `${pkHeader(title, `${o.v ? esc(o.v) + ' · ' : ''}${esc(dl(o.from))} to ${esc(dl(o.to))}`, CX.company ? CX.company() : {})}
+    <table><tbody><tr><td><b>Purchase orders</b></td><td class="n">${rows.length}</td><td><b>Total spent</b> (final amounts, with GST)</td><td class="n"><b>${money(spend)}</b></td></tr><tr><td><b>Entered in QuickBooks</b></td><td class="n">${rows.filter(p => p.status === 'closed').length}</td><td>GST included</td><td class="n">${money(tax)}</td></tr></tbody></table>
+    <h2>By status</h2><table><tbody>${st.map(([l, list]) => `<tr><td>${esc(l)}</td><td class="n">${list.length}</td><td class="n">${money(list.reduce((s, p) => s + finalAmt(p), 0))}</td></tr>`).join('')}</tbody></table>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 22px">${BYS.filter(([l]) => !(o.k === 'job' && l === 'Job code') && !(o.k === 'unit' && l === 'Unit') && !(o.k === 'vendor' && l === 'Vendor') && !(o.k === 'cat' && l === 'Category')).map(([l, f]) => `<div>${sumT('By ' + l.toLowerCase(), groupSum(rows, f).slice(0, 12))}</div>`).join('')}</div>
+    ${o.fix && fix.length ? `<h2>Needs fixing</h2><table><tbody>${fix.map(([l, list]) => `<tr><td>${esc(l)}</td><td>${list.map(p => esc(p.no)).join(', ')}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${o.list ? `<h2>Purchase orders</h2><table><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>Requested by</th><th>Category</th><th>Job</th><th>Unit</th><th>Items</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
+      ${rows.map(p => `<tr><td><b>${esc(p.no)}</b></td><td>${esc(new Date(p.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))}</td><td>${esc(p.vendor)}</td><td>${esc(pn(p.by))}</td><td>${esc(p.cat || '')}</td><td>${esc(jobTxt(p))}</td><td>${esc(p.unit || '')}</td><td>${esc((p.lines || []).map(l => (l.qty !== 1 ? l.qty + ' × ' : '') + l.desc).join('; '))}</td><td class="n">${money(finalAmt(p))}</td><td>${esc((PO_ST[p.status] || [p.status])[0])}</td></tr>`).join('')}
+      <tr><td colspan="8"><b>Total</b></td><td class="n"><b>${money(spend)}</b></td><td></td></tr></tbody></table>` : ''}`;
+  pkPrint(title, `<section class="pg">${body}</section>`, { landscape: !!o.list });
 }

@@ -503,3 +503,10 @@ table.cor tr.corsub td { color: var(--muted); font-size: .88em } table.cor tr.co
 .onbi.done .onbck { background: #1e7b45; border-color: #1e7b45; color: #fff } .onbi.na .onbck { background: #6b7785; border-color: #6b7785; color: #fff } .onbi.na span { color: var(--muted) }
 .iaprev { display: grid; gap: 6px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(29,95,168,.06); font-size: .9rem }
 .ivq .btn { flex: 1; min-height: 44px }
+/* Purchasing dashboard */
+.pdgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 8px 22px }
+.pdbar { display: grid; grid-template-columns: minmax(90px, 1.3fr) 1fr auto; gap: 8px; align-items: center; font-size: .88rem; padding: 3px 0 } .pdl { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.pdb { height: 10px; background: color-mix(in srgb, var(--line) 50%, transparent); border-radius: 5px; overflow: hidden } .pdb i { display: block; height: 100%; background: #2f6b3a; border-radius: 5px } .pdv { white-space: nowrap; font-variant-numeric: tabular-nums } .pdv small { color: var(--muted) }
+.sdtile.on { outline: 3px solid var(--next, #1d5fa8); outline-offset: 1px }
+/* Credit card statement review */
+table.cc td { vertical-align: top } table.cc input, table.cc select { padding: 4px 6px; font-size: .88rem } table.cc tr.ccok td { background: rgba(30,123,69,.06) }

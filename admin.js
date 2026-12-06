@@ -8,12 +8,13 @@ import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
+import { initAcct, acctTab } from './accounting.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
 import { onbFacts } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
-import { startPO, poTab, poBadge, allPOs, PO_ST } from './purchasing.js';
+import { startPO, poTab, poBadge, allPOs, PO_ST, poDash } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset } from './assets.js';
 import { preTab, woBlockHTML, woSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
@@ -97,6 +98,7 @@ function start() {
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw }));
+  initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, draw, dialog });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
@@ -198,7 +200,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'sforms', time: 'time' };
+const TAB_MOD = { sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'sforms', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
 const meP = () => S.people.find(p => p.id === S.me);
 const modOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
@@ -209,7 +211,7 @@ const NAV = [
   { k: 'snow', icon: '🗺️', label: 'Dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['rep:Snow & sites', 'Reports']] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
-  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['po', 'Purchase orders'], ['rep:Purchasing', 'Reports']] },
+  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['poacct', 'Accounting'], ['rep:Purchasing', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['flha', 'FLHA lists']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports']] },
@@ -240,7 +242,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }

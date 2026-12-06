@@ -298,6 +298,8 @@ service cloud.firestore {
     // The auditor's read-only copy of the binder, and copies of the safety forms attached to it.
     match /audpack/{id} { allow read: if isAdmin() || isAuditor(); allow write: if isAdmin(); }
     match /audforms/{id} { allow read: if isAdmin() || isAuditor(); allow write: if isAdmin(); }
+    // Accounting (Purchasing → Accounting): GL list, card statement coding. Office admins only.
+    match /acct/{id} { allow read, write: if isAdmin(); }
     // New-hire onboarding: the office runs it; the new hire fills in only their own contact details, emergency contacts and signatures;
     // supervisors (owner, office, ops, shop groups) can read it for emergency contacts.
     match /onboard/{pid} {
