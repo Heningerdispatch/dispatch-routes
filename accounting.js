@@ -182,51 +182,62 @@ function suggest(s, l) {
     .filter(x => x.score >= 2).sort((a, b) => b.score - a.score);
 }
 const glFor = (l, po) => (po && (A.set.glCat || {})[po.cat]) || (A.set.vendGl || {})[(l.payee || '').toLowerCase()] || ruleGl(l.payee + ' ' + l.desc) || '';
-const gstOf = (l) => A.set.gstAuto !== false && l.amt > 0 && l.gl ? r2(l.amt * 5 / 105) : 0;
+// Charges that never carry GST: interest, card fees, insurance, payments to the card, wages, licences and fines.
+const NOGST = /interest|annual fee|overlimit|over limit|late fee|nsf|cash advance|payment.*thank|payment received|insurance|wcb|fine payment|immigra/i, NOGST_GL = /interest|bank charge|insurance|wcb|wage|payroll|licen|fine|immigration|donation/i;
+const gstOf = (l) => A.set.gstAuto === false || !l.amt || NOGST.test((l.desc || '') + ' ' + (l.payee || '')) || NOGST_GL.test(l.gl || '') ? 0 : r2(l.amt * 5 / 105);
+const autoGst = l => { if (!l.gstEd) l.gst = gstOf(l) || 0; };
 function autoFill(s, overwrite) {
   (s.lines || []).forEach(l => { if (!l.poId) { const sg = suggest(s, l); if (sg.length && (sg.length === 1 || sg[0].score > sg[1].score) && sg[0].score >= 3) l.poId = sg[0].p.id; }
     const po = l.poId && allPOs().find(p => p.id === l.poId);
-    if (overwrite || !l.gl) l.gl = glFor(l, po) || l.gl; if (po && (overwrite || !l.job)) l.job = po.jobCode || l.job;
+    if (overwrite ? l.glBy !== 'you' && !l.ok : !l.gl) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = 'auto'; } } if (po && (overwrite || !l.job)) l.job = po.jobCode || l.job;
     if (po && (overwrite || !l.memo)) l.memo = [po.no, (po.lines || []).map(x => x.desc).join(', '), po.unit].filter(Boolean).join(' · ').slice(0, 120);
-    if (l.gst === '' || l.gst == null || overwrite) l.gst = gstOf(l) || ''; });
+    autoGst(l); });
 }
+// Re-run the guesses on every statement not yet sent to QuickBooks (after the account list changes).
+function recodeAll() { A.stmts.filter(s => s.status !== 'exported').forEach(s => { autoFill(s, true); saveStmt(s, true); }); }
 let saveT = null;
 function saveStmt(s, now) { clearTimeout(saveT); const go = async () => { try { const { id, ...rest } = s; await X.backend.set('acct/' + s.id, rest); } catch (e) { toast(errText(e), 'bad'); } finally { A.typing = false; } }; if (now) go(); else saveT = setTimeout(go, 600); }
+let pend = {};
+const learn = (l, batch) => { const k = (l.payee || '').toLowerCase(); if (!k || !l.gl || (A.set.vendGl || {})[k] === l.gl) return; if (batch) pend[k] = l.gl; else saveSet({ vendGl: { ...(A.set.vendGl || {}), [k]: l.gl } }); };
 function review(p, s) {
   const L = s.lines || [], codes = jobCodes(), ok = L.filter(l => l.ok).length, ex = s.status === 'exported';
   const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok : A.f === 'nogl' ? !l.gl : A.f === 'nopo' ? !l.poId : true));
-  const tot = L.reduce((a, l) => a + l.amt, 0);
+  const tot = L.reduce((a, l) => a + l.amt, 0), gstT = r2(L.reduce((a, l) => a + (+l.gst || 0), 0));
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><button class="btn sm" type="button" id="rvBack">‹ Statements</button>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="rvAuto">✨ Fill in GL and match POs</button><button class="btn sm" type="button" id="rvAdd">+ Line</button><button class="btn sm" type="button" id="rvDel" style="color:#b8323a">Delete statement</button><button class="btn sm primary" type="button" id="rvIif">⬇️ QuickBooks file (.iif)</button></div></div>
     <h2 style="margin:8px 0 2px">${esc(s.cardName)} · ${esc(dS(s.from))} – ${esc(dS(s.to))}</h2>
     <p class="small muted" style="margin:0">${L.length} lines · ${money(tot)} · <b>${ok}</b> reviewed · ${L.filter(l => l.poId).length} matched to a PO${ex ? ` · <span class="tag green">Sent to QuickBooks ${esc(dS(ymd(s.exportedAt)))}</span>` : ''}${s.file ? ' · from ' + esc(s.file) : ''}</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select id="rvF" style="width:auto">${[['all', 'All lines'], ['todo', 'Not reviewed'], ['nogl', 'No GL account'], ['nopo', 'No PO']].map(([v, l]) => `<option value="${v}" ${A.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="small">Set GL for the lines shown <select id="rvBulk" style="width:auto">${glOpts('', '…')}</select></label><button class="btn sm" type="button" id="rvAll">✓ Mark shown lines reviewed</button></div></div>
-  <div class="card" style="padding:6px"><div class="tscroll"><table class="t cc"><thead><tr><th>✓</th><th>Date</th><th>Description / payee</th><th class="n">Amount</th><th>GL account</th><th class="n">GST</th><th>Job code</th><th>PO</th><th>Memo</th><th></th></tr></thead><tbody>
+  <div class="card" style="padding:6px"><div class="tscroll"><table class="t cc"><thead><tr><th title="Tick once you’ve checked the GL account and GST: that saves the line as reviewed">Reviewed</th><th>Date</th><th>Description / payee</th><th class="n">Amount</th><th>GL account</th><th class="n">GST</th><th>Job code</th><th>PO</th><th>Memo</th><th></th></tr></thead><tbody>
   ${show.map(l => { const sg = suggest(s, l), po = l.poId && allPOs().find(x => x.id === l.poId);
     return `<tr class="${l.ok ? 'ccok' : ''}"><td><input type="checkbox" data-ok="${l.id}" ${l.ok ? 'checked' : ''} aria-label="Reviewed"></td><td style="white-space:nowrap"><input type="date" data-lf="${l.id}|date" value="${esc(l.date)}" style="width:132px"></td>
       <td><div class="small muted">${esc(l.desc)}</div><input data-lf="${l.id}|payee" value="${esc(l.payee || '')}" placeholder="Payee" style="min-width:140px"></td><td class="n"><input type="number" step="0.01" data-lf="${l.id}|amt" value="${esc(l.amt)}" style="width:96px;text-align:right"></td>
-      <td><select data-lf="${l.id}|gl" style="min-width:170px">${glOpts(l.gl)}</select></td><td class="n"><input type="number" step="0.01" data-lf="${l.id}|gst" value="${esc(l.gst ?? '')}" style="width:76px;text-align:right"></td>
+      <td><select data-lf="${l.id}|gl" style="min-width:170px">${glOpts(l.gl)}</select>${l.gl && l.glBy === 'auto' && !l.ok ? '<div class="small" style="color:#9a6700">✨ Suggested: check it</div>' : ''}</td><td class="n"><input type="number" step="0.01" data-lf="${l.id}|gst" value="${esc(l.gst ?? '')}" style="width:76px;text-align:right">${l.gstEd ? `<div class="small" style="color:#9a6700">changed · <button class="link small" type="button" data-gr="${l.id}" title="Back to 5/105 of the amount">reset</button></div>` : ''}</td>
       <td><select data-lf="${l.id}|job" style="width:auto"><option value="">–</option>${codes.map(c => `<option value="${esc(c.jobCode)}" ${l.job === c.jobCode ? 'selected' : ''}>${esc(c.jobCode)}</option>`).join('')}${l.job && !codes.some(c => c.jobCode === l.job) ? `<option selected>${esc(l.job)}</option>` : ''}</select></td>
       <td><select data-lf="${l.id}|poId" style="min-width:120px"><option value="">${sg.length ? `${sg.length} possible…` : 'None'}</option>${(po && !sg.some(x => x.p.id === po.id) ? [{ p: po, score: 0 }] : []).concat(sg).map(({ p: x, score }) => `<option value="${x.id}" ${l.poId === x.id ? 'selected' : ''}>${score >= 3 ? '★ ' : ''}${esc(x.no)} · ${esc(x.vendor)} · ${money(finalAmt(x))}</option>`).join('')}</select>${po ? ` <button class="link small" type="button" data-opo="${po.id}">open</button>` : ''}</td>
-      <td><input data-lf="${l.id}|memo" value="${esc(l.memo || '')}" style="min-width:150px"></td><td><button class="link small" type="button" data-lx="${l.id}" aria-label="Remove line">✕</button></td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">No lines.</td></tr>'}</tbody></table></div>
-    <p class="small muted" style="margin:6px">★ = same amount and date as a PO paid by card. Matching fills in the GL from the PO’s category, the job code and a memo. GST is worked out as 5/105 of the charge when “GST included” is on in Settings; change it on any line (0 for no GST). Payments and credits show as negative amounts.</p></div>`;
+      <td><input data-lf="${l.id}|memo" value="${esc(l.memo || '')}" style="min-width:150px"></td><td><button class="link small" type="button" data-lx="${l.id}" aria-label="Remove line">✕</button></td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">No lines.</td></tr>'}</tbody>
+    <tfoot><tr><td colspan="3"><b>Totals (all lines)</b></td><td class="n"><b>${money(tot)}</b></td><td class="small muted">Before GST: ${money(tot - gstT)}</td><td class="n"><b>${money(gstT)}</b></td><td colspan="4"></td></tr></tfoot></table></div>
+    <p class="small muted" style="margin:6px">★ = same amount and date as a PO paid by card. Matching fills in the GL from the PO’s category, the job code and a memo. GL accounts marked ✨ are the app’s guess (from what you coded for that payee before, the PO, or the merchant type): change it if it’s wrong, then tick Reviewed and it’s saved and remembered for that payee next time. GST is worked out as 5/105 of each charge (none on interest, card fees and insurance); type over it to adjust (0 for no GST) and it stays as you set it. Payments and credits show as negative amounts.</p></div>`;
   const upd = (id, k, v, now) => { const l = L.find(x => x.id === id); if (!l) return; l[k] = v;
-    if (k === 'poId') { const po = allPOs().find(x => x.id === v); if (po) { l.gl = glFor(l, po) || l.gl; l.job = po.jobCode || l.job; if (!l.memo) l.memo = [po.no, (po.lines || []).map(x => x.desc).join(', ')].join(' · ').slice(0, 120); } }
+    if (k === 'gl') l.glBy = v ? 'you' : '';
+    if (k === 'gst') l.gstEd = v !== '' && v !== gstOf(l);
+    if (k === 'poId') { const po = allPOs().find(x => x.id === v); if (po) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = 'auto'; } l.job = po.jobCode || l.job; if (!l.memo) l.memo = [po.no, (po.lines || []).map(x => x.desc).join(', ')].join(' · ').slice(0, 120); } }
     if (k === 'gl' && v && l.payee) saveSet({ vendGl: { ...(A.set.vendGl || {}), [l.payee.toLowerCase()]: v } });
-    if ((k === 'gl' || k === 'amt') && A.set.gstAuto !== false) l.gst = gstOf(l) || '';
+    if (k !== 'gst') autoGst(l);
     saveStmt(s, now); if (now) X.draw(); };
   $('#rvBack', p).onclick = () => { A.sel = null; X.draw(); };
   $('#rvF', p).onchange = e => { A.f = e.target.value; X.draw(); };
   $$('[data-lf]', p).forEach(i => { const [id, k] = i.dataset.lf.split('|'), sel = i.tagName === 'SELECT';
     i.addEventListener(sel ? 'change' : 'input', () => { A.typing = !sel; upd(id, k, k === 'amt' || k === 'gst' ? (i.value === '' ? '' : r2(i.value)) : i.value, sel); }); });
-  $$('[data-ok]', p).forEach(c => c.onchange = () => { const l = L.find(x => x.id === c.dataset.ok); if (c.checked && !l.gl) { c.checked = false; return toast('Pick a GL account first', 'bad'); } l.ok = c.checked; saveStmt(s, true); X.draw(); });
+  $$('[data-ok]', p).forEach(c => c.onchange = () => { const l = L.find(x => x.id === c.dataset.ok); if (c.checked && !l.gl) { c.checked = false; return toast('Pick a GL account first', 'bad'); } l.ok = c.checked; if (l.ok) learn(l); saveStmt(s, true); X.draw(); });
   $$('[data-lx]', p).forEach(b => b.onclick = () => { s.lines = L.filter(x => x.id !== b.dataset.lx); saveStmt(s, true); X.draw(); });
+  $$('[data-gr]', p).forEach(b => b.onclick = () => { const l = L.find(x => x.id === b.dataset.gr); l.gstEd = false; autoGst(l); saveStmt(s, true); X.draw(); });
   $$('[data-opo]', p).forEach(b => b.onclick = () => openPO(b.dataset.opo));
-  $('#rvAuto', p).onclick = () => { autoFill(s, false); saveStmt(s, true); X.draw(); toast('Filled in where it could'); };
+  $('#rvAuto', p).onclick = () => { autoFill(s, true); saveStmt(s, true); X.draw(); toast('Filled in where it could'); };
   $('#rvAdd', p).onclick = () => { s.lines = [...L, { id: nid(), date: s.to || ymd(Date.now()), desc: 'Added by hand', payee: '', amt: 0, gl: '', gst: '', job: '', memo: '', poId: '', ok: false }]; saveStmt(s, true); X.draw(); };
-  $('#rvBulk', p).onchange = e => { const v = e.target.value; if (!v) return; show.forEach(l => { l.gl = v; if (A.set.gstAuto !== false) l.gst = gstOf(l) || ''; }); saveStmt(s, true); X.draw(); };
-  $('#rvAll', p).onclick = () => { const no = show.filter(l => !l.gl).length; show.forEach(l => { if (l.gl) l.ok = true; }); saveStmt(s, true); X.draw(); if (no) toast(`${no} line${no > 1 ? 's' : ''} without a GL account left unticked`, 'bad'); };
+  $('#rvBulk', p).onchange = e => { const v = e.target.value; if (!v) return; show.forEach(l => { l.gl = v; l.glBy = 'you'; autoGst(l); }); saveStmt(s, true); X.draw(); };
+  $('#rvAll', p).onclick = () => { const no = show.filter(l => !l.gl).length; show.forEach(l => { if (l.gl && !l.ok) { l.ok = true; learn(l, true); } }); saveSet({ vendGl: { ...(A.set.vendGl || {}), ...pend } }); pend = {}; saveStmt(s, true); X.draw(); if (no) toast(`${no} line${no > 1 ? 's' : ''} without a GL account left unticked`, 'bad'); };
   let arm = false; $('#rvDel', p).onclick = async e => { if (!arm) { arm = true; e.target.textContent = 'Tap again to delete'; return; } try { await X.backend.del('acct/' + s.id); A.sel = null; X.draw(); } catch (er) { toast(errText(er), 'bad'); } };
   $('#rvIif', p).onclick = () => exportStmt(s);
 }
@@ -317,7 +328,7 @@ function settings(B) {
     const find = re => (l.find(a => re.test(a.name)) || {}).name || '', gc = { ...(A.set.glCat || {}) };
     const pre = { 'Parts & repairs': /^repair/i, 'Fuel': /fuel expense - cogs/i, 'Salt, sand & ice melt': /direct material - snow/i, 'Shop supplies': /^shop supplies/i, 'Small tools': /small tools/i, 'Equipment rental': /equipment rental - cogs/i, 'Subcontractor': /^subcontractor expense/i, 'Safety & PPE': /health & safety/i, 'Office': /^office expense/i };
     Object.entries(pre).forEach(([c, re]) => { if (!gc[c]) { const a = l.filter(codable).find(x => re.test(x.name)); if (a) gc[c] = a.name; } });
-    saveSet({ gl: l, glCat: gc, gstAcct: A.set.gstAcct || find(/gst/i), apAcct: A.set.apAcct || find(/^accounts payable$/i) }).then(() => { toast(`${l.length} accounts saved (${l.filter(codable).length} can be used for coding)`); X.draw(); }); };
+    saveSet({ gl: l, glCat: gc, gstAcct: A.set.gstAcct || find(/gst/i), apAcct: A.set.apAcct || find(/^accounts payable$/i) }).then(() => { toast(`${l.length} accounts saved (${l.filter(codable).length} can be used for coding)`); recodeAll(); X.draw(); }); };
   $('#glUp', B).onchange = async e => { const f = e.target.files[0]; if (f) setGl(parseList(await f.text())); };
   $('#glPaste', B).onclick = () => X.dialog('Paste GL accounts', '<textarea id="glT" rows="12" placeholder="5100 Repairs & Maintenance&#10;5200 Fuel&#10;…"></textarea>', [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { setGl(parseList($('#glT').value)); dd.close(); } }]);
   const clr = $('#glClr', B); if (clr) { let arm = false; clr.onclick = () => { if (!arm) { arm = true; clr.textContent = 'Tap again to clear'; return; } saveSet({ gl: [] }).then(() => X.draw()); }; }
