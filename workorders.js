@@ -1,7 +1,7 @@
 // Shop: pre-use inspections, repair reports and work orders.
 // A work order starts from a crew report, a failed pre-use item, scheduled maintenance (service due) or the office/shop.
 // It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, and the office check.
-import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote } from './common.js';
 import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
@@ -273,7 +273,7 @@ function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
   dlg(`Pre-use: ${x.unit}`, `<p>${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.job ? ' · ' + esc(x.job) : ''}${x.meter != null ? ' · ' + esc(x.meter + ' ' + x.meterKind) : ''}</p>
     <table class="t">${x.items.map(i => `<tr><td>${esc(i.t)}</td><td>${i.ok ? '✓' : i.ok === false ? '<b style="color:#b8323a">✗ defect</b>' : '<span class="muted">not ticked</span>'}</td></tr>`).join('')}</table>${x.imported ? `<p class="small muted">From Nektar${x.nPhotos ? ` · ${x.nPhotos} defect photo${x.nPhotos > 1 ? 's' : ''} in Nektar` : ''}</p>` : ''}
-    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, ...(isOwner(mePerson()) ? [{ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this inspection for good', run: async d => { try { await CX.backend.del('preuse/' + x.id); d.close(); toast('Inspection deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []), { label: 'Close' }]);
+    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, ...(isOwner(mePerson()) ? [{ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this inspection for good. ' + retainNote('preuse', x.day), run: async d => { try { await CX.backend.del('preuse/' + x.id); d.close(); toast('Inspection deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []), { label: 'Close' }]);
 }
 
 /* ---------- One work order ---------- */
@@ -307,7 +307,7 @@ export function openWO(id) {
   if (CX.app === 'crew') btns.push({ label: '‹ List', run: () => crewList() });
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
-  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good', run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
+  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
   if (shop && open && w.status !== 'done') btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
   if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
   if (w.status === 'done' && canCheck()) btns.push({ label: 'Office check ✓', cls: 'primary', run: () => upd(w, { status: 'closed', checked: { by: me(), at: Date.now() } }, 'Checked by office and closed') });

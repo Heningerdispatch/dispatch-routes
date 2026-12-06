@@ -51,13 +51,13 @@ function markPad(host, kind, prev) {
 
 /* ---------- The form ---------- */
 const TYPES = [['injury', '🤕 Someone got hurt'], ['near', '⚠️ Near miss (nobody hurt, nothing damaged)'], ['vehicle', '🚚 Vehicle accident or damage'], ['equip', '🔧 Equipment or property damage'],
-  ['spill', '🛢 Spill or chemical'], ['fire', '🔥 Fire'], ['harass', '🚫 Harassment or violence'], ['unsafe', '⛔ Unsafe condition or refused unsafe work'], ['other', 'Something else']];
+  ['spill', '🛢 Spill or chemical'], ['fire', '🔥 Fire'], ['harass', '🚫 Harassment or violence'], ['hazard', '🚧 A hazard I spotted (nothing happened yet)'], ['unsafe', '⛔ I refused unsafe work'], ['other', 'Something else']];
 const HOW = ['Slip, trip or fall', 'Struck by or against something', 'Caught in or between', 'Lifting or overexertion', 'Hand tool or power tool', 'Vehicle or equipment', 'Chemical contact', 'Weather (cold, heat)', 'Other'];
 const INJ = ['Cut or scrape', 'Bruise', 'Sprain or strain', 'Burn', 'Eye injury', 'Possible broken bone', 'Head injury', 'Back injury', 'Other'];
 const TREAT = ['No treatment needed', 'First aid on site', 'Went to a clinic or doctor', 'Ambulance or hospital'];
 const WEATHER = ['Clear', 'Snowing', 'Raining', 'Fog / poor visibility', 'Dark', 'Windy', 'Very cold', 'Hot'];
 const GROUND = ['Dry', 'Wet', 'Icy', 'Snow-packed', 'Loose gravel / uneven'];
-const CLS = { injury: 'Loss (injury, time, equipment or property)', vehicle: 'Loss (injury, time, equipment or property)', equip: 'Loss (injury, time, equipment or property)', near: 'Near Miss (no injury or damage but had potential)', harass: 'Harassment or violence', unsafe: 'Work refusals to unsafe work' };
+const CLS = { injury: 'Loss (injury, time, equipment or property)', vehicle: 'Loss (injury, time, equipment or property)', equip: 'Loss (injury, time, equipment or property)', near: 'Near Miss (no injury or damage but had potential)', harass: 'Harassment or violence', unsafe: 'Work refusals to unsafe work', hazard: 'Hazard report (unsafe condition or act)' };
 const ITYPE = { vehicle: 'Vehicle accident', fire: 'Fire or evacuation', spill: 'Chemical or hazardous', equip: 'Equipment failure' };
 const pad2 = n => String(n).padStart(2, '0');
 const nowK = () => { const d = new Date(); return [`${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`, `${pad2(d.getHours())}:${pad2(d.getMinutes())}`]; };
@@ -76,7 +76,7 @@ export function crewIncident(ctx) {
   function paint() {
     const y = $('.wrap', ov) ? $('.wrap', ov).scrollTop : 0;
     Object.entries(pads).forEach(([k, p]) => { const v = p.png(); if (v) F[k] = v; });
-    ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Cancel</button><b class="pdfvt">⚠️ Report an incident</b></div>
+    ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Cancel</button><b class="pdfvt">⚠️ Report an incident or hazard</b></div>
     <div class="wrap ci" style="overflow:auto;flex:1;padding-bottom:110px">
       <p class="small muted" style="margin:10px 0 0">Tap what applies. The office follows up and finishes the report. If anyone is badly hurt, call 911 first.</p>
       <h3>What happened? <span class="req">*</span></h3>${chips('types', TYPES)}

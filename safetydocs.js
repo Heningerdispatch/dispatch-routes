@@ -5,7 +5,9 @@
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
 import { putFile, fileURL, delFile } from './filestore.js';
 
-export const DOC_CATS = ['Company certificates', 'Safety manual', 'Policies', 'Safe operating procedures (SOPs)', 'Safe work practices (SWPs)', 'Hazard assessments', 'Emergency response', 'SDS sheets', 'Forms', 'Other'];
+export const DOC_CATS = ['Company certificates', 'Safety manual', 'Policies', 'Safe operating procedures (SOPs)', 'Safe work practices (SWPs)', 'Hazard assessments', 'Emergency response', 'SDS sheets', 'Forms', 'Employee handbook', 'Job descriptions', 'HR forms (office only)', 'Other'];
+const OFFICE_ONLY = c => /office only/i.test(c || '');
+const normPos = v => String(v || '').trim().toLowerCase().replace(/s$/, '');
 const DAYK = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dLong = k => k ? new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
 
@@ -62,7 +64,8 @@ const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
 export const certsDue = () => D.list.filter(d => d.cat === 'Company certificates' && d.expires && d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.expires.localeCompare(b.expires));
 const isImg = d => /^image\//.test(d.ftype || '');
 const isCrew = p => !!p && (['crew', 'shop'].includes(p.group) || (!p.group && p.role !== 'admin'));
-const mustSign = (d, p) => !!p && p.active !== false && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)));
+const mustSign = (d, p) => !!p && p.active !== false && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
+const canSee = (d, p) => !OFFICE_ONLY(d.cat) && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
 const signedBy = (d, pid) => D.sigs.find(s => s.docId === d.id && s.ver === (d.ver || 1) && s.pid === pid);
 export const docTodo = (people) => D.list.filter(d => d.sign && d.sign !== 'none').flatMap(d => people.filter(p => mustSign(d, p) && !signedBy(d, p.id)).map(p => ({ d, p })));
 
@@ -83,7 +86,7 @@ export function docsTab(p) {
       ${l.map(d => { const need = ppl.filter(x => mustSign(d, x)), done = need.filter(x => signedBy(d, x.id));
         return `<tr><td><button class="link" type="button" data-sdopen="${d.id}"><b>${esc(d.title)}</b></button><div class="small muted">${d.pages ? d.pages + ' pages · ' : ''}${d.size ? (d.size / 1048576).toFixed(1) + ' MB' : ''}${(d.toc || []).length ? ` · ${d.toc.length} sections` : ''}</div></td>
           <td>${d.date ? esc(dLong(d.date)) : ''}${d.ver > 1 ? ` <span class="small muted">(v${d.ver})</span>` : ''}</td>
-          <td>${d.sign && d.sign !== 'none' ? `<span class="tag ${done.length === need.length ? 'green' : 'amber'}">${done.length} of ${need.length} signed</span> <span class="small muted">${d.sign === 'crew' ? 'crew' : 'everyone'}</span>` : '<span class="small muted">Not required</span>'}</td>
+          <td>${d.sign && d.sign !== 'none' ? `<span class="tag ${done.length === need.length ? 'green' : 'amber'}">${done.length} of ${need.length} signed</span> <span class="small muted">${d.sign === 'crew' ? 'crew' : d.sign === 'pos' ? 'position: ' + esc(d.pos || '?') : 'everyone'}</span>` : '<span class="small muted">Not required</span>'}</td>
           <td style="white-space:nowrap"><button class="btn sm" type="button" data-sdopen="${d.id}">Open</button> <button class="btn sm" type="button" data-sdedit="${d.id}">Edit</button></td></tr>`; }).join('')}</tbody></table></div></div>`).join('')
       : '<div class="card"><p class="muted" style="margin:0">No documents yet. Add the HSE manual first: it’s split into sections automatically so crews can jump straight to, say, “SOP 0014 Operating a Skid Steer”.</p></div>'}
     ${(() => { const todo = docTodo(ppl); return todo.length ? `<div class="card"><h3 style="margin-top:0">Haven’t read and signed yet (${todo.length})</h3><p class="small muted" style="margin-top:0">They see “📘 Read and sign” at the top of their HL crew app until they do.</p><ul class="tclist">${todo.map(({ d, p }) => `<li><b>${esc(p.name)}</b>: ${esc(d.title)}${d.signAt ? ` <span class="small muted">· asked ${esc(dLong(new Date(d.signAt).toISOString().slice(0, 10)))}</span>` : ''}</li>`).join('')}</ul></div>` : ''; })()}`;
@@ -103,7 +106,9 @@ function docForm(d) {
       <div><label class="f" for="sdD">Version date</label><input id="sdD" type="date" value="${esc((d && d.date) || DAYK())}"></div></div>
     <label class="f" for="sdF">${d ? 'Replace with a new version (optional)' : 'File: PDF, or a photo (e.g. a certificate)'}</label><input id="sdF" type="file" accept="application/pdf,.pdf,image/*">
     <label class="f" for="sdX">Expires (optional, e.g. a certificate)</label><input id="sdX" type="date" value="${esc((d && d.expires) || '')}">
-    <label class="f" for="sdS">Read and sign</label><select id="sdS">${[['none', 'Not required'], ['all', 'Everyone must read and sign'], ['crew', 'Crew must read and sign']].map(([v, l]) => `<option value="${v}" ${((d && d.sign) || 'none') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <label class="f" for="sdS">Read and sign</label><select id="sdS">${[['none', 'Not required'], ['all', 'Everyone must read and sign'], ['crew', 'Crew must read and sign'], ['pos', 'Only people in one position (job description)']].map(([v, l]) => `<option value="${v}" ${((d && d.sign) || 'none') === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <div id="sdPosW" ${((d && d.sign) || '') === 'pos' || (d && d.cat === 'Job descriptions') ? '' : 'hidden'}><label class="f" for="sdPos">Position (as written on each person in People)</label><input id="sdPos" list="sdPosL" value="${esc((d && d.pos) || '')}" placeholder="e.g. Equipment Operator"><datalist id="sdPosL">${[...new Set(X.people().map(p => (p.position || '').trim()).filter(Boolean))].map(v => `<option value="${esc(v)}">`).join('')}</datalist>
+      <p class="small muted" style="margin:2px 0 0">Job descriptions only show in the crew app for people with this position. “HR forms (office only)” never show in the crew app.</p></div>
     <p class="small muted" style="margin:2px 0 8px">Uploading a new version asks everyone to read and sign again.</p>
     <details ${d && (d.toc || []).length ? '' : 'open'}><summary class="small"><b>Table of contents</b> (page | title, “# Section” lines group them)</summary><textarea id="sdTOC" rows="10" style="width:100%;font-family:ui-monospace,monospace;font-size:.8rem" placeholder="# 1. Policies&#10;3 | Message from the President&#10;4 | Health and Safety Policy">${esc(tocText(d && d.toc))}</textarea>
       <p class="small muted" style="margin:2px 0 0">The 241-page HSE Manual 2026 fills this in by itself. For a short document, leave it empty.</p></details>
@@ -122,18 +127,19 @@ function docForm(d) {
           if (d && d.fileId) delFile(X.backend, d.fileId, d.parts).catch(() => {});
           extra = { fileId: fid, parts: r.parts, size: r.size, pages, ftype: file.type || 'application/pdf', ver: d ? (d.ver || 1) + 1 : 1, signAt: Date.now() };
         }
-        const sign = $('#sdS').value, data = { title, cat: $('#sdC').value, date: $('#sdD').value, expires: $('#sdX').value || null, sign, toc, ...extra, upd: Date.now(), updBy: X.me(), ...(d ? {} : { by: X.me(), at: Date.now() }) };
+        const sign = $('#sdS').value, data = { title, cat: $('#sdC').value, pos: ($('#sdPos').value || '').trim(), date: $('#sdD').value, expires: $('#sdX').value || null, sign, toc, ...extra, upd: Date.now(), updBy: X.me(), ...(d ? {} : { by: X.me(), at: Date.now() }) };
         if (d && sign !== 'none' && (d.sign || 'none') === 'none') data.signAt = Date.now();
         await X.backend.set('sdocs/' + ((d && d.id) || X.backend.newId('sdocs')), data, { merge: true }); dd.close(); toast(file ? `Saved${toc.length ? ` with ${toc.length} sections` : ''}` : 'Saved');
       } catch (e) { toast(errText(e), 'bad'); btns.forEach(b => b.disabled = false); }
     } }]);
+  { const tg = () => { $('#sdPosW').hidden = !($('#sdS').value === 'pos' || $('#sdC').value === 'Job descriptions'); }; $('#sdS').onchange = tg; $('#sdC').onchange = tg; }
   if (d === null && docForm.preset) { const ps = docForm.preset; docForm.preset = null; $('#sdT').value = ps.title; $('#sdC').value = ps.cat; }
   $('#sdF').onchange = e => { file = e.target.files[0] || null; if (file && !$('#sdT').value.trim()) $('#sdT').value = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' '); };
 }
 
 /* ---------- PDF viewer (office and crew) ---------- */
 let pdfjsP = null;
-function loadPdfjs() {
+export function loadPdfjs() {
   if (!pdfjsP) pdfjsP = new Promise((res, rej) => { if (window.pdfjsLib) return res(window.pdfjsLib); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
     s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; res(window.pdfjsLib); }; s.onerror = () => { pdfjsP = null; rej(new Error('Couldn’t load the document viewer. Check the connection.')); }; document.head.appendChild(s); });
   return pdfjsP;
@@ -223,7 +229,8 @@ export function startCrewDocs(ctx) {
   return () => { u1(); u2(); u3(); if (host) host.innerHTML = ''; if (btn) btn.hidden = true; };
 }
 function crewDocList() {
-  const byCat = DOC_CATS.map(c => [c, C.list.filter(d => (d.cat || 'Other') === c).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
+  const meP = C.ctx.people().find(p => p.id === C.ctx.me());
+  const byCat = DOC_CATS.map(c => [c, C.list.filter(d => (d.cat || 'Other') === c && canSee(d, meP)).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
   const ov = document.createElement('div'); ov.className = 'pdfv';
   const m = C.meta || {}, hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ p: C.ctx.people().find(x => x.id === pid), ...v })).filter(x => x.p);
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">

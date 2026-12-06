@@ -493,3 +493,12 @@ a.ec:active, a.ec:hover { border-color: var(--accent) } .ec span { font-size: 1.
 .auqm { white-space: nowrap; text-align: right } .auqb { padding: 4px 8px 12px 50px }
 .auev { margin: 4px 0 8px; padding-left: 18px } .auev li { margin: 3px 0 }
 @media (max-width: 640px) { .auqh { grid-template-columns: 36px 1fr } .auqm { grid-column: 2; text-align: left; white-space: normal } .auqb { padding-left: 8px } }
+table.cor tr.corsub td { color: var(--muted); font-size: .88em } table.cor tr.corsub td:first-child { padding-left: 22px }
+.mxt td { vertical-align: top; white-space: nowrap } .mx { display: grid; gap: 1px; font-size: .82rem; padding: 3px 6px; border-radius: 6px; background: rgba(30,123,69,.1) }
+.mx.red { background: rgba(184,50,58,.14); color: #8c1f26; font-weight: 600 } .mx.amber { background: rgba(201,106,18,.15) } .mx span:not(:first-child) { color: var(--muted) } .mx.red span { color: inherit }
+/* Onboarding checklist */
+.onbl { list-style: none; padding: 0; margin: 0 } .onbi { display: flex; gap: 10px; align-items: flex-start; padding: 6px 0; border-top: 1px solid var(--line) }
+.onbck { flex: none; min-width: 34px; height: 30px; border-radius: 6px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 800; font-size: .8rem; cursor: pointer; color: inherit }
+.onbi.done .onbck { background: #1e7b45; border-color: #1e7b45; color: #fff } .onbi.na .onbck { background: #6b7785; border-color: #6b7785; color: #fff } .onbi.na span { color: var(--muted) }
+.iaprev { display: grid; gap: 6px; margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: rgba(29,95,168,.06); font-size: .9rem }
+.ivq .btn { flex: 1; min-height: 44px }

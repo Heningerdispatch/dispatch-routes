@@ -298,6 +298,13 @@ service cloud.firestore {
     // The auditor's read-only copy of the binder, and copies of the safety forms attached to it.
     match /audpack/{id} { allow read: if isAdmin() || isAuditor(); allow write: if isAdmin(); }
     match /audforms/{id} { allow read: if isAdmin() || isAuditor(); allow write: if isAdmin(); }
+    // New-hire onboarding: the office runs it; the new hire fills in only their own contact details, emergency contacts and signatures;
+    // supervisors (owner, office, ops, shop groups) can read it for emergency contacts.
+    match /onboard/{pid} {
+      allow read: if isAdmin() || (isCrew() && (me() == pid || grp() in ['owner', 'office', 'ops', 'shop']));
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isCrew() && me() == pid && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emp', 'ack', 'propAck', 'ppeAck', 'upd']));
+    }
     // Safety quiz: the office sends it; a crew member sees their own and saves their own result.
     match /sfquizask/{pid} { allow read: if isAdmin() || (isCrew() && pid == me()); allow write: if isAdmin(); }
     match /sfquiz/{id} {

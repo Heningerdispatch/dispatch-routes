@@ -10,9 +10,10 @@ import { auditSafety, trainingDoc } from './safetyforms.js';
 import { auditDocs, manualDoc, openDoc, HSE_TOC } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
+import { iaTab, initIA } from './internal.js';
 
 let X = null;
-const A = { doc: null, ready: false, open: {}, sel: '', f: 'all', s: '', ext: null, extKey: '', busy: false };
+const A = { doc: null, ready: false, open: {}, sel: '', f: 'all', s: '', ext: null, extKey: '', busy: false, mode: 'binder' };
 const ST = { '': ['Not started', 'grey'], work: ['Needs work', 'amber'], ready: ['Ready', 'green'], na: ['N/A', 'blue'] };
 const METH = { D: 'Documentation', I: 'Interview', O: 'Observation' };
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
@@ -23,7 +24,8 @@ const range = () => [(A.doc && A.doc.from) || yearAgo(), (A.doc && A.doc.to) || 
 const qOf = n => { const d = A.doc; d.q = d.q || {}; return (d.q[n] = d.q[n] || {}); };
 
 export function initAudit(ctx) {
-  X = ctx;
+  X = ctx; initIA(ctx);
+  ctx.openBinder = n => { A.mode = 'binder'; const ei = +n.split('.')[0] - 1; A.open[ei] = true; A.sel = n; A.f = 'all'; A.s = ''; X.draw(); setTimeout(() => { const el = document.querySelector(`[data-ausel="${n}"]`); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }, 50); };
   ctx.unsubs.push(ctx.backend.watch('coraudit/main', d => { A.doc = d || { q: {}, custom: [] }; A.doc.q = A.doc.q || {}; A.doc.custom = A.doc.custom || []; A.ready = true; if ((ctx.tab() === 'saudit' && !A.typing) || ctx.tab() === 'sdash') ctx.draw(); }, e => { A.ready = true; A.err = errText(e); A.doc = { q: {}, custom: [] }; }));
 }
 let saveT = null;
@@ -73,8 +75,11 @@ function autoLine(tok, S, D, E) {
     case 'actions': return act('go:sdash', `✅ Corrective / action items: ${S.local.caOpen || 0} raised, ${S.local.caDone || 0} completed in this period`);
     case 'near': return act('go:scor', `⚠️ Near misses reported: ${S.local.near || 0} · incident reports: ${S.local.inc || 0}`);
     case 'cor': return act('go:scor', '📊 COR stats page: monthly safety numbers, print or spreadsheet');
+    case 'trend': return act('go:simp', '📈 Annual safety trend report (Safety → Action plan)');
+    case 'plan': { const ps = X.planStats ? X.planStats(new Date().getFullYear()) : null; return act('go:simp', ps ? `📋 ${ps.year} HSE evaluation and action plan: ${ps.done} of ${ps.n} actions done · ${ps.ck} quarterly check-in${ps.ck === 1 ? '' : 's'}${ps.eval ? ' · evaluated ' + dLong(ps.eval) : ''}` : '📋 HSE evaluation and action plan: not started yet'); }
     case 'flha': { const c = E && E.c; if (!c) return act('go:flha', '🦺 FLHAs: loading…'); const vis = c.visits.length, fl = c.visits.filter(x => x.flha).length, nk = c.nlog.filter(x => x.kind === 'flha').length;
-      return act('go:flha', `🦺 FLHAs: ${fl} of ${vis} site visits in the HL crew app${vis ? ` (${Math.round(fl / vis * 100)}%)` : ''} · ${nk} in Nektar`); }
+      const pp = S.paper.reduce((a, x) => a + (+x.flha || 0), 0);
+      return act('go:flha', `🦺 FLHAs: ${fl} of ${vis} site visits in the HL crew app${vis ? ` (${Math.round(fl / vis * 100)}%)` : ''} · ${nk} in Nektar${pp ? ` · ${pp} on paper` : ''}`); }
     case 'preuse': { const c = E && E.c; if (!c) return act('go:pre', '🚜 Pre-use inspections: loading…'); const d = c.preuse.filter(x => x.def), fx = d.filter(x => x.fixed).length;
       return act('go:pre', `🚜 Pre-use inspections: ${c.preuse.length} · ${d.length} with defects, ${fx} fixed through a work order`); }
     case 'assets': { const f = E && E.f; return act('go:assets', f ? `🚚 Units on the asset list: ${f.assets} · with a service schedule: ${f.withSvc}` : '🚚 Asset list: loading…'); }
@@ -96,15 +101,16 @@ function itemText(it, D, S) {
 /* ---------- Tab ---------- */
 export function auditTab(p) {
   if (!A.ready) { p.innerHTML = '<div class="card"><p class="muted">Loading…</p></div>'; return; }
+  if (A.mode === 'ia') return iaTab(p, '<button class="btn sm" type="button" id="auToBinder">📁 Evidence binder</button>'), (b => b && (b.onclick = () => { A.mode = 'binder'; X.draw(); }))(document.getElementById('auToBinder'));
   const [from, to] = range(), S = auditSafety(from, to), D = auditDocs(), E = extData(), d = A.doc;
   const els = ELEMENTS.map((n, i) => ({ n, i, ...elStats(i) }));
   const avail = els.reduce((a, e) => a + e.avail, 0), got = els.reduce((a, e) => a + e.got, 0), pct = avail ? Math.round(got / avail * 100) : 0;
   const need = d.type === 'maint' ? 60 : 80, low = els.filter(e => e.scored && e.pct < 50);
   const totReady = els.reduce((a, e) => a + e.ready, 0), totAll = els.reduce((a, e) => a + e.all, 0);
   const match = q => (A.f === 'all' || (A.f === 'todo' ? !['ready', 'na'].includes((d.q[q.n] || {}).st) : q.m === A.f)) && (!A.s || (q.n + ' ' + q.q).toLowerCase().includes(A.s.toLowerCase()));
-  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">COR audit binder</h2>
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">COR audit: evidence binder</h2>
       <p class="small muted" style="margin:2px 0 0">ACSA 2023 audit instrument: 10 elements, 108 questions. Each question shows where the proof already is in the app. Add your own documents, files and notes, mark it ready, and keep a practice score.</p></div>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="auSet">Audit settings</button><button class="btn sm" type="button" id="auInt">🖨 Interview prep</button><button class="btn sm primary" type="button" id="auPrint">🖨 Print binder</button></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm primary" type="button" id="auToIA">📝 Internal audits</button><button class="btn sm" type="button" id="auSet">Audit settings</button><button class="btn sm" type="button" id="auInt">🖨 Interview prep</button><button class="btn sm primary" type="button" id="auPrint">🖨 Print binder</button></div></div>
     <p class="small" style="margin:8px 0 0"><b>${d.type === 'maint' ? 'Maintenance year audit' : 'Certification (external) audit'}</b>${d.audStart ? ' · ' + esc(dLong(d.audStart)) + (d.audEnd && d.audEnd !== d.audStart ? ' to ' + esc(dLong(d.audEnd)) : '') : ' · <span class="muted">audit dates not set</span>'}${d.auditor ? ' · auditor: ' + esc(d.auditor) : ''} · records from ${esc(dLong(from))} to ${esc(dLong(to))}${A.busy ? ' · <span class="muted">loading crew app and fleet numbers…</span>' : ''}</p>
     <div class="sdtiles" style="margin-top:10px"><div class="sdtile ${totReady === totAll ? 'green' : 'amber'}"><b>${totReady}/${totAll}</b><span>Questions ready</span></div>
       <div class="sdtile ${!els.some(e => e.scored) ? '' : pct >= need && !low.length ? 'green' : 'red'}"><b>${els.some(e => e.scored) ? pct + '%' : '–'}</b><span>Practice score (need ${need}%${d.type === 'maint' ? '' : ', no element under 50%'})</span></div>
@@ -184,6 +190,7 @@ function wire(p, S, D) {
   $$('[data-aucdel]', p).forEach(b => { let armed = false; b.onclick = () => { if (!armed) { armed = true; b.textContent = 'Tap again to delete'; return; } const c = A.doc.custom.find(x => x.id === b.dataset.aucdel);
     (c.ev || []).filter(i => i.k === 'file').forEach(i => delFile(X.backend, i.fileId, i.parts).catch(() => {})); A.doc.custom = A.doc.custom.filter(x => x !== c); save(true); X.draw(); }; });
   $('#auSet', p).onclick = settings;
+  $('#auToIA', p).onclick = () => { A.mode = 'ia'; X.draw(); };
   wireAccess(p);
   $('#auPrint', p).onclick = () => printBinder();
   $('#auInt', p).onclick = printInterviews;
@@ -336,12 +343,14 @@ export function auditNote() {
 async function publishPack(quiet) {
   const [from, to] = range(), S = auditSafety(from, to), D = auditDocs(), d = A.doc, man = manualDoc();
   let E = A.ext; if (!E) { const [c, f] = await Promise.all([X.corData ? X.corData(from, to).catch(() => null) : null, X.fleetStats ? X.fleetStats(from, to).catch(() => null) : null]); E = { c, f }; }
-  const files = new Set(), forms = new Map(); let training = false;
+  const files = new Set(), forms = new Map(), snaps = new Set(); let training = false;
   const fileItem = (o, fid) => { if (fid) files.add(fid); return o; };
   const itemsOf = (x, autos) => { const hide = x.hide || [], out = [];
     (autos || []).filter(t => !hide.includes(t)).forEach(t => { const l = autoLine(t, S, D, E); if (!l) return; const [k, v] = t.split(':');
       if (k === 'm') out.push(man ? fileItem({ k: 'page', txt: l.txt, p: +v, fileId: man.fileId, ftype: man.ftype || 'application/pdf', title: man.title }, man.fileId) : { k: 'text', txt: l.txt });
       else if (k === 'f') { const l2 = (S.byType[v] || []).slice().sort((a, b) => S.date(b).localeCompare(S.date(a))); l2.forEach(r => forms.set(r.id, r)); out.push({ k: 'forms', txt: l.txt, ids: l2.map(r => ({ id: r.id, t: S.title(r) })) }); }
+      else if (v === 'flha') { out.push({ k: 'text', txt: l.txt }); S.paper.forEach(x => (x.files || []).forEach(f => out.push(fileItem({ k: 'file', txt: `📎 Paper records, ${x.m}: ${f.name}`, fileId: f.fileId, ftype: f.ftype, title: f.name }, f.fileId)))); }
+      else if (v === 'plan' || v === 'trend') { snaps.add(v); out.push({ k: 'snap', txt: l.txt, id: v, t: l.txt }); }
       else if (v === 'certs' || v === 'firstaid') { training = true; out.push({ k: 'snap', txt: l.txt, id: 'training', t: 'Training & tickets records' }); }
       else out.push({ k: 'text', txt: l.txt }); });
     (x.ev || []).filter(it => it.aud !== false).forEach(it => {
@@ -359,6 +368,7 @@ async function publishPack(quiet) {
     const old = (await X.backend.get('audpack/main').catch(() => null)) || {}, keep = [...forms.keys()].concat(training ? ['training'] : []);
     let i = 0; for (const [id, r] of forms) { await X.backend.set('audforms/' + id, { t: S.title(r), html: S.doc(r).replace(/<script>[\s\S]*?<\/script>/, ''), at: Date.now() }); i++; }
     if (training) await X.backend.set('audforms/training', { t: 'Training & tickets records', html: trainingDoc(), at: Date.now() });
+    if (snaps.size && X.planCopies) for (const c of await X.planCopies()) if (snaps.has(c.id)) { await X.backend.set('audforms/' + c.id, { t: c.t, html: c.html, at: Date.now() }); keep.push(c.id); }
     for (const id of (old.forms || [])) if (!keep.includes(id)) await X.backend.del('audforms/' + id).catch(() => {});
     const co = X.company() || {};
     await X.backend.set('audpack/main', { co: { name: co.name || 'Heninger Landscaping', address: co.address || '', phone: co.phone || '' }, type: d.type || 'cert', from, to, elements: ELEMENTS, qs, files: [...files], forms: keep, at: Date.now() });
@@ -366,3 +376,6 @@ async function publishPack(quiet) {
     if (!quiet) toast(`Auditor’s copy updated: ${qs.length} questions, ${files.size} files, ${keep.length} forms`); X.draw();
   } catch (e) { toast('Couldn’t make the auditor’s copy: ' + errText(e), 'bad'); throw e; }
 }
+
+// The binder's practice status, score and note for a question (shown to the internal auditors).
+export function binderNote(n) { const q = A.doc && A.doc.q && A.doc.q[n]; if (!q) return null; return { st: q.na ? 'N/A' : (ST[q.st || ''] || [''])[0], score: q.score, note: q.note || '' }; }

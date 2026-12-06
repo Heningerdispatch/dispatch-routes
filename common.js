@@ -395,3 +395,17 @@ export function timeHelp(input, { picks = [], now = false } = {}) {
   picks.forEach(p => btn(to12(p), () => { const d = read() || new Date(); const [h, m] = p.split(':').map(Number); d.setHours(h, m, 0, 0); write(d); }, 'Set to ' + to12(p)));
   input.insertAdjacentElement('afterend', bar);
 }
+
+// Records retention (HSE Administration & Continuous Improvement policy). keepUntil(kind, date 'YYYY-MM-DD') gives the earliest date a record may be destroyed;
+// retainNote() turns it into the warning shown before deleting. 'life' kinds (maintenance logs) are kept for the life of the unit + 2 years.
+export const RETAIN = { incident: [10, 'Incident reports and investigations: 10 years'], drill: [3, 'Emergency drills: 3 years'], site: [3, 'Inspections: 3 years'], preuse: [3, 'Inspections: 3 years'],
+  fha: [3, 'Hazard assessments: 3 years'], flha: [3, 'Hazard assessments: 3 years'], meeting: [3, 'Safety meeting / committee minutes: 3 years'], toolbox: [3, 'Safety meeting minutes: 3 years'], visitor: [3, 'Visitor records: 3 years'],
+  orient: [2, 'Training records: employment + 2 years', 'emp'], cert: [2, 'Training records and certificates: employment + 2 years', 'emp'], audit: [5, 'Audit reports and action plans: 5 years'], wo: [0, 'Maintenance logs: life of the unit + 2 years', 'life'] };
+export function retainNote(kind, date) {
+  const r = RETAIN[kind]; if (!r) return '';
+  if (r[2] === 'life') return `Records policy: ${r[1]}. Only delete it if it was entered by mistake.`;
+  if (r[2] === 'emp') return `Records policy: ${r[1]}. Only delete it if it was entered by mistake.`;
+  if (!date) return `Records policy: ${r[1]}.`;
+  const d = new Date(String(date).slice(0, 10) + 'T12:00'); d.setFullYear(d.getFullYear() + r[0]); const k = d.toISOString().slice(0, 10);
+  return k > new Date().toISOString().slice(0, 10) ? `Records policy: keep until ${d.toLocaleDateString('en-CA', { dateStyle: 'medium' })} (${r[1]}). Only delete it if it was entered by mistake.` : '';
+}
