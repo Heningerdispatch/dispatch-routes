@@ -3,7 +3,8 @@
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Entered in QuickBooks (closed).
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt } from './groups.js';
-import { assetList, assetLabel, assetByUnit } from './assets.js';
+import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
+import { loadPdfjs } from './safetydocs.js';
 
 export const PO_CATS = ['Parts & repairs', 'Fuel', 'Salt, sand & ice melt', 'Shop supplies', 'Small tools', 'Equipment rental', 'Subcontractor', 'Safety & PPE', 'Office', 'Other'];
 export const PO_ST = { pending: ['Waiting for approval', 'amber'], approved: ['Approved', 'blue'], received: ['Received', 'green'], closed: ['Entered in QuickBooks', 'grey'], rejected: ['Not approved', 'red'], cancelled: ['Cancelled', 'grey'] };
@@ -12,7 +13,7 @@ const money = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString(undef
 const DAY = 864e5;
 export const poTotals = po => { const sub = (po.lines || []).reduce((s, l) => s + (+l.qty || 0) * (+l.price || 0), 0), tax = po.gst === false ? 0 : sub * GST; return { sub, tax, total: sub + tax }; };
 const finalAmt = po => po.recv && po.recv.amount != null ? +po.recv.amount : poTotals(po).total;
-const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return `<span class="tag ${c}">${esc(l)}</span>${po.urgent && po.status === 'pending' ? ' <span class="tag red">urgent</span>' : ''}`; };
+const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return `<span class="tag ${c}">${esc(l)}</span>`; };
 
 const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '' };
 let CX = null;
@@ -58,16 +59,16 @@ function dlg(title, body, buttons) {
 function listHTML(rows) {
   return rows.length ? `<div class="polist">${rows.map(p => { const t = poTotals(p); return `<button type="button" class="poitem" data-po="${p.id}">
     <div class="row" style="justify-content:space-between;gap:6px"><b>${esc(p.no || 'PO')} · ${esc(p.vendor || '')}</b><span>${money(finalAmt(p))}</span></div>
-    <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}</div><div>${stTag(p)}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
+    <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
 }
 const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'], ['books', 'To enter in QuickBooks'], ['all', 'All']];
 function filtered() {
   const q = X.q.toLowerCase(), base = posFor();
   const f = { open: p => ['pending', 'approved'].includes(p.status), mine: p => p.by === me(), wait: p => waitingForMe().includes(p), books: p => p.status === 'received', all: () => true }[X.filter] || (() => true);
-  return base.filter(f).filter(p => !q || [p.no, p.vendor, p.job, p.unit, p.cat, pn(p.by), ...(p.lines || []).map(l => l.desc)].join(' ').toLowerCase().includes(q));
+  return base.filter(f).filter(p => !q || [p.no, p.vendor, p.job, p.jobCode, p.unit, p.cat, pn(p.by), ...(p.lines || []).map(l => l.desc)].join(' ').toLowerCase().includes(q));
 }
 const filterBar = () => `<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">${FILTERS.filter(([k]) => k !== 'books' || myGroup().poBooks).filter(([k]) => k !== 'wait' || myGroup().limit !== 0).map(([k, l]) => `<button class="btn sm ${X.filter === k ? 'primary' : ''}" data-pof="${k}" type="button">${esc(l)}${k === 'wait' && waitingForMe().length ? ` (${waitingForMe().length})` : ''}</button>`).join('')}
-  <input id="poQ" placeholder="Search PO #, vendor, item, unit" value="${esc(X.q)}" style="flex:1 1 180px;width:auto"></div>`;
+  <input id="poQ" placeholder="Search PO #, vendor, job code, item, unit" value="${esc(X.q)}" style="flex:1 1 180px;width:auto"></div>`;
 function wireList(root, again) {
   $$('[data-pof]', root).forEach(b => b.onclick = () => { X.filter = b.dataset.pof; again(); });
   const q = $('#poQ', root); if (q) q.oninput = () => { X.q = q.value; const l = $('#poRows', root); if (l) { l.innerHTML = listHTML(filtered()); wireRows(l); } };
@@ -101,45 +102,64 @@ export function poTab(p) {
 export const newPO = pre => poForm(null, pre);
 function poForm(po, pre) {
   const isNew = !po; po = po || { lines: [{ desc: '', qty: 1, price: '' }], gst: true, cat: PO_CATS[0], ...(pre || {}) };
-  const sites = Object.values(CX.sites() || {}).filter(s => s.active !== false).sort((a, b) => a.name.localeCompare(b.name));
-  const lineRow = (l, i) => `<div class="poline" data-li="${i}"><input data-lf="desc" placeholder="Item / part # / description" value="${esc(l.desc || '')}"><input data-lf="qty" type="number" inputmode="decimal" step="any" min="0" value="${esc(l.qty ?? 1)}" aria-label="Quantity"><input data-lf="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$ each" value="${esc(l.price ?? '')}" aria-label="Price each"><button class="btn sm" data-ldel="${i}" type="button" aria-label="Remove line">✕</button></div>`;
-  const d = dlg(isNew ? 'New purchase order' : `Change ${po.no}`, `<datalist id="poVend">${X.vendors.map(v => `<option value="${esc(v.name)}">`).join('')}</datalist>
-    <label class="f" for="pfV">Vendor</label><input id="pfV" list="poVend" value="${esc(po.vendor || '')}" placeholder="e.g. Brandt, Princess Auto, Fountain Tire" autocomplete="off">
+  const sites = Object.values(CX.sites() || {}).filter(s => s.active !== false && !s.archived && s.name).sort((a, b) => (a.jobCode || 'zzz').localeCompare(b.jobCode || 'zzz') || a.name.localeCompare(b.name));
+  const units = assetList().filter(a => a.active !== false && !/sold|retired/i.test(a.status || '')).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  const vend = X.vendors.map(v => v.name), vIn = po.vendor && !vend.some(v => v.toLowerCase() === po.vendor.toLowerCase());
+  const siteOf = po.siteId ? sites.find(s => s.id === po.siteId) : sites.find(s => s.name === po.job);
+  const jobSel = siteOf ? siteOf.id : po.job === 'Shop / overhead' ? '__shop' : po.job ? '__other' : '';
+  const unitIn = po.unit && !units.some(a => a.unit === po.unit);
+  const lineRow = (l, i) => `<div class="poline" data-li="${i}"><input data-lf="desc" placeholder="Item / part # / description" value="${esc(l.desc || '')}" aria-label="Item"><input data-lf="qty" type="number" inputmode="decimal" step="any" min="0" value="${esc(l.qty ?? 1)}" aria-label="Quantity" placeholder="Qty"><input data-lf="price" type="number" inputmode="decimal" step="0.01" min="0" placeholder="$ each" value="${esc(l.price ?? '')}" aria-label="Price each"><button class="btn sm" data-ldel="${i}" type="button" aria-label="Remove item">✕</button></div>`;
+  const imgs = [];
+  const d = dlg(isNew ? 'New purchase order' : `Change ${po.no}`, `
+    <label class="f" for="pfVs">Vendor</label><select id="pfVs"><option value="">Pick a vendor…</option>${vend.map(v => `<option ${!vIn && po.vendor && v.toLowerCase() === po.vendor.toLowerCase() ? 'selected' : ''}>${esc(v)}</option>`).join('')}<option value="__new" ${vIn ? 'selected' : ''}>＋ New vendor (type it)</option></select>
+    <input id="pfV" value="${esc(vIn ? po.vendor : '')}" placeholder="Type the vendor name, e.g. Brandt, Princess Auto" autocomplete="off" ${vIn ? '' : 'hidden'} style="margin-top:6px">
+    <label class="f" for="pfJs">Job site (optional)</label><select id="pfJs"><option value="">None</option><option value="__shop" ${jobSel === '__shop' ? 'selected' : ''}>Shop / overhead</option>
+      ${sites.map(s => `<option value="${s.id}" ${jobSel === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}<option value="__other" ${jobSel === '__other' ? 'selected' : ''}>Something else (type it)</option></select>
+    <input id="pfJ" value="${esc(jobSel === '__other' ? po.job : '')}" placeholder="Job or site name" ${jobSel === '__other' ? '' : 'hidden'} style="margin-top:6px"><div class="small" id="pfJc"></div>
     <div class="two"><div><label class="f" for="pfC">Category</label><select id="pfC">${PO_CATS.map(c => `<option ${c === po.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
-      <div><label class="f" for="pfU">Unit / equipment (optional)</label><input id="pfU" list="poUnits" value="${esc(po.unit || '')}" placeholder="Unit #, e.g. HV-021" autocomplete="off"><div class="small muted" id="pfUl"></div></div></div>
-    <datalist id="poUnits">${assetList().filter(a => a.active !== false).map(a => `<option value="${esc(a.unit)}">${esc(assetLabel(a) + (a.desc ? ' · ' + a.desc : ''))}</option>`).join('')}</datalist>
-    <label class="f" for="pfJ">Job or site (optional)</label><input id="pfJ" list="poSites" value="${esc(po.job || '')}" placeholder="Shop / overhead, or pick a site"><datalist id="poSites"><option value="Shop / overhead">${sites.map(s => `<option value="${esc(s.name)}">`).join('')}</datalist>
+      <div><label class="f" for="pfUs">Unit / equipment (optional)</label><select id="pfUs"><option value="">None</option>${CATS.map(c => { const l = units.filter(a => (a.cat || 'Other') === c); return l.length ? `<optgroup label="${esc(c)}">${l.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>` : ''; }).join('')}
+        ${(() => { const rest = units.filter(a => !CATS.includes(a.cat || 'Other')); return rest.length ? `<optgroup label="Other">${rest.map(a => `<option value="${esc(a.unit)}" ${po.unit === a.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>` : ''; })()}<option value="__other" ${unitIn ? 'selected' : ''}>Something else (type it)</option></select>
+        <input id="pfU" value="${esc(unitIn ? po.unit : '')}" placeholder="Unit #" ${unitIn ? '' : 'hidden'} style="margin-top:6px"><div class="small muted" id="pfUl"></div></div></div>
     <label class="f">Items</label><div class="polines" id="pfL">${po.lines.map(lineRow).join('')}</div><button class="btn sm" id="pfAdd" type="button">+ Add item</button>
     <label class="chk" style="margin-top:10px"><input type="checkbox" id="pfG" ${po.gst === false ? '' : 'checked'}> Add GST (5%)</label>
     <div class="pototal" id="pfT"></div>
     <label class="f" for="pfN">Notes (optional)</label><textarea id="pfN" rows="2" placeholder="What it’s for, quote #, pickup or delivery">${esc(po.notes || '')}</textarea>
-    <label class="chk"><input type="checkbox" id="pfX" ${po.urgent ? 'checked' : ''}> Urgent: equipment down, need it now</label>
+    ${isNew ? photoPicker('Photos (optional): a quote, the part, its label') : ''}
     <p class="small muted" id="pfMsg"></p>`,
     [{ label: 'Cancel', run: d => isNew ? (CX.app === 'crew' ? crewPOs() : d.close()) : openPO(po.id) }, { label: isNew ? 'Submit' : 'Save', cls: 'primary', run: () => save() }]);
   d.classList.add('podlg');
+  if (isNew) wirePhotos(po, imgs);
+  const toggle = (sel, inp) => { $(sel).onchange = () => { const o = $(sel).value === '__new' || $(sel).value === '__other'; $(inp).hidden = !o; if (o) $(inp).focus(); showJ(); showU(); }; };
+  const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
+  const showU = () => { const as = assetByUnit(unitVal()); $('#pfUl').textContent = as ? (as.status && as.status !== 'Operational' ? as.status : '') : ''; };
+  const unitVal = () => $('#pfUs').value === '__other' ? $('#pfU').value.trim() : $('#pfUs').value;
+  toggle('#pfVs', '#pfV'); toggle('#pfJs', '#pfJ'); toggle('#pfUs', '#pfU'); showJ(); showU();
   const read = () => $$('.poline', d).map(r => ({ desc: $('[data-lf=desc]', r).value.trim(), qty: +$('[data-lf=qty]', r).value || 0, price: +$('[data-lf=price]', r).value || 0 })).filter(l => l.desc || l.price);
   const calc = () => {
     const t = poTotals({ lines: read(), gst: $('#pfG').checked }), self = canApprove(X.gcfg, mePerson(), t.total);
     $('#pfT').innerHTML = `Subtotal ${money(t.sub)} · GST ${money(t.tax)} · <b>Total ${money(t.total)}</b>`;
-    $('#pfMsg').textContent = !t.total ? '' : self ? `Within your limit (${limitTxt(myGroup().limit)}): approved as soon as you submit.` : `${myGroup().limit ? `Over your limit (${limitTxt(myGroup().limit)}): a` : 'A'} manager approves it before you buy.${$('#pfX').checked ? ' Marked urgent: managers see it at the top.' : ''}`;
+    $('#pfMsg').textContent = !t.total ? '' : self ? `Within your limit (${limitTxt(myGroup().limit)}): approved as soon as you submit.` : `${myGroup().limit ? `Over your limit (${limitTxt(myGroup().limit)}): a` : 'A'} manager approves it before you buy.`;
   };
   const wireLines = () => { $$('#pfL input', d).forEach(i => i.oninput = calc); $$('[data-ldel]', d).forEach(b => b.onclick = () => { if ($$('.poline', d).length > 1) { b.closest('.poline').remove(); calc(); } }); };
   $('#pfAdd').onclick = () => { $('#pfL').insertAdjacentHTML('beforeend', lineRow({ qty: 1 }, $$('.poline', d).length)); wireLines(); $$('.poline [data-lf=desc]', d).pop().focus(); };
-  $('#pfG').onchange = $('#pfX').onchange = calc; wireLines(); calc();
-  const showU = () => { const as = assetByUnit($('#pfU').value); $('#pfUl').textContent = as ? assetLabel(as) + (as.status && as.status !== 'Operational' ? ' · ' + as.status : '') : ''; }; $('#pfU').oninput = showU; showU();
+  $('#pfG').onchange = calc; wireLines(); calc();
   async function save() {
-    const lines = read(), vendor = $('#pfV').value.trim();
-    if (!vendor) return toast('Enter the vendor', 'bad');
+    const lines = read(), vendor = $('#pfVs').value === '__new' ? $('#pfV').value.trim() : $('#pfVs').value;
+    if (!vendor) return toast('Pick or type the vendor', 'bad');
     if (!lines.length || lines.some(l => !l.desc)) return toast('Each item needs a description', 'bad');
-    const asset = assetByUnit($('#pfU').value), data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : $('#pfU').value.trim(), assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job: $('#pfJ').value.trim(), lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: $('#pfX').checked };
+    const js = $('#pfJs').value, site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : '';
+    const uv = unitVal(), asset = assetByUnit(uv);
+    const data = { vendor, cat: $('#pfC').value, unit: asset ? asset.unit : uv, assetId: asset ? asset.id : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: $('#pfG').checked, notes: $('#pfN').value.trim(), urgent: false };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
+    const btns = $$('#poDlg .df button'); btns.forEach(b => b.disabled = true);
     try {
       if (!X.vendors.some(v => v.name.toLowerCase() === vendor.toLowerCase())) CX.backend.set('vendors/' + CX.backend.newId(), { name: vendor, by: me(), at: Date.now() }).catch(() => {});
       if (isNew) {
         const seq = await CX.backend.get('meta/poSeq'), n = ((seq && seq.n) || 1000) + 1;
         await CX.backend.set('meta/poSeq', { n });
-        const self = canApprove(X.gcfg, mePerson(), t.total), id = CX.backend.newId(), now = Date.now();
-        await CX.backend.set('pos/' + id, { ...data, no: 'PO-' + n, by: me(), at: now, status: self ? 'approved' : 'pending', log: [{ by: me(), at: now, what: self ? 'Requested and approved (within own limit)' : 'Requested' }] });
+        const self = canApprove(X.gcfg, mePerson(), t.total), id = CX.backend.newId(), now = Date.now(), np = { id, no: 'PO-' + n };
+        const nPh = imgs.length ? await savePhotos(np, imgs) : 0;
+        await CX.backend.set('pos/' + id, { ...data, no: 'PO-' + n, by: me(), at: now, status: self ? 'approved' : 'pending', ...(nPh ? { nPh } : {}), log: [{ by: me(), at: now, what: (self ? 'Requested and approved (within own limit)' : 'Requested') + (nPh ? ` with ${nPh} photo${nPh > 1 ? 's' : ''}` : '') }] });
         toast(self ? `PO-${n} approved. Quote it when you buy.` : `PO-${n} sent for approval`);
         openPO(id);
       } else {
@@ -147,7 +167,7 @@ function poForm(po, pre) {
         await CX.backend.update('pos/' + po.id, { ...data, ...(over ? { status: 'pending' } : {}), log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Changed' + (over ? ': total went up, needs approval again' : '') }] });
         toast('Saved'); openPO(po.id);
       }
-    } catch (e) { toast(errText(e), 'bad'); }
+    } catch (e) { toast(errText(e), 'bad'); btns.forEach(b => b.disabled = false); }
   }
 }
 
@@ -160,16 +180,17 @@ export function openPO(id) {
   const canEdit = ['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0);
   const canRecv = po.status === 'approved' && (mine || g.poReceive);
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(po.no)}</b> · ${esc(po.vendor)}</div><div>${stTag(po)}</div></div>
-    <div class="small muted">${esc(po.cat || '')}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
+    <div class="small muted">${esc(po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
     ${po.status === 'approved' ? `<div class="banner info" style="margin-top:8px">Approved. Give the vendor PO number <b>${esc(po.no)}</b>, then tap <b>Received</b> and add a photo of the receipt.</div>` : ''}
-    ${po.status === 'pending' ? `<div class="banner warn" style="margin-top:8px">Waiting for approval${po.urgent ? ' (urgent)' : ''}. Needs someone with a limit of ${money(t.total)} or more.</div>` : ''}
+    ${po.status === 'pending' ? `<div class="banner warn" style="margin-top:8px">Waiting for approval. Needs someone with a limit of ${money(t.total)} or more.</div>` : ''}
     <table class="t" style="margin-top:8px"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each</th><th style="text-align:right">Amount</th></tr></thead><tbody>
       ${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td style="text-align:right">${esc(l.qty)}</td><td style="text-align:right">${money(l.price)}</td><td style="text-align:right">${money(l.qty * l.price)}</td></tr>`).join('')}
       <tr><td colspan="3" style="text-align:right">Subtotal</td><td style="text-align:right">${money(t.sub)}</td></tr><tr><td colspan="3" style="text-align:right">GST</td><td style="text-align:right">${money(t.tax)}</td></tr>
       <tr><td colspan="3" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${money(t.total)}</b></td></tr></tbody></table>
     ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}${po.woNo ? `<p class="small">For work order <b>${esc(po.woNo)}</b></p>` : ''}
     ${po.recv ? `<div class="card" style="padding:10px"><b>Received</b> ${esc(day(po.recv.at))} by ${esc(pn(po.recv.by))} · final amount <b>${money(po.recv.amount)}</b>${po.recv.inv ? ' · invoice ' + esc(po.recv.inv) : ''}${po.recv.note ? '<div class="small">' + esc(po.recv.note) + '</div>' : ''}
-      ${Math.abs(po.recv.amount - t.total) > 0.01 ? `<div class="small" style="color:#b8323a">${money(po.recv.amount - t.total)} different from the PO</div>` : ''}<div id="poPh" class="pophs small muted">${po.photo || po.nPh ? 'Loading photos…' : 'No receipt or invoice photo yet'}</div></div>` : ''}
+      ${Math.abs(po.recv.amount - t.total) > 0.01 ? `<div class="small" style="color:#b8323a">${money(po.recv.amount - t.total)} different from the PO</div>` : ''}</div>` : ''}
+    <div><b class="small">Photos & files</b><div id="poPh" class="pophs small muted">${po.photo || po.nPh ? 'Loading photos…' : po.status === 'received' || po.status === 'closed' ? 'No receipt or invoice yet. Add it with 📷 Add photo or file.' : 'None yet.'}</div></div>
     ${po.books ? `<p class="small">Entered in QuickBooks by ${esc(pn(po.books.by))} ${esc(day(po.books.at))}${po.books.ref ? ' · bill ' + esc(po.books.ref) : ''}</p>` : ''}
     <details><summary class="small">History</summary>${(po.log || []).map(l => `<div class="small">${esc(day(l.at))} ${esc(t12(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('')}</details>`;
   const btns = [];
@@ -179,7 +200,7 @@ export function openPO(id) {
   if (['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0)) btns.push({ label: 'Cancel PO', cls: 'danger', two: 'Tap again to cancel', run: () => setSt(po, 'cancelled', 'Cancelled') });
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
-  if (['approved', 'received', 'closed'].includes(po.status) && (mine || g.poReceive || g.poBooks)) btns.push({ label: '📷 Add photo', run: () => addPhotos(po) });
+  if (!['cancelled'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
   if (po.status === 'received' && g.poBooks) btns.push({ label: 'Entered in QuickBooks', cls: 'primary', run: () => books(po) });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
@@ -194,12 +215,24 @@ function reject(po) {
   dlg(`Not approving ${po.no}`, `<label class="f" for="rjW">Reason (the requester sees this)</label><input id="rjW" placeholder="e.g. Use the parts in stock; get a second quote">`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Not approved', cls: 'danger', run: async () => { const w = $('#rjW').value.trim(); if (!w) return toast('Add a reason', 'bad'); await setSt(po, 'rejected', 'Not approved: ' + w); openPO(po.id); } }]);
 }
-const photoPicker = () => `<label class="f">Photos of the receipt, invoice or packing slip</label><label class="btn full" style="text-align:center">📷 Take or pick a photo<input id="rcP" type="file" accept="image/*" capture="environment" hidden></label><div id="rcPv" class="pophs small muted">You can add up to 4.</div>`;
+const photoPicker = (label = 'Photos of the receipt, invoice or packing slip') => `<label class="f">${esc(label)}</label><div class="two"><label class="btn full" style="text-align:center">📷 Take a photo<input id="rcP" type="file" accept="image/*" capture="environment" hidden></label>
+  <label class="btn full" style="text-align:center">⬆️ Upload photo or PDF<input id="rcU" type="file" accept="image/*,application/pdf,.pdf" multiple hidden></label></div><div id="rcPv" class="pophs small muted">Up to 6 at a time. A PDF is saved as pictures of its pages (first 4).</div>`;
 function wirePhotos(po, imgs) {
-  $('#rcP').onchange = async () => { const f = $('#rcP').files[0]; $('#rcP').value = ''; if (!f) return; if (imgs.length >= 4) return toast('Up to 4 photos at a time', 'bad');
-    const box = $('#rcPv'); if (!imgs.length) box.textContent = 'Shrinking photo…';
-    try { imgs.push(await shrinkPhoto(f, `${po.no} · ${po.vendor} · ${day(Date.now())}`)); box.innerHTML = imgs.map(i => `<img src="${i}" alt="">`).join('') + `<div>${imgs.length} photo${imgs.length > 1 ? 's' : ''}. Tap the button again to add another.</div>`; }
-    catch (e) { box.textContent = e.message; } };
+  const box = () => $('#rcPv'), show = () => { box().innerHTML = imgs.map((i, k) => `<span style="position:relative"><img src="${i}" alt=""><button type="button" class="btn sm" data-rcx="${k}" style="position:absolute;top:2px;right:2px;padding:0 6px" aria-label="Remove">✕</button></span>`).join('') + `<div>${imgs.length} picture${imgs.length === 1 ? '' : 's'} ready to save.</div>`;
+    $$('[data-rcx]').forEach(b => b.onclick = () => { imgs.splice(+b.dataset.rcx, 1); show(); }); };
+  const stamp = () => `${po.no || 'New PO'} · ${day(Date.now())}`;
+  const add = async files => { for (const f of files) {
+      if (imgs.length >= 6) { toast('Up to 6 at a time. Save, then add more.', 'bad'); break; }
+      box().textContent = 'Reading ' + (f.name || 'photo') + '…';
+      try {
+        if (/pdf/i.test(f.type) || /\.pdf$/i.test(f.name || '')) { const lib = await loadPdfjs(), pdf = await lib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+          for (let n = 1; n <= Math.min(4, pdf.numPages) && imgs.length < 6; n++) { const pg = await pdf.getPage(n), v0 = pg.getViewport({ scale: 1 }), vp = pg.getViewport({ scale: Math.min(2.5, 1400 / Math.max(v0.width, v0.height)) }), cv = document.createElement('canvas'); cv.width = vp.width; cv.height = vp.height;
+            await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise; imgs.push(cv.toDataURL('image/jpeg', 0.7)); } }
+        else imgs.push(await shrinkPhoto(f, stamp()));
+      } catch (e) { toast('Couldn’t read ' + (f.name || 'that file'), 'bad'); } }
+    show(); };
+  $('#rcP').onchange = () => { const f = [...$('#rcP').files]; $('#rcP').value = ''; add(f); };
+  $('#rcU').onchange = () => { const f = [...$('#rcU').files]; $('#rcU').value = ''; add(f); };
 }
 async function savePhotos(po, imgs) {
   let n = po.nPh || 0;
@@ -224,8 +257,8 @@ function receive(po) {
 }
 function addPhotos(po) {
   const imgs = [];
-  dlg(`Photos for ${po.no}`, photoPicker(), [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Save photos', cls: 'primary', run: async () => {
-    if (!imgs.length) return toast('Take or pick a photo first', 'bad');
+  dlg(`Photos or files for ${po.no}`, photoPicker('Receipt, invoice, packing slip, quote or a photo of the part'), [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Save photos', cls: 'primary', run: async () => {
+    if (!imgs.length) return toast('Take a photo or pick a file first', 'bad');
     try { const nPh = await savePhotos(po, imgs); await setSt(po, po.status, `Added ${imgs.length} photo${imgs.length > 1 ? 's' : ''}`, { nPh }); openPO(po.id); } catch (e) { toast(errText(e), 'bad'); }
   } }]);
   wirePhotos(po, imgs);
@@ -256,7 +289,7 @@ function printPO(po) {
     h1{margin:0;font-size:22px}.co{margin-left:auto;text-align:right}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left}.n{text-align:right}.meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;margin-top:14px}</style></head><body>
     <header><img src="${logo}" alt=""><div><h1>Purchase Order ${esc(po.no)}</h1><div>${esc(new Date(po.at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b><br>${esc(co.phone || '403-453-1466')}<br>${esc(co.email || 'admin@heningerlandscaping.com')}</div></header>
-    <div class="meta"><div><b>Vendor:</b> ${esc(po.vendor)}</div><div><b>Requested by:</b> ${esc(pn(po.by))}</div><div><b>Category:</b> ${esc(po.cat || '')}</div><div><b>Job / unit:</b> ${esc([po.job, po.unit].filter(Boolean).join(' · '))}</div>
+    <div class="meta"><div><b>Vendor:</b> ${esc(po.vendor)}</div><div><b>Requested by:</b> ${esc(pn(po.by))}</div><div><b>Category:</b> ${esc(po.cat || '')}</div><div><b>Job / unit:</b> ${esc([po.jobCode, po.job, po.unit].filter(Boolean).join(' · '))}</div>
       <div><b>Status:</b> ${esc((PO_ST[po.status] || [po.status])[0])}</div><div><b>Approved by:</b> ${esc(appr ? pn(appr.by) + ' · ' + day(appr.at) : '')}</div></div>
     <table><thead><tr><th>Item</th><th class="n">Qty</th><th class="n">Each</th><th class="n">Amount</th></tr></thead><tbody>${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${esc(l.qty)}</td><td class="n">${money(l.price)}</td><td class="n">${money(l.qty * l.price)}</td></tr>`).join('')}
     <tr><td colspan="3" class="n">Subtotal</td><td class="n">${money(t.sub)}</td></tr><tr><td colspan="3" class="n">GST</td><td class="n">${money(t.tax)}</td></tr><tr><th colspan="3" class="n">Total</th><th class="n">${money(t.total)}</th></tr></tbody></table>
@@ -265,9 +298,9 @@ function printPO(po) {
 }
 function exportCsv(rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
+  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Job code', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
   const lines = rows.map(p => { const t = poTotals(p), ap = (p.log || []).filter(l => /approved/i.test(l.what) && !/not approved/i.test(l.what)).pop();
-    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
+    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, p.jobCode || '', p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
       p.recv ? p.recv.inv : '', (PO_ST[p.status] || [p.status])[0], ap ? pn(ap.by) : '', p.recv ? new Date(p.recv.at).toLocaleDateString() : '', p.books ? new Date(p.books.at).toLocaleDateString() : '', p.books ? p.books.ref : ''].map(q).join(','); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv' }));
   a.download = `purchase-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
