@@ -16,14 +16,21 @@ export const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;colo
   .cklegend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 8px;font-size:11px}.cklegend .bx{width:13px;height:13px;line-height:12px}
   .ckgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;align-items:start}.cksec{break-inside:avoid}.ckhead{display:flex;justify-content:space-between;align-items:center;background:#eef3ef;padding:3px 6px;border-bottom:2px solid #2f6b3a}
   .ckrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #dde3e8;padding:4px 6px;min-height:20px}.wline{display:inline-block;width:150px;border-bottom:1px solid #999;height:12px}
-  .foot{margin-top:14px;font-size:10px;color:#6b7a87}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;
+  .ftab{table-layout:fixed;margin:6px 0 4px}.ftab td{border:0;padding:12px 4px 2px;vertical-align:bottom}.ftab td.fl{font-weight:700;white-space:nowrap;width:1%;padding-right:6px}.ftab td.fv{border-bottom:1px solid #777;width:49%}.ftab td.gap{width:18px;padding:0}
+  .pgw{width:100%;border-collapse:collapse;margin:0}.pgw>thead>tr>td,.pgw>tfoot>tr>td,.pgw>tbody>tr>td{padding:0;border:0}.pgw>tbody>tr{break-inside:auto}.pgw .sp{height:0}
+  .foot{margin-top:14px;font-size:10px;color:#6b7a87}@page{size:letter;margin:0}@media print{.pg{padding:0 0.6in}.pgw .sp{height:0.6in}}`;
+// A form block at the top of a printout: label + a long line to write on (or the value), two per row, full page width.
+export const formTable = (pairs, perRow = 2) => {
+  const rows = []; for (let i = 0; i < pairs.length; i += perRow) rows.push(pairs.slice(i, i + perRow));
+  return `<table class="ftab"><tbody>${rows.map(r => `<tr>${r.map(([l, v], j) => `${j ? '<td class="gap"></td>' : ''}<td class="fl">${esc(l)}</td><td class="fv">${v == null || v === '' ? '&nbsp;' : v}</td>`).join('')}${r.length < perRow ? '<td class="gap"></td><td class="fl"></td><td></td>' : ''}</tr>`).join('')}</tbody></table>`;
+};
 export const logoURL = () => new URL('logo.png', location.href).href;
 export const header = (title, sub, co = {}) => `<header><img src="${logoURL()}" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
   <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>`;
 // Opens the report in a new tab and prints it. landscape for wide lists. Pages: wrap each in <section class="pg page">.
 export function printDoc(title, pagesHTML, { landscape = false } = {}) {
   const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to print', 'bad'); return null; }
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PCSS}@page{size:${landscape ? 'landscape' : 'portrait'};margin:0}</style></head><body>${pagesHTML}
-    <script>window.onload=()=>setTimeout(()=>print(),500)<\/script></body></html>`);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PCSS}@page{size:letter ${landscape ? 'landscape' : 'portrait'};margin:0}</style></head><body>${pagesHTML}
+    <script>document.querySelectorAll('section.pg').forEach(p=>{p.innerHTML='<table class="pgw"><thead><tr><td><div class="sp"></div></td></tr></thead><tfoot><tr><td><div class="sp"></div></td></tr></tfoot><tbody><tr><td>'+p.innerHTML+'</td></tr></tbody></table>'});window.onload=()=>setTimeout(()=>print(),500)<\/script></body></html>`);
   w.document.close(); return w;
 }

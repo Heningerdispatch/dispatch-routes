@@ -6,7 +6,7 @@ import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
-import { header, printDoc } from './printkit.js';
+import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
 
 const DAY = 864e5;
@@ -400,8 +400,10 @@ function checklistHTML(tplKey, ck) {
 export function printSheet(w, blankTpl) {
   if (!w) {
     const tpl = MAINT[blankTpl];
-    return printWin(tpl.name, head(tpl.name, 'Work order # ________ &nbsp; Unit # ________') + `<div class="meta"><div>Date of inspection: ________</div><div>Hours: ________</div><div>Odometer: ________</div><div>Inspected by: ____________</div><div>Target date for repairs: ________</div><div></div></div>`
-      + checklistHTML(blankTpl, null) + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="sig"><div>Back in service date: ________</div><div>Operational status: ____________</div><div>Signature: ____________</div></div>`);
+    return printWin(tpl.name, head(tpl.name, 'Fill in by hand, or do it in the app: Work order → Fill out checklist')
+      + formTable([['Work order #', ''], ['Unit #', ''], ['Date of inspection', ''], ['Inspected by', ''], ['Hours', ''], ['Odometer', ''], ['Serial / VIN', ''], ['Target date for repairs', '']])
+      + checklistHTML(blankTpl, null) + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
+      + formTable([['Back in service date', ''], ['Operational status', ''], ['Mechanic', ''], ['Signature', '']]));
   }
   printWin(w.no, woSheetHTML(w, true));
 }
@@ -409,21 +411,21 @@ export function printSheet(w, blankTpl) {
 export function woSheetHTML(w, blankCk = false) {
   const a = assetById(w.assetId), pos = allPOs().filter(p => p.woId === w.id), tplKey = (w.check && w.check.tpl) || maintFor(a);
   return (head(`Work order ${w.no}`, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · ${esc((WO_ST[w.status] || [w.status])[0])}`)
-    + `<div class="meta"><div><b>Kind:</b> ${esc(KIND[w.kind] || '')}</div><div><b>Priority:</b> ${esc((PRI[w.pri] || [''])[0])}</div><div><b>From:</b> ${esc(SRC[w.src] || '')}</div>
-      <div><b>Opened:</b> ${esc(day(w.at))} by ${esc(pn(w.by))}</div><div><b>Assigned to:</b> ${esc(w.tech ? pn(w.tech) : '____________')}</div><div><b>Target date:</b> ${esc(w.due ? day(ymdMs(w.due)) : '________')}</div>
-      <div><b>Serial / VIN:</b> ${esc(a && a.vin || '')}</div><div><b>Plate:</b> ${esc(a && a.plate || '')}</div><div><b>${a && a.cat === 'Trucks' ? 'Odometer' : 'Hours'}:</b> ${esc((a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '________')}</div></div>
-    <h2>${esc(w.title || 'Problem')}</h2><p style="white-space:pre-wrap">${esc(w.desc || '')}</p>
+    + formTable([['Kind', esc(KIND[w.kind] || '')], ['Priority', esc((PRI[w.pri] || [''])[0])], ['From', esc(SRC[w.src] || '')], ['Opened', `${esc(day(w.at))} by ${esc(pn(w.by))}`],
+        ['Assigned to', esc(w.tech ? pn(w.tech) : '')], ['Target date', esc(w.due ? day(ymdMs(w.due)) : '')], ['Serial / VIN', esc(a && a.vin || '')], ['Plate', esc(a && a.plate || '')],
+        [a && a.cat === 'Trucks' ? 'Odometer' : 'Hours', esc((a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '')]])
+    + `    <h2>${esc(w.title || 'Problem')}</h2><p style="white-space:pre-wrap">${esc(w.desc || '')}</p>
     <h2>Repairs</h2><table><tbody>${[...(w.repairs || []), ...Array(Math.max(0, 4 - (w.repairs || []).length)).fill(null)].map(r => `<tr><td class="r">${r && r.done ? '✓' : '☐'}</td><td>${r ? esc(r.t) : '&nbsp;'}</td></tr>`).join('')}</tbody></table>
     <h2>Parts</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th>Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td>$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}${pos.length ? '' : '<tr><td>&nbsp;</td><td></td><td></td><td></td></tr><tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'}</tbody></table>
     <h2>Record of work</h2>${w.work ? `<p>${esc(w.work.notes)}</p><div class="meta"><div>Tech hours: ${esc(w.work.tech ?? '')}</div><div>${a && a.cat === 'Trucks' ? 'Km' : 'Hours'}: ${esc(w.work.meter ?? '')}</div><div>Back in service: ${esc(w.work.astat)} · ${esc(day(w.work.at))}</div></div>`
-      : '<div class="line"></div><div class="line"></div><div class="meta" style="margin-top:6px"><div>Tech hours: ________</div><div>Hours / km: ________</div><div>Next service: ________</div></div>'}
+      : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Next service', ''], ['', '']])}
     ${w.check || blankCk ? checklistHTML(tplKey, w.check) : ''}
-    <div class="sig"><div>Mechanic: ${esc(w.work && w.work.by ? pn(w.work.by) : '') || '____________'}</div><div>Back in service: ${esc(w.work ? day(w.work.at) : '________')}</div><div>Office check: ${esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '____________')}</div></div>`);
+    ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Back in service', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`);
 }
 function printPreuseBlank() {
-  printWin('Pre-use inspection', head('Pre-use inspection', 'Unit # ________ &nbsp; Date ________ &nbsp; Operator ____________') + `<div class="meta"><div>Job / location: ________</div><div>Hours: ________</div><div>Odometer: ________</div></div>
+  printWin('Pre-use inspection', head('Pre-use inspection', 'Fill in by hand, or do it in the crew app') + formTable([['Unit #', ''], ['Date', ''], ['Operator', ''], ['Job / location', ''], ['Hours', ''], ['Odometer', '']]) + `
     <p>✓ = checked and OK &nbsp; ✗ = defect (describe below)</p><div class="cols">${Object.values(PREUSE).map(([n, items]) => `<table><thead><tr><th>${esc(n)}</th><th class="r">✓</th><th class="r">✗</th></tr></thead><tbody>${items.map(i => `<tr><td>${esc(i)}</td><td class="r"></td><td class="r"></td></tr>`).join('')}</tbody></table>`).join('')}</div>
-    <h2>Defects</h2><div class="line"></div><div class="line"></div><div class="sig"><div>Operational status: ____________</div><div>Signature: ____________</div><div></div></div>`);
+    <h2>Defects</h2><div class="line"></div><div class="line"></div>` + formTable([['Operational status', ''], ['Signature', '']]));
 }
 
 /* ---------- Office: Fleet & Shop → Pre-use inspections (last 45 days) ---------- */
@@ -445,10 +447,10 @@ export function preTab(p) {
 export function printChecklist(w) {
   const a = assetById(w.assetId), tplKey = (w.check && w.check.tpl) || maintFor(a), ck = w.check || {}, rated = Object.values(ck.r || {});
   printWin(`${MAINT[tplKey].name} – ${w.unit}`, head(MAINT[tplKey].name, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · Work order ${esc(w.no)}`)
-    + `<div class="meta"><div><b>Date:</b> ${esc(day(ck.at || (w.work && w.work.at) || w.at))}</div><div><b>Inspected by:</b> ${esc(pn(ck.by || w.tech || (w.work && w.work.by) || ''))}</div><div><b>${a && a.cat === 'Trucks' ? 'Odometer' : 'Hours'}:</b> ${esc((w.work && w.work.meter) ?? (a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '')}</div>
-      <div><b>Serial / VIN:</b> ${esc(a && a.vin || '')}</div><div><b>Plate:</b> ${esc(a && a.plate || '')}</div><div><b>Result:</b> ${RATINGS.map(([k]) => `${k} ${rated.filter(v => v === k).length}`).join(' · ')}</div></div>`
+    + formTable([['Date', esc(day(ck.at || (w.work && w.work.at) || w.at))], ['Inspected by', esc(pn(ck.by || w.tech || (w.work && w.work.by) || ''))], [a && a.cat === 'Trucks' ? 'Odometer' : 'Hours', esc((w.work && w.work.meter) ?? (a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '')],
+        ['Serial / VIN', esc(a && a.vin || '')], ['Plate', esc(a && a.plate || '')], ['Result', RATINGS.map(([k]) => `${k} ${rated.filter(v => v === k).length}`).join(' · ')]])
     + checklistHTML(tplKey, ck)
-    + `<div class="sig"><div>Mechanic: ${esc(pn(ck.by || w.tech || '')) || '____________'}</div><div>Back in service: ${esc(w.work ? day(w.work.at) : '________')}</div><div>Office check: ${esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '____________')}</div></div>`);
+    + formTable([['Mechanic', esc(pn(ck.by || w.tech || ''))], ['Back in service', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']]));
 }
 const poCost = p => +(p.recv ? p.recv.amount : p.total) || 0;
 // Compact summary of one work order, for reports and an asset's history.
