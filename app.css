@@ -485,3 +485,11 @@ tr.asgrp th { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); te
 .ec { display: grid; gap: 1px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: inherit; text-decoration: none }
 a.ec:active, a.ec:hover { border-color: var(--accent) } .ec span { font-size: 1.05rem; font-weight: 700; color: var(--accent) } .ec small { color: var(--muted); font-size: .78rem }
 .lerow { display: flex; gap: 6px; align-items: center; margin: 4px 0 } .lerow input { flex: 1; min-width: 0 }
+/* COR audit binder */
+.auhead { display: flex; gap: 10px; align-items: center; width: 100%; background: none; border: 0; padding: 0; font: inherit; color: inherit; text-align: left; cursor: pointer }
+.auhead span:last-child { margin-left: auto } .auqs { margin-top: 8px }
+.auq { border-top: 1px solid var(--line) } .auq.on { background: rgba(47,107,58,.05) }
+.auqh { display: grid; grid-template-columns: 42px 1fr auto; gap: 8px; align-items: start; width: 100%; background: none; border: 0; padding: 8px 4px; font: inherit; color: inherit; text-align: left; cursor: pointer }
+.auqm { white-space: nowrap; text-align: right } .auqb { padding: 4px 8px 12px 50px }
+.auev { margin: 4px 0 8px; padding-left: 18px } .auev li { margin: 3px 0 }
+@media (max-width: 640px) { .auqh { grid-template-columns: 36px 1fr } .auqm { grid-column: 2; text-align: left; white-space: normal } .auqb { padding-left: 8px } }

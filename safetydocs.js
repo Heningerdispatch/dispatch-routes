@@ -308,3 +308,8 @@ async function bulkSds(X, files) {
     } catch (e) { toast(`${f.name}: ${errText(e)}`, 'bad'); } }
   toast(`${files.length} SDS sheet${files.length === 1 ? '' : 's'} added`);
 }
+
+/* ---------- For the COR audit binder ---------- */
+export const auditDocs = () => ({ list: D.list, sigs: D.sigs, hsc: hscOf(D.meta), contacts: contactsOf(D.meta), links: linksOf(D.meta) });
+export const manualDoc = () => D.list.find(d => d.cat === 'Safety manual' && /hse|manual/i.test(d.title || '')) || D.list.find(d => d.cat === 'Safety manual');
+export const openDoc = (d, page) => openViewer(D.ctx.backend, d, { page: page || 1 });

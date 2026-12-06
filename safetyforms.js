@@ -789,3 +789,15 @@ export function wireInspect(el, close) {
     d.crewIds = [...new Set((X.routes ? X.routes() : []).filter(r => (r.stops || []).some(x => x.siteId === id)).flatMap(r => r.members || []))];
     close(); SF.draft = { id: null, type: 'site', data: d }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); });
 }
+
+/* ---------- For the COR audit binder: safety records in a date range ---------- */
+export function auditSafety(from, to) {
+  const inR = k => k && k >= from && k <= to, recs = SF.list.filter(r => FORM(r.type) && inR(recDate(r)));
+  const byType = {}; recs.forEach(r => { (byType[r.type] = byType[r.type] || []).push(r); });
+  return { byType, forms: SFORMS.map(f => ({ id: f.id, name: f.name, icon: f.icon })), local: corLocal(from, to), certs: SF.certs, sched: schedRows(), training: trainingDue(),
+    quiz: quizState.results.filter(q => q.passed && inR(new Date(q.at).toISOString().slice(0, 10))).length,
+    actions: recs.flatMap(r => actionsOf(r)).length,
+    open: (r) => { SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); },
+    title: r => `${FORM(r.type).name}${r.title ? ': ' + r.title : ''}, ${dLong(recDate(r))}`, date: recDate };
+}
+export const RENEW_KINDS = RENEW;
