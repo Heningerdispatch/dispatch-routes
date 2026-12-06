@@ -474,3 +474,9 @@ tr.asgrp th { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); te
 .imgroups details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0 } .imgroups summary { cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
 .imgroups table { margin-top: 6px }
 .asbulk[hidden] { display: none }
+/* Asset photo & documents */
+.asdocs { display: grid; grid-template-columns: 180px 1fr; gap: 12px; margin-top: 10px; align-items: start }
+.asphoto { width: 180px; min-height: 120px; border: 1px solid var(--line); border-radius: 8px; display: flex; align-items: center; justify-content: center; overflow: hidden; background: var(--panel) }
+.asphoto img { width: 100%; display: block }
+.asdoc { padding: 6px 0; border-bottom: 1px solid var(--line) } .asdoc:last-child { border-bottom: 0 } .asdoc .red { color: #b8323a; font-weight: 600 }
+@media (max-width: 600px) { .asdocs { grid-template-columns: 1fr } .asphoto { width: 100% } }

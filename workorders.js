@@ -6,6 +6,8 @@ import { groupsCfg, groupOf } from './groups.js';
 import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
+import { header, printDoc } from './printkit.js';
+import { CATS, assetPapers } from './assets.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -74,11 +76,13 @@ export function equipMenu() {
   dlg('Equipment', `<div class="acts" style="display:grid;gap:8px">
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
       <button class="btn full" id="eqRep" type="button">⚠️ Report a problem / request a repair</button>
+      ${canShop() ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
   $('#eqPre').onclick = () => preuseForm();
   $('#eqRep').onclick = () => reportForm();
   $('#eqList').onclick = () => crewList();
+  const pp = $('#eqPap'); if (pp) pp.onclick = () => assetPapers();
 }
 
 /* ---------- Pre-use inspection ---------- */
@@ -233,7 +237,7 @@ export function woTab(p) {
   const open = W.wos.filter(isOpen), due = serviceDue(), today = ymd(new Date()), dayKey = W.preDay || today, pre = W.pre.filter(x => x.day === dayKey), shop = canShop();
   const rows = filtered();
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Work orders</h2><div class="row" style="gap:6px">
-      ${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Report a problem</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
+      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Report a problem</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
@@ -263,6 +267,7 @@ export function woTab(p) {
   if ($('#woNew')) $('#woNew').onclick = () => newWOForm();
   if ($('#woPre')) $('#woPre').onclick = () => preuseForm();
   if ($('#woRep')) $('#woRep').onclick = () => reportForm();
+  $('#woRpt').onclick = () => woReportForm();
 }
 function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
@@ -301,6 +306,7 @@ export function openWO(id) {
   const btns = [];
   if (CX.app === 'crew') btns.push({ label: '‹ List', run: () => crewList() });
   btns.push({ label: 'Print', run: () => printSheet(w) });
+  if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
   if (shop && open && w.status !== 'done') btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
   if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
   if (w.status === 'done' && canCheck()) btns.push({ label: 'Office check ✓', cls: 'primary', run: () => upd(w, { status: 'closed', checked: { by: me(), at: Date.now() } }, 'Checked by office and closed') });
@@ -375,15 +381,8 @@ function finishForm(w) {
 }
 
 /* ---------- Printing ---------- */
-const PCSS = `body{font:12px/1.35 system-ui,Segoe UI,Arial;margin:24px;color:#111}header{display:flex;gap:14px;align-items:center;border-bottom:2px solid #1f2a36;padding-bottom:8px;margin-bottom:10px}header img{height:50px}h1{margin:0;font-size:20px}
-  h2{font-size:14px;margin:14px 0 4px;border-bottom:1px solid #999}.co{margin-left:auto;text-align:right}table{width:100%;border-collapse:collapse}th,td{border:1px solid #bbb;padding:3px 6px;text-align:left;vertical-align:top}
-  .r{width:26px;text-align:center}.r.on{background:#1f2a36;color:#fff;font-weight:700}.meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px 16px}.line{border-bottom:1px solid #999;height:22px}.sig{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:24px}
-  .cols{columns:2;column-gap:18px}.cols table{break-inside:avoid;margin-bottom:8px}@media print{body{margin:8mm}}`;
-function printWin(title, html) {
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print', 'bad');
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PCSS}</style></head><body>${html}<script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
-}
-const head = (t, sub) => `<header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(t)}</h1><div>${sub}</div></div><div class="co"><b>Heninger Landscaping</b><br>403-453-1466</div></header>`;
+const printWin = (title, html, opt) => printDoc(title, `<section class="pg">${html}</section>`, opt);
+const head = (t, sub) => header(t, sub);
 function checklistHTML(tplKey, ck) {
   const tpl = MAINT[tplKey], r = (ck && ck.r) || {};
   return `<h2>${esc(tpl.name)}</h2><p style="margin:2px 0 6px">${RATINGS.map(([k, l]) => `<b>${k}</b> ${esc(l)}`).join(' &nbsp; ')}</p><div class="cols">${tpl.sections.map(([sec, items], si) => `<table><thead><tr><th>${esc(sec)}</th>${RATINGS.map(([k]) => `<th class="r">${k}</th>`).join('')}</tr></thead><tbody>
@@ -428,4 +427,49 @@ export function preTab(p) {
         <td>${r.woId ? `<button class="link" type="button" data-ptwo="${r.woId}">WO ${esc(String(r.woNo || ''))}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No pre-use inspections in the last 45 days.</p>'}</div>`;
   $('#ptNew', p).onclick = () => preuseForm();
   $$('[data-ptwo]', p).forEach(b => b.onclick = () => openWO(b.dataset.ptwo));
+}
+
+// The maintenance checklist on its own (filled in), with the unit and who did it.
+export function printChecklist(w) {
+  const a = assetById(w.assetId), tplKey = (w.check && w.check.tpl) || maintFor(a), ck = w.check || {}, rated = Object.values(ck.r || {});
+  printWin(`${MAINT[tplKey].name} – ${w.unit}`, head(MAINT[tplKey].name, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · Work order ${esc(w.no)}`)
+    + `<div class="meta"><div><b>Date:</b> ${esc(day(ck.at || (w.work && w.work.at) || w.at))}</div><div><b>Inspected by:</b> ${esc(pn(ck.by || w.tech || (w.work && w.work.by) || ''))}</div><div><b>${a && a.cat === 'Trucks' ? 'Odometer' : 'Hours'}:</b> ${esc((w.work && w.work.meter) ?? (a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '')}</div>
+      <div><b>Serial / VIN:</b> ${esc(a && a.vin || '')}</div><div><b>Plate:</b> ${esc(a && a.plate || '')}</div><div><b>Result:</b> ${RATINGS.map(([k]) => `${k} ${rated.filter(v => v === k).length}`).join(' · ')}</div></div>`
+    + checklistHTML(tplKey, ck)
+    + `<div class="sig"><div>Mechanic: ${esc(pn(ck.by || w.tech || '')) || '____________'}</div><div>Back in service: ${esc(w.work ? day(w.work.at) : '________')}</div><div>Office check: ${esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '____________')}</div></div>`);
+}
+const poCost = p => +(p.recv ? p.recv.amount : p.total) || 0;
+// Compact summary of one work order, for reports and an asset's history.
+export function woBlockHTML(w) {
+  const pos = allPOs().filter(p => p.woId === w.id), ck = w.check, rated = ck ? Object.values(ck.r || {}) : [];
+  return `<div style="border-bottom:1px solid #dde3e8;padding:6px 0;break-inside:avoid"><b>${esc(w.no)}</b> · ${esc(day(w.at))} · <b>${esc(w.title || KIND[w.kind] || 'Work order')}</b> <span class="muted">· ${esc(KIND[w.kind] || '')} · ${esc((WO_ST[w.status] || [w.status])[0])}</span>
+    ${w.desc ? `<div class="pre">${esc(w.desc)}</div>` : ''}
+    ${(w.repairs || []).length ? `<div>Repairs: ${w.repairs.map(r => `${r.done ? '✓' : '☐'} ${esc(r.t)}`).join(' · ')}</div>` : ''}
+    ${w.work ? `<div><b>Work done</b> ${esc(day(w.work.at))}${w.work.by ? ' by ' + esc(pn(w.work.by)) : ''}${w.work.tech != null ? ` · ${esc(w.work.tech)} tech hrs` : ''}${w.work.meter != null ? ` · at ${esc(w.work.meter)}` : ''}${w.work.notes ? `: <span class="pre">${esc(w.work.notes)}</span>` : ''}</div>` : ''}
+    ${ck ? `<div>Checklist (${esc(MAINT[ck.tpl] ? MAINT[ck.tpl].name : '')}): ${RATINGS.map(([k]) => `${k} ${rated.filter(v => v === k).length}`).join(' · ')}</div>` : ''}
+    ${pos.length ? `<div>Parts: ${pos.map(p => `${esc(p.no)} ${esc(p.vendor || '')} $${poCost(p).toFixed(2)}`).join('; ')}</div>` : ''}${w.nektar ? '<div class="muted">From Nektar</div>' : ''}</div>`;
+}
+// Work order report for a period: list (and optionally each work order in full), with totals.
+export function woReportForm() {
+  const t = new Date(), k = d => ymd(d), m0 = new Date(t.getFullYear(), t.getMonth(), 1);
+  const d = dlg('Work order report', `<div class="two"><div><label class="f" for="wrP">Period</label><select id="wrP"><option value="m">This month</option><option value="m3">Last 3 months</option><option value="y" selected>Year to date</option><option value="12">Last 12 months</option><option value="c">Pick dates</option></select></div>
+      <div><label class="f" for="wrS">Which</label><select id="wrS"><option value="">All</option><option value="open">Open</option><option value="done">Done or closed</option></select></div></div>
+    <div class="two" id="wrC" hidden><div><label class="f" for="wrF">From</label><input type="date" id="wrF" value="${k(m0)}"></div><div><label class="f" for="wrT">To</label><input type="date" id="wrT" value="${k(t)}"></div></div>
+    <div class="two"><div><label class="f" for="wrK">Category</label><select id="wrK"><option value="">All categories</option>${CATS.map(c => `<option>${esc(c)}</option>`).join('')}</select></div><div><label class="f" for="wrU">Unit (optional)</label><input id="wrU" placeholder="e.g. HV-011"></div></div>
+    <label class="chk"><input type="checkbox" id="wrD"> Include each work order in full (problem, repairs, work done, checklist, parts)</label>
+    <p class="small muted">Covers work orders opened in the last 13 months.</p>`,
+    [{ label: 'Cancel' }, { label: 'Print', cls: 'primary', run: dd => {
+      const p = $('#wrP').value, from = p === 'm' ? k(m0) : p === 'm3' ? k(new Date(t.getFullYear(), t.getMonth() - 2, 1)) : p === 'y' ? `${t.getFullYear()}-01-01` : p === '12' ? k(new Date(t.getFullYear() - 1, t.getMonth(), t.getDate() + 1)) : $('#wrF').value, to = p === 'c' ? $('#wrT').value : k(t);
+      const st = $('#wrS').value, cat = $('#wrK').value, u = $('#wrU').value.trim().toUpperCase();
+      const ws = W.wos.filter(w => w.status !== 'cancelled').filter(w => { const dk = ymd(new Date(w.at)); return dk >= from && dk <= to; }).filter(w => !st || (st === 'open' ? isOpen(w) : !isOpen(w)))
+        .filter(w => !cat || (assetById(w.assetId) || {}).cat === cat).filter(w => !u || (w.unit || '').toUpperCase() === u).sort((a, b) => a.at - b.at);
+      const parts = w => allPOs().filter(x => x.woId === w.id).reduce((s2, x) => s2 + poCost(x), 0), hrs = w => +(w.work && w.work.tech) || 0;
+      const sub = `${esc(day(ymdMs(from)))} to ${esc(day(ymdMs(to)))}${cat ? ' · ' + esc(cat) : ''}${u ? ' · ' + esc(u) : ''}${st ? ' · ' + (st === 'open' ? 'open' : 'done / closed') : ''} · ${ws.length} work orders`;
+      printWin('Work order report', head('WORK ORDER REPORT', sub) + `<table><thead><tr><th>WO #</th><th>Opened</th><th>Unit</th><th>Asset</th><th>Problem</th><th>Kind</th><th>Status</th><th>Tech</th><th class="n">Tech hrs</th><th class="n">Parts</th><th>Finished</th></tr></thead><tbody>
+        ${ws.map(w => { const a = assetById(w.assetId); return `<tr><td>${esc(w.no)}</td><td>${esc(day(w.at))}</td><td><b>${esc(w.unit || '')}</b></td><td>${esc(a ? assetLabel(a) : '')}</td><td>${esc(w.title || '')}</td><td>${esc(KIND[w.kind] || '')}</td><td>${esc((WO_ST[w.status] || [w.status])[0])}</td><td>${esc(w.tech ? pn(w.tech) : (w.work && w.work.by ? pn(w.work.by) : ''))}</td><td class="n">${hrs(w) || ''}</td><td class="n">${parts(w) ? '$' + parts(w).toFixed(2) : ''}</td><td>${esc(w.work ? day(w.work.at) : '')}</td></tr>`; }).join('') || '<tr><td colspan="11" class="muted">None.</td></tr>'}
+        <tr><th colspan="8">Totals</th><th class="n">${ws.reduce((s2, w) => s2 + hrs(w), 0).toFixed(1)}</th><th class="n">$${ws.reduce((s2, w) => s2 + parts(w), 0).toFixed(2)}</th><th></th></tr></tbody></table>
+        ${$('#wrD').checked && ws.length ? '<h2>Work orders in full</h2>' + ws.map(woBlockHTML).join('') : ''}`, { landscape: true });
+      dd.close();
+    } }]);
+  $('#wrP', d).onchange = () => { $('#wrC', d).hidden = $('#wrP', d).value !== 'c'; };
 }

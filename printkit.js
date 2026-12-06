@@ -1,0 +1,24 @@
+// Shared look for printed reports (logo header, company block, green section bars) — same style as the safety printouts.
+import { esc, toast } from './common.js';
+
+export const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#14202b}.pg{padding:24px 30px}
+  header{display:flex;gap:16px;align-items:center;border-bottom:3px solid #2f6b3a;padding-bottom:10px;margin-bottom:10px}header img{height:56px}h1{margin:0;font-size:20px}.sub{color:#4a5a68}
+  .co{margin-left:auto;text-align:right;font-size:11px;color:#4a5a68}.co b{display:block;font-size:14px;color:#14202b}
+  h2{font-size:13px;margin:14px 0 4px;padding:3px 6px;background:#eef3ef;color:#20412a;border-left:4px solid #2f6b3a;break-after:avoid}h3{font-size:12px;margin:10px 0 3px}
+  table{width:100%;border-collapse:collapse;margin:4px 0}th{background:#eef3ef;text-align:left;font-weight:700;border-bottom:2px solid #2f6b3a}th,td{padding:4px 6px;border-bottom:1px solid #dde3e8;vertical-align:top}tr{break-inside:avoid}
+  td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}.kv{display:grid;grid-template-columns:repeat(2,1fr);gap:2px 18px}.kv div{border-bottom:1px solid #dde3e8;padding:3px 0}.kv span{color:#4a5a68;margin-right:6px}
+  .muted{color:#6b7a87}.red{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.page{break-after:page}.page:last-child{break-after:auto}
+  .r{width:24px;text-align:center}.r.on{background:#20412a;color:#fff;font-weight:700}.meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px 16px;margin:4px 0}.line{border-bottom:1px solid #999;height:22px}
+  .sig{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:24px}.cols{columns:2;column-gap:18px}.cols table{break-inside:avoid;margin-bottom:8px}
+  .photo{max-width:260px;max-height:200px;border:1px solid #dde3e8;border-radius:6px;object-fit:cover}.docimg{max-width:100%;max-height:420px;border:1px solid #dde3e8;margin:4px 0}
+  .foot{margin-top:14px;font-size:10px;color:#6b7a87}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;
+export const logoURL = () => new URL('logo.png', location.href).href;
+export const header = (title, sub, co = {}) => `<header><img src="${logoURL()}" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
+  <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>`;
+// Opens the report in a new tab and prints it. landscape for wide lists. Pages: wrap each in <section class="pg page">.
+export function printDoc(title, pagesHTML, { landscape = false } = {}) {
+  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to print', 'bad'); return null; }
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PCSS}@page{size:${landscape ? 'landscape' : 'portrait'};margin:0}</style></head><body>${pagesHTML}
+    <script>window.onload=()=>setTimeout(()=>print(),500)<\/script></body></html>`);
+  w.document.close(); return w;
+}

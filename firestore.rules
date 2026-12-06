@@ -285,8 +285,9 @@ service cloud.firestore {
     }
     // Documents (HSE manual, policies) and their file pieces: everyone signed in can read; the office uploads.
     match /sdocs/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
-    match /sfiles/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
-    match /sfileparts/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
+    // Files: safety documents (office) and asset photos, pink cards and registrations (office and the shop foreman).
+    match /sfiles/{id} { allow read: if isCrew(); allow write: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']); }
+    match /sfileparts/{id} { allow read: if isCrew(); allow write: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']); }
     // Training, tickets & certificates: office only.
     match /sfcerts/{id} { allow read, write: if isAdmin(); }
     // Safety quiz: the office sends it; a crew member sees their own and saves their own result.
