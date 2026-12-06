@@ -9,7 +9,7 @@ export const GROUPS = [
   { id: 'crew', name: 'Crew', office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
 ];
 // What each setting means (shown in the Groups card).
-export const GROUP_FLAGS = [['office', 'Office app'], ['po', 'Purchasing'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['poAll', 'Sees all POs'], ['poReceive', 'Receives orders'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['tickets', 'Edits field tickets'], ['sforms', 'Safety forms'], ['manage', 'Changes groups']];
+export const GROUP_FLAGS = [['office', 'Office app'], ['po', 'Purchasing'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['poAll', 'Sees all POs'], ['poReceive', 'PO Orders Received'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['tickets', 'Edits field tickets'], ['sforms', 'Safety forms'], ['manage', 'Changes groups']];
 export function groupsCfg(m) {
   return GROUPS.map(g => { const o = (m && m.groups && m.groups[g.id]) || {}; return { ...g, ...o, id: g.id }; });
 }
