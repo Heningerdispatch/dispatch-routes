@@ -139,11 +139,9 @@ function poForm(po, pre) {
     <label class="f" for="pfC">Category</label><select id="pfC">${catOpts(po.cat, 'Pick a category…')}</select><div class="small muted" id="pfCm"></div>
     <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
     <label class="f" for="pfN">Notes (optional)</label><textarea id="pfN" rows="2" placeholder="Quote #, pickup or delivery, who it’s for">${esc(po.notes || '')}</textarea>
-    ${isNew ? photoPicker('Photos (optional): a quote, the part, its label') : ''}
     <p class="small muted" id="pfMsg"></p>`,
     [{ label: 'Cancel', run: d => isNew ? (CX.app === 'crew' ? crewPOs() : d.close()) : openPO(po.id) }, { label: isNew ? 'Submit' : 'Save', cls: 'primary', run: () => save() }]);
   d.classList.add('podlg');
-  if (isNew) wirePhotos(po, imgs);
   const toggle = (sel, inp) => { $(sel).onchange = () => { const o = $(sel).value === '__new' || $(sel).value === '__other'; $(inp).hidden = !o; if (o) $(inp).focus(); showJ(); }; };
   const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
   const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop') ? 'Pick the job site above so this goes to the right job.' : ''; };
@@ -220,7 +218,7 @@ export function openPO(id) {
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
   if (po.back && po.status === 'received' && (mine || g.poAll || g.poBooks)) btns.push({ label: '✓ Fixed: back to accounting', cls: 'primary', run: async () => { await setSt(po, 'received', 'Fixed, sent back to accounting', { back: null }); openPO(po.id); } });
-  if (!['cancelled'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
+  if (['received', 'coded', 'closed'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this PO and its photos for good', run: async d => { await delPO(po); d.close(); } });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
