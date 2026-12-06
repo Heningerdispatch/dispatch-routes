@@ -42,7 +42,7 @@ export function startLock(ctx) {
   }
   // Offer it once on a device that can do it.
   async function offer() {
-    if (ls.get(pk) || ls.get(noK) || !(await canUnlock()) || stopped) return;
+    if (ls.get(pk) || ls.get(noK) || !ok() || !(await canUnlock()) || stopped) return;
     const box = document.createElement('div'); box.className = 'applock';
     box.innerHTML = `<div class="box"><img src="logo.png" alt=""><h2 style="margin:10px 0 4px">Open the app with Face ID?</h2><p class="muted">Next time, look at your ${ctx.app === 'office' ? 'device or use Windows Hello / Touch ID' : 'phone or touch the fingerprint sensor'} instead of typing your ${esc(ctx.pinWord || 'PIN')}. It asks again after the app has been closed for 30 minutes.</p>
       <p class="small muted">Your face or fingerprint stays on this device. Heninger never gets a copy.</p><button class="btn primary" type="button" data-y>Set it up</button><button class="btn" type="button" data-n>Not now</button></div>`;
@@ -57,10 +57,11 @@ export function startLock(ctx) {
         .catch(() => { box.querySelector('h2').textContent = 'That didn’t work on this device'; box.querySelector('[data-y]').textContent = 'Try again'; });
     };
   }
-  const check = () => { if (stopped || !ls.get(pk)) return; const seen = +ls.get(seenK) || 0; if (Date.now() - seen >= IDLE) show(); else touch(); };
+  const ok = () => !ctx.allowed || ctx.allowed();
+  const check = () => { if (stopped || !ls.get(pk) || !ok()) return; const seen = +ls.get(seenK) || 0; if (Date.now() - seen >= IDLE) show(); else touch(); };
   const vis = () => { if (document.visibilityState === 'hidden') { if (!ov) touch(); } else check(); };
   document.addEventListener('visibilitychange', vis);
   timer = setInterval(() => { if (document.visibilityState === 'visible' && !ov) touch(); }, 60e3);
-  if (ls.get(pk)) check(); else { touch(); setTimeout(offer, 2500); }
+  if (ls.get(pk)) check(); else { touch(); setTimeout(offer, 4000); }
   return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', vis); if (ov) { ov.remove(); ov = null; document.body.style.overflow = ''; } };
 }

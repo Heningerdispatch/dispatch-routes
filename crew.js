@@ -11,7 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
-import { groupsCfg, canUse } from './groups.js';
+import { groupsCfg, canUse, groupOf, isOwner } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -109,7 +109,7 @@ function startWatches() {
   S.unsubs.push(backend.watchList('sites', [], ss => { S.sites = Object.fromEntries(ss.map(s => [s.id, s])); got.sites = true; if (ready()) render(); }, fail));
   S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flha = flhaCfg(d); }, () => {}));
-  S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); }, () => {}));
+  S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); if (ready()) render(); }, () => {}));
   S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
@@ -458,6 +458,7 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 
 /* ---------- Screens ---------- */
 // POs and equipment buttons only for people whose group has them, and only once the module is turned on for staff (Owner always).
+const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
   $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
@@ -465,6 +466,11 @@ function crewMods() {
 }
 function render() {
   crewMods();
+  const meX = S.people.find(p => p.id === myId());
+  if (meX && !isOwner(meX) && groupOf(groupsCfg(S.gmeta), meX).crew === false) {   // their group has the crew app switched off (Admin → Groups & access)
+    app.innerHTML = `<div class="card" style="margin-top:24px"><h2>Crew app not turned on</h2><p>The crew app isn’t turned on for your group. Ask the office if you need it.</p><button class="btn" id="out" type="button">Sign out</button></div>`;
+    $('#out').onclick = () => backend.signOut(); return;
+  }
   clearInterval(tick); tick = null;
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
@@ -782,8 +788,9 @@ $('#menuBtn').onclick = () => {
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;
   b.innerHTML = `<p class="muted small">Signed in as <b>${esc(personName(myId()))}</b>${S.event ? ' · ' + esc(S.event.name || '') + ' (started ' + esc(dayTime(S.event.startMs)) + ')' : ''}</p>
     <div class="acts">
-      ${S.event && S.route ? '<button class="btn full" data-m="route" type="button">Change route</button><button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
-      <button class="btn full danger" data-m="incident" type="button">⚠️ Report an incident</button>
+      ${S.active.length ? '<button class="btn full" data-m="route" type="button">Change route</button>' : '<p class="small muted" style="margin:0">No snow event is running right now. Your route shows here once the office starts one.</p>'}
+      ${S.event && S.route ? '<button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
+      ${safetyOn() ? '<button class="btn full danger" data-m="incident" type="button">⚠️ Report an incident</button>' : ''}
       ${canEditTickets() ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
       ${installEvt ? '<button class="btn full" data-m="install" type="button">Install app on this phone</button>' : ''}
       <button class="btn full danger" data-m="out" type="button">Sign out</button>

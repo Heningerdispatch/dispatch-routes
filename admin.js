@@ -3023,7 +3023,7 @@ function groupsCard() {
   return `<div class="card"><h2>Groups</h2><p class="small muted">What each group can do. Purchase orders at or under the requester’s own limit are approved straight away; bigger ones go to someone whose limit covers them. ${can ? '' : 'Only the Owner can change these.'}</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Group</th><th>PO approval limit ($)</th>${GROUP_FLAGS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>People</th></tr></thead><tbody>
     ${S.gcfg.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${can ? `<input data-glim="${g.id}" type="number" min="0" step="50" value="${g.limit == null ? '' : g.limit}" placeholder="No limit" style="width:110px">` : esc(limitTxt(g.limit))}</td>
-      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center"><input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office')) ? '' : 'disabled'} style="width:auto"></td>`).join('')}
+      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center"><input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office' || k === 'crew')) ? '' : 'disabled'} style="width:auto"></td>`).join('')}
       <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>
     <p class="small muted">Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
     ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>
