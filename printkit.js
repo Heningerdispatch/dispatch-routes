@@ -28,8 +28,10 @@ export const logoURL = () => new URL('logo.png', location.href).href;
 export const header = (title, sub, co = {}) => `<header><img src="${logoURL()}" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
   <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>`;
 // Opens the report in a new tab and prints it. landscape for wide lists. Pages: wrap each in <section class="pg page">.
-export function printDoc(title, pagesHTML, { landscape = false } = {}) {
-  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to print', 'bad'); return null; }
+// A tab opened straight away from the click (so pop-up blockers allow it) while photos load; pass it to printDoc as win.
+export function printWin(msg = 'Getting the report ready…') { const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to print', 'bad'); return null; } w.document.write(`<p style="font:16px system-ui;padding:30px">${esc(msg)}</p>`); return w; }
+export function printDoc(title, pagesHTML, { landscape = false, win = null } = {}) {
+  const w = win || window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to print', 'bad'); return null; } if (win) w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PCSS}@page{size:letter ${landscape ? 'landscape' : 'portrait'};margin:0}</style></head><body>${pagesHTML}
     <script>document.querySelectorAll('section.pg').forEach(p=>{p.innerHTML='<table class="pgw"><thead><tr><td><div class="sp"></div></td></tr></thead><tfoot><tr><td><div class="sp"></div></td></tr></tfoot><tbody><tr><td>'+p.innerHTML+'</td></tr></tbody></table>'});window.onload=()=>setTimeout(()=>print(),500)<\/script></body></html>`);
   w.document.close(); return w;

@@ -5,11 +5,12 @@ import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './com
 import { groupsCfg, groupOf, canApprove, limitTxt, pvMe } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
 import { loadPdfjs } from './safetydocs.js';
-import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
+import { header as pkHeader, printDoc as pkPrint, printWin } from './printkit.js';
 
 // Job costs (pick a job site with these) first, then shop & overhead. Old POs may still say "Subcontractor".
-export const JOB_CATS = ['Job materials', 'Job sub-contractor', 'Job equipment rental', 'Job trucking & delivery', 'Job disposal & dump fees', 'Job permits & locates'];
-export const SHOP_CATS = ['Parts & repairs', 'Fuel', 'Salt, sand & ice melt', 'Shop supplies', 'Small tools', 'Equipment rental', 'Safety & PPE', 'Office', 'Other'];
+export const JOB_CATS = ['Materials - Summer', 'Materials - Winter', 'Sub-Contractor - Summer', 'Sub-Contractor - Winter'];
+const seasonMat = () => { const m = new Date().getMonth(); return m >= 10 || m <= 2 ? 'Materials - Winter' : 'Materials - Summer'; };   // Nov–Mar winter
+export const SHOP_CATS = ['Parts & repairs', 'Fuel', 'Shop supplies', 'Small tools', 'Safety & PPE', 'Office', 'Other'];
 export const PO_CATS = [...JOB_CATS, ...SHOP_CATS];
 export const catOpts = (sel, blank) => `${blank ? `<option value="">${blank}</option>` : ''}<optgroup label="For a job site">${JOB_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup><optgroup label="Shop & overhead">${SHOP_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>${sel && !PO_CATS.includes(sel) ? `<option selected>${esc(sel)}</option>` : ''}`;
 const GST_MODES = [['in', 'Amount includes GST'], ['plus', 'Add GST on top (5%)'], ['none', 'No GST']];
@@ -147,7 +148,7 @@ function poForm(po, pre) {
   const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
   const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop') ? 'Pick the job site above so this goes to the right job.' : ''; };
   toggle('#pfVs', '#pfV'); toggle('#pfJs', '#pfJ'); showJ(); showC();
-  $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && j !== '__shop' && !JOB_CATS.includes(c.value)) c.value = 'Job materials'; showC(); });
+  $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && j !== '__shop' && !JOB_CATS.includes(c.value)) c.value = seasonMat(); showC(); });
   $('#pfC').onchange = showC;
   const read = () => ({ amt: $('#pfA').value === '' ? '' : Math.round(+$('#pfA').value * 100) / 100, gstMode: $('#pfGm').value });
   const calc = () => {
@@ -299,27 +300,21 @@ function wireVendors(p) {
 }
 
 /* ---------- Print and export ---------- */
-function printPO(po) {
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups to print the PO', 'bad');
-  const t = poTotals(po), logo = new URL('logo.png', location.href).href, co = (CX.company && CX.company()) || {};
-  const appr = (po.log || []).filter(l => /approved/i.test(l.what) && !/not approved/i.test(l.what)).pop();
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(po.no)}</title><style>body{font:13px/1.4 system-ui,Segoe UI,Arial;margin:30px;color:#111}header{display:flex;gap:14px;align-items:center;border-bottom:2px solid #1f2a36;padding-bottom:10px}header img{height:56px}
-    h1{margin:0;font-size:22px}.co{margin-left:auto;text-align:right}table{width:100%;border-collapse:collapse;margin-top:14px}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left}.n{text-align:right}.meta{display:grid;grid-template-columns:1fr 1fr;gap:6px 20px;margin-top:14px}</style></head><body>
-    <header><img src="${logo}" alt=""><div><h1>Purchase Order ${esc(po.no)}</h1><div>${esc(new Date(po.at).toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }))}</div></div>
-    <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b><br>${esc(co.phone || '403-453-1466')}<br>${esc(co.email || 'admin@heningerlandscaping.com')}</div></header>
-    <div class="meta"><div><b>Vendor:</b> ${esc(po.vendor)}</div><div><b>Requested by:</b> ${esc(pn(po.by))}</div><div><b>Category:</b> ${esc(po.cat || '')}</div><div><b>Job:</b> ${esc([po.jobCode, po.job].filter(Boolean).join(' · '))}</div>
-      <div><b>Payment:</b> ${esc(payTxt(po))}</div><div><b>Status:</b> ${esc((PO_ST[po.status] || [po.status])[0])}</div><div><b>Approved by:</b> ${esc(appr ? pn(appr.by) + ' · ' + day(appr.at) : '')}</div></div>
-    <table><thead><tr><th>${po.amt != null ? 'For' : 'Item'}</th><th class="n">${po.amt != null ? '' : 'Qty'}</th><th class="n">${po.amt != null ? '' : 'Each'}</th><th class="n">Amount</th></tr></thead><tbody>${po.amt != null ? `<tr><td>${esc(poDesc(po))}</td><td></td><td></td><td class="n">${money(t.sub)}</td></tr>` : (po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td class="n">${esc(l.qty)}</td><td class="n">${money(l.price)}</td><td class="n">${money(l.qty * l.price)}</td></tr>`).join('')}
-    <tr><td colspan="3" class="n">${po.amt != null ? 'Before GST' : 'Subtotal'}</td><td class="n">${money(t.sub)}</td></tr><tr><td colspan="3" class="n">GST</td><td class="n">${money(t.tax)}</td></tr><tr><th colspan="3" class="n">Total</th><th class="n">${money(t.total)}</th></tr></tbody></table>
-    ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}<p style="margin-top:30px">Please quote <b>${esc(po.no)}</b> on your invoice.</p><script>setTimeout(()=>print(),400)<\/script></body></html>`);
-  w.document.close();
+// One PO: the vendor copy before it's received; after that it also shows the receiving / coding trail and the receipt photos (office copy).
+async function printPO(po) {
+  const win = printWin('Getting the PO ready…'); if (!win) return;
+  let ims = []; if (hasPh(po)) { try { ims = await poPhotos(po); } catch (e) {} }
+  const body = `${RCSS}${pkHeader('Purchase Order ' + po.no, esc(new Date(po.at).toLocaleDateString('en-CA', { year: 'numeric', month: 'long', day: 'numeric' })), CX.company ? CX.company() : {})}
+    ${poBlock(po, ims, { phs: ims.length > 4 ? 'sm' : '' })}
+    ${['pending', 'approved'].includes(po.status) ? `<p style="margin-top:24px;font-size:13px">Please quote <b>${esc(po.no)}</b> on your invoice.</p>` : ''}`;
+  pkPrint('Purchase Order ' + po.no, `<section class="pg">${body}</section>`, { win });
 }
 function exportCsv(rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Payment', 'Job code', 'Job / site', 'Unit', 'Items', 'Subtotal', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'Entered in QuickBooks', 'QB reference'];
+  const head = ['PO #', 'Date', 'Vendor', 'Requested by', 'Category', 'Payment', 'Job code', 'Job / site', 'For', 'Before GST', 'GST', 'PO total', 'Final amount', 'Invoice #', 'Status', 'Approved by', 'Received', 'GL account (coded)', 'Coded GST', 'Entered in QuickBooks', 'QB reference'];
   const lines = rows.map(p => { const t = poTotals(p), ap = (p.log || []).filter(l => /approved/i.test(l.what) && !/not approved/i.test(l.what)).pop();
-    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, payTxt(p), p.jobCode || '', p.job, p.unit, (p.lines || []).map(l => `${l.qty} x ${l.desc}`).join('; '), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
-      p.recv ? p.recv.inv : '', (PO_ST[p.status] || [p.status])[0], ap ? pn(ap.by) : '', p.recv ? new Date(p.recv.at).toLocaleDateString() : '', p.books ? new Date(p.books.at).toLocaleDateString() : '', p.books ? p.books.ref : ''].map(q).join(','); });
+    return [p.no, new Date(p.at).toLocaleDateString(), p.vendor, pn(p.by), p.cat, payTxt(p), p.jobCode || '', p.job, poDesc(p), t.sub.toFixed(2), t.tax.toFixed(2), t.total.toFixed(2), finalAmt(p).toFixed(2),
+      p.recv ? p.recv.inv : '', (PO_ST[p.status] || [p.status])[0], ap ? pn(ap.by) : '', p.recv ? new Date(p.recv.at).toLocaleDateString() : '', p.acct ? p.acct.gl : '', p.acct ? (+p.acct.gst).toFixed(2) : '', p.books ? new Date(p.books.at).toLocaleDateString() : '', p.books ? p.books.ref : ''].map(q).join(','); });
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([[head.map(q).join(','), ...lines].join('\r\n')], { type: 'text/csv' }));
   a.download = `purchase-orders-${new Date().toISOString().slice(0, 10)}.csv`; a.click();
 }
@@ -384,7 +379,7 @@ export function poDash(p) {
   $$('[data-pdph]', p).forEach(b => b.onclick = () => addPhotos(X.pos.find(x => x.id === b.dataset.pdph)));
   wireRows(p);
   $('#pdNew', p).onclick = () => poForm(null);
-  $('#pdRep', p).onclick = reportForm;
+  $('#pdRep', p).onclick = () => CX.go ? CX.go('porep') : reportForm();
 }
 // Fix a PO's category or job site (with its job code), at any stage; the amount doesn't change.
 function allocate(po) {
@@ -400,32 +395,80 @@ function allocate(po) {
       if (data.cat !== po.cat) what.push('category ' + data.cat); if (data.job !== (po.job || '')) what.push('job ' + (data.jobCode || data.job || 'none')); 
       try { await CX.backend.update('pos/' + po.id, { ...data, log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Allocated: ' + (what.join(', ') || 'no change') }] }); d.close(); toast('Saved'); CX.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
-// Printed purchasing report (same look as the other reports: logo, company block, green section bars).
-function reportForm() {
-  const [from, to] = pdRange(), jobs = [...new Set(X.pos.map(jobTxt).filter(Boolean))].sort(), units = [...new Set(X.pos.map(p => p.unit).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), vends = [...new Set(X.pos.map(p => p.vendor).filter(Boolean))].sort();
-  dlg('Purchasing report', `<div class="two"><label>From<input type="date" id="rpF" value="${esc(from)}"></label><label>To<input type="date" id="rpT" value="${esc(to)}"></label></div>
-    <label>Report on<select id="rpK"><option value="">Everything</option><option value="job">One job site (job costing)</option><option value="unit">One unit</option><option value="vendor">One vendor</option><option value="cat">One category</option></select></label>
-    <select id="rpV" hidden></select>
-    <label class="chk"><input type="checkbox" id="rpL" checked> Include the list of every PO</label><label class="chk"><input type="checkbox" id="rpA" checked> Include “Needs fixing”</label>`,
-    [{ label: 'Cancel' }, { label: '🖨 Print', cls: 'primary', run: d => { const o = { from: $('#rpF').value, to: $('#rpT').value, k: $('#rpK').value, v: $('#rpV').value, list: $('#rpL').checked, fix: $('#rpA').checked }; d.close(); printReport(o); } }]);
-  const opts = { job: jobs, unit: units, vendor: vends, cat: PO_CATS };
-  $('#rpK').onchange = () => { const k = $('#rpK').value, l = opts[k]; $('#rpV').hidden = !l; if (l) $('#rpV').innerHTML = l.map(v => `<option>${esc(v)}</option>`).join(''); };
+// Purchasing → Reports: printed reports with the logo (same look as the other reports), optionally each PO with its receipts and photos.
+const RO = { k: '', v: '', st: 'all', sum: true, fix: true, list: true, det: true, phs: 'norm', pg: false };
+const RKINDS = [['', 'Everything'], ['job', 'One job site (job costing)'], ['vendor', 'One vendor'], ['cat', 'One category'], ['by', 'One person (requested by)'], ['card', 'One credit card']];
+const RKEY = { job: jobTxt, vendor: p => p.vendor, cat: p => p.cat, by: p => pn(p.by), card: p => p.pay === 'card' ? payTxt(p) : '' };
+const RST = [['all', 'All except cancelled and not approved'], ['open', 'Waiting: for approval or not received'], ['done', 'Received and later'], ['back', 'With accounting: received or coded'], ['closed', 'Entered in QuickBooks']];
+const RSTF = { all: p => live(p), open: p => ['pending', 'approved'].includes(p.status), done: p => ['received', 'coded', 'closed'].includes(p.status), back: p => ['received', 'coded'].includes(p.status), closed: p => p.status === 'closed' };
+const repRows = o => { const key = RKEY[o.k], inR = p => { const k = ymd(p.at); return k >= o.from && k <= o.to; }; return X.pos.filter(p => RSTF[o.st || 'all'](p) && inR(p) && (!key || key(p) === o.v)).sort((a, b) => a.at - b.at); };
+export function poReportTab(p) {
+  const [f0, t0] = pdRange(); RO.from = RO.from || f0; RO.to = RO.to || t0;
+  const vals = RO.k ? [...new Set(X.pos.map(RKEY[RO.k]).filter(Boolean))].sort((a, b) => a.localeCompare(b, undefined, { numeric: true })) : [];
+  if (RO.k && !vals.includes(RO.v)) RO.v = vals[0] || '';
+  const rows = repRows(RO), spend = rows.reduce((s, x) => s + finalAmt(x), 0), nPh = rows.filter(hasPh).length;
+  const ck = (k, l, sub = '') => `<label class="chk"><input type="checkbox" data-ro="${k}" ${RO[k] ? 'checked' : ''}> ${l}${sub ? ` <span class="small muted">${sub}</span>` : ''}</label>`;
+  p.innerHTML = `<div class="card"><h2 style="margin:0">Purchasing reports</h2><p class="small muted" style="margin:2px 0 10px">Printed with the logo and company details. Pick the dates and what to report on, then Print (or save as PDF from the print window).</p>
+    <div class="two"><label>From<input type="date" data-rv="from" value="${esc(RO.from)}"></label><label>To<input type="date" data-rv="to" value="${esc(RO.to)}"></label></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:4px 0">${[['This month', 0], ['Last month', 1], ['This year', 'y'], ['Last 30 days', 30]].map(([l, v]) => `<button class="btn sm" type="button" data-rq="${v}">${l}</button>`).join('')}</div>
+    <div class="two"><label>Report on<select data-rv="k">${RKINDS.map(([v, l]) => `<option value="${v}" ${RO.k === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+      ${RO.k ? `<label>${esc((RKINDS.find(x => x[0] === RO.k) || [])[1].replace(/^One /, '').replace(/ \(.*\)$/, ''))}<select data-rv="v">${vals.map(v => `<option ${v === RO.v ? 'selected' : ''}>${esc(v)}</option>`).join('') || '<option value="">None in these dates</option>'}</select></label>` : '<div></div>'}</div>
+    <label>Which POs<select data-rv="st">${RST.map(([v, l]) => `<option value="${v}" ${RO.st === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    <h3 style="margin:14px 0 4px">Include</h3>
+    ${ck('sum', 'Summary', 'totals, by status, category, job, vendor, person')}${ck('fix', 'Needs fixing')}${ck('list', 'List of every PO')}${ck('det', 'Each PO in full with its receipt or invoice and photos', nPh ? `${nPh} of ${rows.length} have a receipt, invoice or photos captured` : 'nothing captured on these yet')}
+    ${RO.det ? `<div style="margin-left:26px">${ck('pg', 'Start each PO on a new page')}<label class="small">Photo size <select data-rv="phs" style="width:auto">${[['norm', 'Normal (2 across)'], ['sm', 'Small (3 across, saves paper)'], ['lg', 'Large (1 across)']].map(([v, l]) => `<option value="${v}" ${RO.phs === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>` : ''}
+    <div class="banner info" style="margin:12px 0 0"><b>${rows.length}</b> PO${rows.length === 1 ? '' : 's'} · <b>${money(spend)}</b> (final amounts with GST)</div>
+    <div class="row" style="gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn primary" type="button" id="roPr" ${rows.length ? '' : 'disabled'}>🖨 Print report</button><button class="btn" type="button" id="roCsv" ${rows.length ? '' : 'disabled'}>Save list for Excel (.csv)</button></div></div>`;
+  $$('[data-ro]', p).forEach(c => c.onchange = () => { RO[c.dataset.ro] = c.checked; CX.draw(); });
+  $$('[data-rv]', p).forEach(i => i.onchange = () => { RO[i.dataset.rv] = i.value; if (i.dataset.rv === 'k') RO.v = ''; CX.draw(); });
+  $$('[data-rq]', p).forEach(b => b.onclick = () => { const v = b.dataset.rq, d = new Date(), k = (y, m, dd) => ymd(new Date(y, m, dd).getTime());
+    if (v === '0') { RO.from = k(d.getFullYear(), d.getMonth(), 1); RO.to = ymd(Date.now()); } else if (v === '1') { RO.from = k(d.getFullYear(), d.getMonth() - 1, 1); RO.to = k(d.getFullYear(), d.getMonth(), 0); }
+    else if (v === 'y') { RO.from = k(d.getFullYear(), 0, 1); RO.to = ymd(Date.now()); } else { RO.from = ymd(Date.now() - 30 * DAY); RO.to = ymd(Date.now()); } CX.draw(); });
+  $('#roPr', p).onclick = () => printReport({ ...RO });
+  $('#roCsv', p).onclick = () => exportCsv(rows);
 }
-function printReport(o) {
-  const key = { job: jobTxt, unit: p => p.unit, vendor: p => p.vendor, cat: p => p.cat }[o.k], inR = p => { const k = ymd(p.at); return k >= o.from && k <= o.to; };
-  const rows = X.pos.filter(p => live(p) && inR(p) && (!key || key(p) === o.v)).sort((a, b) => a.at - b.at), spend = rows.reduce((s, p) => s + finalAmt(p), 0);
-  const tax = rows.reduce((s, p) => s + poTotals(p).tax, 0), dl = k => new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
-  const title = o.k === 'job' ? 'Job cost: purchases' : o.k === 'unit' ? 'Unit purchases' : o.k === 'vendor' ? 'Vendor purchases' : o.k === 'cat' ? 'Purchases by category' : 'Purchasing report';
+function reportForm() { if (CX.go) CX.go('porep'); }
+const RCSS = `<style>.poc{border:1px solid #c9d3cc;border-radius:6px;padding:8px 10px;margin:10px 0;break-inside:avoid-page}.poc.np{break-before:page;margin-top:0}.poc .hd{display:flex;justify-content:space-between;align-items:baseline;gap:10px;border-bottom:2px solid #2f6b3a;padding-bottom:3px;margin-bottom:6px}
+  .poc .hd b{font-size:14px}.tg{border:1px solid #2f6b3a;color:#20412a;border-radius:10px;padding:0 8px;font-size:10px;white-space:nowrap}.tg.red{border-color:#a2410f;color:#a2410f}.poc .for{margin:6px 0 2px;font-size:12.5px}
+  .amt{width:auto;min-width:260px;margin:4px 0 0 auto}.amt td{border:0;padding:1px 6px}.amt tr.t td{border-top:1.5px solid #14202b;font-weight:700}.lg{font-size:10px;color:#4a5a68;margin-top:4px}
+  .phs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}.phs img{width:100%;max-height:4.3in;object-fit:contain;border:1px solid #dde3e8;border-radius:4px;break-inside:avoid;background:#fafafa}
+  .phs.sm{grid-template-columns:repeat(3,1fr)}.phs.sm img{max-height:2.6in}.phs.lg{grid-template-columns:1fr}.phs.lg img{max-height:8in}.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:6px 0}.tiles div{border:1px solid #c9d3cc;border-radius:6px;padding:6px 8px}.tiles b{display:block;font-size:15px}.tiles span{font-size:10px;color:#4a5a68}</style>`;
+const lastLog = (po, re) => (po.log || []).filter(l => re.test(l.what) && !/not approved/i.test(l.what)).pop();
+// One PO in full: who, what, where, amounts, approval / receiving / coding trail, then its photos.
+function poBlock(po, ims, o = {}) {
+  const t = poTotals(po), ap = lastLog(po, /approved/i), gm = (GST_MODES.find(x => x[0] === (po.gstMode || 'in')) || [])[1];
+  const kv = [['Date', day(po.at)], ['Requested by', pn(po.by)], ['Category', po.cat || ''], ['Job', jobTxt(po) || '–'], ['Payment', payTxt(po) || 'On account'], ['Approved by', ap ? `${pn(ap.by)} · ${day(ap.at)}` : '–'],
+    ...(po.recv ? [['Received', `${pn(po.recv.by)} · ${day(po.recv.at)}`], ['Invoice / receipt #', po.recv.inv || '–']] : []), ...(po.acct ? [['Coded', `${pn(po.acct.by)} · ${day(po.acct.at)}`], ['GL account', po.acct.gl]] : []), ...(po.unit ? [['Unit', unitTxt(po)]] : [])];
+  return `<div class="poc ${o.np ? 'np' : ''}"><div class="hd"><div><b>${esc(po.no)}</b> · ${esc(po.vendor)}</div><span class="tg ${po.back && po.status === 'received' ? 'red' : ''}">${esc(po.back && po.status === 'received' ? 'Sent back to fix' : (PO_ST[po.status] || [po.status])[0])}</span></div>
+    <div class="for"><b>For:</b> ${esc(poDesc(po))}</div>
+    <div class="kv">${kv.map(([a, b]) => `<div><span>${esc(a)}</span>${esc(b)}</div>`).join('')}</div>
+    <table class="amt"><tbody>${po.amt != null ? `<tr><td>Before GST</td><td class="n">${money(t.sub)}</td></tr><tr><td>GST <span class="muted">(${esc(gm || '')})</span></td><td class="n">${money(t.tax)}</td></tr>` : `${(po.lines || []).map(l => `<tr><td>${esc((l.qty !== 1 ? l.qty + ' × ' : '') + l.desc)}</td><td class="n">${money(l.qty * l.price)}</td></tr>`).join('')}<tr><td>GST</td><td class="n">${money(t.tax)}</td></tr>`}
+      <tr class="t"><td>PO total</td><td class="n">${money(t.total)}</td></tr>${po.recv && po.recv.amount != null ? `<tr class="t"><td>Final amount (receipt)</td><td class="n">${money(po.recv.amount)}</td></tr>` : ''}${po.acct ? `<tr><td class="muted">Coded: amount / GST</td><td class="n muted">${money(po.acct.amt)} / ${money(po.acct.gst)}</td></tr>` : ''}</tbody></table>
+    ${po.notes ? `<div class="lg"><b>Notes:</b> ${esc(po.notes)}</div>` : ''}${po.recv && po.recv.note ? `<div class="lg"><b>Receiving note:</b> ${esc(po.recv.note)}</div>` : ''}${po.back && po.status === 'received' ? `<div class="lg red">Sent back by accounting: ${esc(po.back.note)}</div>` : ''}
+    ${ims && ims.length ? `<div class="phs ${o.phs || ''}">${ims.map(src => `<img src="${src}" alt="">`).join('')}</div>` : o.noPhNote ? `<div class="lg">${['received', 'coded', 'closed'].includes(po.status) ? '<span class="red">No receipt or photos attached.</span>' : 'No photos.'}</div>` : ''}</div>`;
+}
+async function photosFor(rows, win) { const out = {}; let n = 0; const need = rows.filter(hasPh);
+  for (const po of need) { try { out[po.id] = await poPhotos(po); } catch (e) { out[po.id] = []; } n++; try { win.document.body.innerHTML = `<p style="font:16px system-ui;padding:30px">Loading photos… ${n} of ${need.length} POs</p>`; } catch (e) {} }
+  return out; }
+async function printReport(o) {
+  const rows = repRows(o), spend = rows.reduce((s, p) => s + finalAmt(p), 0), win = printWin(); if (!win) return;
+  const tax = rows.reduce((s, p) => s + (p.acct && p.acct.gst != null ? +p.acct.gst : poTotals(p).tax), 0), dl = k => new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' });
+  const title = { job: 'Job cost: purchases', vendor: 'Vendor purchases', cat: 'Purchases by category', by: 'Purchases by person', card: 'Credit card purchases' }[o.k] || 'Purchasing report';
   const sumT = (l, list) => `<h2>${esc(l)}</h2><table><thead><tr><th>${esc((x => x[0].toUpperCase() + x.slice(1))(l.replace(/^By /, '')))}</th><th class="n">POs</th><th class="n">Amount</th><th class="n">Share</th></tr></thead><tbody>${list.map(([k, v]) => `<tr><td>${esc(k)}</td><td class="n">${v.n}</td><td class="n">${money(v.amt)}</td><td class="n">${spend ? Math.round(v.amt / spend * 100) : 0}%</td></tr>`).join('')}</tbody></table>`;
   const st = Object.entries(PO_ST).map(([k, [l]]) => [l, rows.filter(p => p.status === k)]).filter(([, l]) => l.length);
-  const fix = FLAGS.map(([k, l, f]) => [l, rows.filter(f)]).filter(([, l]) => l.length);
-  const body = `${pkHeader(title, `${o.v ? esc(o.v) + ' · ' : ''}${esc(dl(o.from))} to ${esc(dl(o.to))}`, CX.company ? CX.company() : {})}
-    <table><tbody><tr><td><b>Purchase orders</b></td><td class="n">${rows.length}</td><td><b>Total spent</b> (final amounts, with GST)</td><td class="n"><b>${money(spend)}</b></td></tr><tr><td><b>Entered in QuickBooks</b></td><td class="n">${rows.filter(p => p.status === 'closed').length}</td><td>GST included</td><td class="n">${money(tax)}</td></tr></tbody></table>
-    <h2>By status</h2><table><tbody>${st.map(([l, list]) => `<tr><td>${esc(l)}</td><td class="n">${list.length}</td><td class="n">${money(list.reduce((s, p) => s + finalAmt(p), 0))}</td></tr>`).join('')}</tbody></table>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 22px">${BYS.filter(([l]) => !(o.k === 'job' && l === 'Job code') && !(o.k === 'unit' && l === 'Unit') && !(o.k === 'vendor' && l === 'Vendor') && !(o.k === 'cat' && l === 'Category')).map(([l, f]) => `<div>${sumT('By ' + l.toLowerCase(), groupSum(rows, f).slice(0, 12))}</div>`).join('')}</div>
+  const fix = FLAGS.map(([, l, f]) => [l, rows.filter(f)]).filter(([, l]) => l.length);
+  const sub = `${o.v ? esc(o.v) + ' · ' : ''}${esc(dl(o.from))} to ${esc(dl(o.to))}${o.st && o.st !== 'all' ? ' · ' + esc((RST.find(x => x[0] === o.st) || [])[1]) : ''}`;
+  const ims = o.det ? await photosFor(rows, win) : {};
+  const bys = BYS.filter(([l]) => l !== 'Unit' && !(o.k === 'job' && l === 'Job code') && !(o.k === 'vendor' && l === 'Vendor') && !(o.k === 'cat' && l === 'Category') && !(o.k === 'by' && l === 'Requested by'));
+  const body = `${RCSS}${pkHeader(title, sub, CX.company ? CX.company() : {})}
+    <div class="tiles"><div><b>${rows.length}</b><span>Purchase orders</span></div><div><b>${money(spend)}</b><span>Total spent (final, with GST)</span></div><div><b>${money(tax)}</b><span>GST</span></div><div><b>${money(spend - tax)}</b><span>Before GST</span></div></div>
+    ${o.sum ? `<h2>By status</h2><table><tbody>${st.map(([l, list]) => `<tr><td>${esc(l)}</td><td class="n">${list.length}</td><td class="n">${money(list.reduce((s, p) => s + finalAmt(p), 0))}</td></tr>`).join('')}</tbody></table>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 22px">${bys.map(([l, f]) => `<div>${sumT('By ' + l.toLowerCase(), groupSum(rows, f).slice(0, 12))}</div>`).join('')}</div>` : ''}
     ${o.fix && fix.length ? `<h2>Needs fixing</h2><table><tbody>${fix.map(([l, list]) => `<tr><td>${esc(l)}</td><td>${list.map(p => esc(p.no)).join(', ')}</td></tr>`).join('')}</tbody></table>` : ''}
-    ${o.list ? `<h2>Purchase orders</h2><table><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>Requested by</th><th>Category</th><th>Job</th><th>Unit</th><th>Items</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
-      ${rows.map(p => `<tr><td><b>${esc(p.no)}</b></td><td>${esc(new Date(p.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))}</td><td>${esc(p.vendor)}</td><td>${esc(pn(p.by))}</td><td>${esc(p.cat || '')}</td><td>${esc(jobTxt(p))}</td><td>${esc(p.unit || '')}</td><td>${esc((p.lines || []).map(l => (l.qty !== 1 ? l.qty + ' × ' : '') + l.desc).join('; '))}</td><td class="n">${money(finalAmt(p))}</td><td>${esc((PO_ST[p.status] || [p.status])[0])}</td></tr>`).join('')}
-      <tr><td colspan="8"><b>Total</b></td><td class="n"><b>${money(spend)}</b></td><td></td></tr></tbody></table>` : ''}`;
-  pkPrint(title, `<section class="pg">${body}</section>`, { landscape: !!o.list });
+    ${o.list ? `<h2>Purchase orders</h2><table><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>For</th><th>Job</th><th>Category</th><th>By</th><th class="n">Amount</th><th>Status</th></tr></thead><tbody>
+      ${rows.map(p => `<tr><td><b>${esc(p.no)}</b></td><td>${esc(new Date(p.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))}</td><td>${esc(p.vendor)}</td><td>${esc(poDesc(p))}</td><td>${esc(p.jobCode || p.job || '')}</td><td>${esc(p.cat || '')}</td><td>${esc((pn(p.by) || '').split(' ')[0])}</td><td class="n">${money(finalAmt(p))}</td><td>${esc((PO_ST[p.status] || [p.status])[0])}</td></tr>`).join('')}
+      <tr><td colspan="7"><b>Total</b></td><td class="n"><b>${money(spend)}</b></td><td></td></tr></tbody></table>` : ''}
+    ${o.det ? `<h2${o.pg ? ' style="break-before:page"' : ''}>Each purchase order, with receipts and invoices</h2>${rows.map((p, i) => poBlock(p, ims[p.id], { phs: o.phs === 'norm' ? '' : o.phs, np: o.pg && i > 0, noPhNote: true })).join('')}` : ''}
+    <div class="foot">Printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div>`;
+  pkPrint(title, `<section class="pg">${body}</section>`, { win });
 }
