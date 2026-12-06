@@ -526,3 +526,12 @@ table.cc td { vertical-align: top } table.cc input, table.cc select { padding: 4
 /* App lock (Face ID / fingerprint) */
 .applock { position: fixed; inset: 0; z-index: 9999; background: var(--bg, #eef1f4); display: grid; place-items: center; padding: 20px }
 .applock .box { max-width: 360px; width: 100%; text-align: center } .applock img { height: 90px } .applock .btn { width: 100%; min-height: 50px; margin-top: 10px }
+/* Credit card review: each line is two wrapping rows, no side scrolling */
+.ccl { border-bottom: 1px solid var(--line); padding: 10px 12px } .ccl.ok { background: rgba(30,123,69,.07) }
+.ccl1, .ccl2 { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: flex-start } .ccl2 { margin-top: 8px }
+.ccl input, .ccl select { padding: 6px 8px; font-size: .9rem }
+.ccl .cchk { display: flex; align-items: center; gap: 6px; font-weight: 700; font-size: .85rem; min-height: 36px; white-space: nowrap } .ccl .cchk input { width: 20px; height: 20px }
+.ccl .ccd { width: 140px } .ccl .ccp { flex: 1 1 200px; min-width: 0 } .ccl .cca { width: 110px; text-align: right; font-weight: 700 }
+.ccl2 label { display: flex; flex-direction: column; gap: 2px; font-size: .75rem; color: var(--muted); min-width: 0 }
+.ccl2 .ccg { flex: 3 1 240px } .ccl2 .ccs { flex: 0 1 100px } .ccl2 .ccs input { text-align: right } .ccl2 .ccj { flex: 1 1 120px } .ccl2 .cco { flex: 2 1 200px } .ccl2 .ccm { flex: 2 1 180px }
+.cctot { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 12px; background: rgba(127,127,127,.06) }
