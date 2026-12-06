@@ -536,3 +536,4 @@ table.cc td { vertical-align: top } table.cc input, table.cc select { padding: 4
 .ccl2 .ccg { flex: 3 1 240px } .ccl2 .ccs { flex: 0 1 100px } .ccl2 .ccs input { text-align: right } .ccl2 .ccj { flex: 1 1 120px } .ccl2 .cco { flex: 2 1 200px } .ccl2 .ccm { flex: 2 1 180px }
 .cctot { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 12px; background: rgba(127,127,127,.06) }
 .ccrc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px } .ccrc img { max-height: 240px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px }
+.spline { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--line) } .spline [data-sf=desc] { flex: 2 1 170px; width: auto } .spline [data-sf=cat] { flex: 2 1 170px; width: auto } .spline [data-sf=amt] { flex: 0 1 110px; width: auto; text-align: right } .spline .btn { flex: none }

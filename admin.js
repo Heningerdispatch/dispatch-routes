@@ -27,7 +27,7 @@ import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, prin
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
-import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv } from './groups.js';
+import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
 
 const app = $('#app');
@@ -213,11 +213,12 @@ function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.oncl
 const TAB_MOD = { sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'sforms', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
 const meP = () => S.people.find(p => p.id === S.me);
-const realOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod);
+const realOk = mod => !mod || canUse(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod, true);
+const viewLvl = mod => !!mod && levelOf(S.gmeta, S.gcfg || groupsCfg(null), meP(), mod) === 'view';
 const modOk = mod => realOk(mod) || isPreview(S.gmeta, meP());
 // Preview people see a module they don't have yet, but nothing they do there saves.
-const viewOnly = () => { const m = TAB_MOD[baseTab(S.tab)] || (S.tab === 'poacct' ? 'po' : ''); return !!m && !realOk(m) && isPreview(S.gmeta, meP()) || (['poacct', 'pocode', 'pobills'].includes(S.tab) && isPreview(S.gmeta, meP()) && !groupOf(S.gcfg || groupsCfg(null), meP()).poBooks); };
-['set', 'update', 'del', 'batch'].forEach(k => { const f = backend[k].bind(backend); backend[k] = (...a) => { if (S.ident && viewOnly()) { toast('View only for now: nothing here saves yet', 'bad'); const e = new Error('View only for now'); e.code = 'view-only'; return Promise.reject(e); } return f(...a); }; });
+const viewOnly = () => { const m = TAB_MOD[baseTab(S.tab)] || (S.tab === 'poacct' ? 'po' : ''); return !!m && viewLvl(m) || !!m && !realOk(m) && isPreview(S.gmeta, meP()) || (['poacct', 'pocode', 'pobills'].includes(S.tab) && isPreview(S.gmeta, meP()) && !groupOf(S.gcfg || groupsCfg(null), meP()).poBooks); };
+['set', 'update', 'del', 'batch'].forEach(k => { const f = backend[k].bind(backend); backend[k] = (...a) => { if (S.ident && viewOnly()) { toast(viewLvl(TAB_MOD[baseTab(S.tab)]) ? 'View only: you can’t change things here' : 'View only for now: nothing here saves yet', 'bad'); const e = new Error('View only for now'); e.code = 'view-only'; return Promise.reject(e); } return f(...a); }; });
 const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // Side menu: one entry per module; the module's pages show as tabs across the top. The first page is the module's home.
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
@@ -250,7 +251,7 @@ function drawNow() {
   const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === S.tab))) S.tab = 'dash';
   const mod = modOfTab(S.tab); setPv(isPreview(S.gmeta, meP()));
   app.innerHTML = `<div class="oshell"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
-    <div class="omain"><nav class="otabs noprint" role="tablist">${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? '<div class="banner warn noprint" style="margin:8px 0">👀 <b>Preview, view only.</b> You can look around this module, but nothing you change here will save yet.</div>' : ''}<div id="pane"></div></div></div>`;
+    <div class="omain"><nav class="otabs noprint" role="tablist">${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? `<div class="banner warn noprint" style="margin:8px 0">👀 <b>View only.</b> ${viewLvl(TAB_MOD[baseTab(S.tab)]) ? 'You can see everything here, but not change it. Ask the Owner if you need to.' : 'You can look around this module, but nothing you change here will save yet.'}</div>` : ''}<div id="pane"></div></div></div>`;
   $$('[data-mod]').forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
@@ -3023,9 +3024,9 @@ function groupsCard() {
   return `<div class="card"><h2>Groups</h2><p class="small muted">What each group can do. Purchase orders at or under the requester’s own limit are approved straight away; bigger ones go to someone whose limit covers them. ${can ? '' : 'Only the Owner can change these.'}</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Group</th><th>PO approval limit ($)</th>${GROUP_FLAGS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>People</th></tr></thead><tbody>
     ${S.gcfg.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${can ? `<input data-glim="${g.id}" type="number" min="0" step="50" value="${g.limit == null ? '' : g.limit}" placeholder="No limit" style="width:110px">` : esc(limitTxt(g.limit))}</td>
-      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center"><input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office' || k === 'crew')) ? '' : 'disabled'} style="width:auto"></td>`).join('')}
+      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center">${LEVEL_MODS.includes(k) ? `<select data-gf="${g.id}|${k}" ${can && g.id !== 'owner' ? '' : 'disabled'} style="width:auto;padding:4px 6px;font-size:.85rem${g[k] === 'view' ? ';border-color:#c78a00' : ''}"><option value="" ${!g[k] ? 'selected' : ''}>Off</option><option value="view" ${g[k] === 'view' ? 'selected' : ''}>View</option><option value="edit" ${g[k] && g[k] !== 'view' ? 'selected' : ''}>Edit</option></select>` : `<input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office' || k === 'crew')) ? '' : 'disabled'} style="width:auto">`}</td>`).join('')}
       <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>
-    <p class="small muted">Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
+    <p class="small muted"><b>Off / View / Edit</b> for a module: View shows everything in it but nothing can be changed or saved there (a “view only” banner shows). Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
     ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>
     <div class="card"><h2>Modules turned on for staff</h2><p class="small muted">A module that’s off is only visible to the Owner, so you can try it on real data first. Turn it on and each group’s settings above decide who sees it.</p>
     ${MODULES.map(([k, l]) => `<label class="chk" style="display:flex"><input type="checkbox" data-mod="${k}" ${launchedOf(S.gmeta)[k] ? 'checked' : ''} ${isOwner(meP) ? '' : 'disabled'}> ${esc(l)} ${launchedOf(S.gmeta)[k] ? '<span class="tag green">on</span>' : '<span class="tag grey">Owner only</span>'}</label>`).join('')}
@@ -3040,7 +3041,7 @@ function wireGroups(p) {
     const groups = {};
     for (const g of GROUPS) {
       const v = $(`[data-glim="${g.id}"]`, p).value.trim(), o = { limit: v === '' ? null : Math.max(0, +v) };
-      for (const [k] of GROUP_FLAGS) o[k] = $(`[data-gf="${g.id}|${k}"]`, p).checked;
+      for (const [k] of GROUP_FLAGS) { const el = $(`[data-gf="${g.id}|${k}"]`, p); o[k] = el.tagName === 'SELECT' ? (el.value === 'view' ? 'view' : el.value === 'edit') : el.checked; }
       groups[g.id] = o;
     }
     try { await backend.set('meta/groups', { groups }, { merge: true }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }

@@ -30,4 +30,8 @@ export const launchedOf = m => ({ ...((m && m.launched) || {}) });
 export const PREVIEW_DEFAULT = /^(ryan|dianna|art)\b/i;
 export const isPreview = (m, p) => !!p && !isOwner(p) && (m && Array.isArray(m.preview) ? m.preview.includes(p.id) : PREVIEW_DEFAULT.test((p.name || '').trim()));
 let PV = false; export const setPv = v => { PV = !!v; }; export const pvMe = () => PV;
-export const canUse = (m, cfg, p, mod) => !!p && (isOwner(p) || (!!launchedOf(m)[mod] && !!groupOf(cfg, p)[mod]));
+// Modules a group can have Off, View (look but not change) or Edit. Stored in the group as false / 'view' / true.
+export const LEVEL_MODS = ['po', 'contracts', 'time', 'assets', 'sforms'];
+export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !launchedOf(m)[mod] ? '' : (v => v === 'view' ? 'view' : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
+// The crew app and field-ticket editing need Edit; the office app shows a module for View too (viewAlso) and blocks saving there.
+export const canUse = (m, cfg, p, mod, viewAlso = false) => viewAlso ? !!levelOf(m, cfg, p, mod) : levelOf(m, cfg, p, mod) === 'edit';
