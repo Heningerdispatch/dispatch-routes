@@ -468,3 +468,9 @@ table.cor td:first-child { min-width: 260px } table.t td.n, table.t th.n { text-
 .chip[aria-pressed="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 16%, var(--panel)); font-weight: 600 }
 .cisec { border-left: 4px solid #c96a12; padding: 2px 0 6px 10px; margin-top: 12px }
 #incBtn { background: none; border: 0; font-size: 1.2rem; cursor: pointer; padding: 4px 6px }
+/* Assets: categories */
+.asbulk { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 8px 10px; margin: 6px 0; border-radius: 8px; background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border: 1px solid var(--line) }
+tr.asgrp th { background: color-mix(in srgb, var(--accent) 8%, var(--panel)); text-align: left; font-size: .9rem; padding-top: 10px }
+.imgroups details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 6px 0 } .imgroups summary { cursor: pointer; display: flex; align-items: center; flex-wrap: wrap; gap: 4px }
+.imgroups table { margin-top: 6px }
+.asbulk[hidden] { display: none }

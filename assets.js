@@ -4,10 +4,13 @@
 import { $, $$, esc, day, toast, errText, slug, twoTap } from './common.js';
 import { groupsCfg, groupOf } from './groups.js';
 
-export const CATS = ['Trucks', 'Trailers', 'Heavy equipment', 'Tractors', 'Sweepers', 'Mowers', 'Attachments', 'Small equipment'];
+const BASE_CATS = ['Trucks', 'Trailers', 'Heavy equipment', 'Tractors', 'Sweepers', 'Mowers', 'Attachments', 'Small equipment'];
+// Asset categories: the built-in ones plus any the office adds (meta/assets.cats). Kept as one live list so every screen sees added ones.
+export const CATS = [...BASE_CATS];
+const setCats = custom => { CATS.splice(0, CATS.length, ...BASE_CATS, ...(custom || []).filter(c => c && !BASE_CATS.includes(c))); };
 export const STATUS = { 'Operational': 'green', 'Operating with Defects': 'amber', 'Non Operational': 'red', 'On Hold': 'grey', 'Sold / retired': 'grey' };
 const DAY = 864e5;
-const A = { list: [], gcfg: groupsCfg(null), unsubs: [], cat: '', st: '', q: '', only: '' };
+const A = { list: [], gcfg: groupsCfg(null), unsubs: [], cat: '', st: '', q: '', only: '', sel: new Set(), custom: [] };
 let CX = null;
 export const assetList = () => A.list;
 export const assetLabel = a => [a.year, a.make, a.model].filter(Boolean).join(' ') || a.desc || a.type || '';
@@ -17,6 +20,7 @@ export function startAssets(ctx) {
   stopAssets(); CX = ctx;
   A.unsubs.push(ctx.backend.watchList('assets', [], as => { A.list = as.sort((a, b) => (a.unit || '').localeCompare(b.unit || '', undefined, { numeric: true })); ctx.changed && ctx.changed(); if (A.view && $('#asDlg') && $('#asDlg').open && !typing()) A.view(); }, () => {}));
   A.unsubs.push(ctx.backend.watch('meta/groups', d => { A.gcfg = groupsCfg(d); }, () => {}));
+  A.unsubs.push(ctx.backend.watch('meta/assets', d => { A.custom = (d && d.cats) || []; setCats(A.custom); ctx.changed && ctx.changed(); }, () => {}));
   return stopAssets;
 }
 export function stopAssets() { A.unsubs.forEach(u => { try { u(); } catch (e) {} }); A.unsubs = []; }
@@ -55,8 +59,14 @@ const COLS = { 'asset number': 'nektarNo', 'status': 'status', 'unit #': 'unit',
 const DATES = ['regExp', 'svcDate', 'svcNext'], NUMS = ['odo', 'hours', 'svcNextHrs'];
 const mdy = s => { const m = String(s || '').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/); if (!m || +m[3] < 2000) return ''; return `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; };
 const SMALL = /BLOWER|TRIMMER|CHAINSAW|EDGER|SNOW THROWER|POWER RAKE|TAMPER|PRES+URE WASHER|MULCHER/i;
-export function catOf(a) {
+// Guess a category from Nektar's unit number and type. guessCat says whether it was a real match or just the fallback.
+export function catOf(a) { return guessCat(a)[0]; }
+export function guessCat(a) {
+  const c = catRule(a); return c ? [c, true] : ['Small equipment', false];
+}
+function catRule(a) {
   const u = (a.unit || '').toUpperCase(), t = (a.type || '').toUpperCase();
+  for (const c of CATS.slice(BASE_CATS.length)) { const w = c.toUpperCase().replace(/S$/, ''); if (w.length > 2 && t.includes(w)) return c; }   // added categories win when the type names them
   if (/^HAE/.test(u)) return 'Attachments';
   if (/TRAILER|FLAT DECK/.test(t)) return 'Trailers';
   if (/PICK-?UP|TRUCK/.test(t)) return 'Trucks';
@@ -65,7 +75,7 @@ export function catOf(a) {
   if (/MOWER/.test(t)) return 'Mowers';
   if (SMALL.test(t)) return 'Small equipment';
   if (/LOADER|SKID|DOZER|EXCAVATOR|ROLLER|FORK LIFT/.test(t)) return 'Heavy equipment';
-  return 'Small equipment';
+  return '';
 }
 const titleCase = s => String(s || '').trim();
 export function rowsFromNektar(text) {
@@ -80,7 +90,7 @@ export function rowsFromNektar(text) {
     DATES.forEach(k => { if (a[k]) a[k] = mdy(a[k]); if (!a[k]) delete a[k]; });
     NUMS.forEach(k => { if (a[k] != null) { const n = parseFloat(String(a[k]).replace(/,/g, '')); if (isFinite(n)) a[k] = n; else delete a[k]; } });
     if (a.status) a.status = titleCase(a.status); if (a.status && !STATUS[a.status]) a.status = Object.keys(STATUS).find(s => s.toLowerCase() === a.status.toLowerCase()) || a.status;
-    a.cat = catOf(a); a.active = true;
+    const [gc, sure] = guessCat(a); a.cat = gc; a.catSure = sure; a.active = true;
     return a;
   }).filter(Boolean);
 }
@@ -89,20 +99,34 @@ export async function importFiles(files) {
   for (const f of files) { const rows = rowsFromNektar(await f.text()); if (rows === null) skipped.push(f.name); else all = all.concat(rows); }
   const byUnit = new Map(); all.forEach(a => byUnit.set(a.unit, a)); all = [...byUnit.values()];
   if (!all.length) return toast(skipped.length ? 'Those files are site lists, not equipment' : 'No assets found in those files', 'bad');
-  const isNew = a => !A.list.some(x => x.unit === a.unit), cats = CATS.map(c => [c, all.filter(a => a.cat === c).length]).filter(x => x[1]);
+  const isNew = a => !A.list.some(x => x.unit === a.unit);
+  // Category for each unit: one already here keeps the category it has (yours, if you changed it); a new one gets the guess. You can change any before saving.
+  all.forEach(a => { const cur = A.list.find(x => x.unit === a.unit); if (cur && cur.cat) { a.cat = cur.cat; a.catSure = true; a.kept = true; } });
   const vins = {}; all.forEach(a => { if (a.vin) (vins[a.vin] = vins[a.vin] || []).push(a.unit); });
   const dup = Object.entries(vins).filter(([, u]) => u.length > 1);
-  dlg('Import assets from Nektar', `<p><b>${all.length} assets</b> found: ${all.filter(isNew).length} new, ${all.filter(a => !isNew(a)).length} already here (their Nektar details are updated; your notes and history stay).</p>
-    <table class="t">${cats.map(([c, n]) => `<tr><td>${esc(c)}</td><td style="text-align:right">${n}</td></tr>`).join('')}</table>
+  const opts = sel => CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
+  const body = () => { const groups = CATS.map(c => [c, all.filter(a => a.cat === c)]).filter(x => x[1].length), unsure = all.filter(a => !a.catSure);
+    return `<p><b>${all.length} assets</b> found: ${all.filter(isNew).length} new, ${all.filter(a => !isNew(a)).length} already here (their Nektar details are updated; your category, notes and history stay).</p>
+    ${unsure.length ? `<div class="banner warn small">⚠️ ${unsure.length} couldn’t be sorted from Nektar’s type and went into Small equipment. Check them below.</div>` : ''}
+    <p class="small muted" style="margin:4px 0">Check the categories, then Import. Change one unit, or a whole group with “Move all”.</p>
+    <div class="imgroups">${groups.map(([c, list]) => `<details ${list.some(a => !a.catSure) || groups.length <= 3 ? 'open' : ''}><summary><b>${esc(c)}</b> (${list.length})
+      <select data-gmove="${esc(c)}" style="width:auto;margin-left:8px" aria-label="Move all ${esc(c)}"><option value="">Move all to…</option>${CATS.filter(x => x !== c).map(x => `<option>${esc(x)}</option>`).join('')}</select></summary>
+      <table class="t"><tbody>${list.map(a => `<tr><td style="white-space:nowrap"><b>${esc(a.unit)}</b>${a.catSure ? '' : ' ⚠️'}</td><td class="small">${esc([a.type, assetLabel(a)].filter(Boolean).join(' · '))}${a.kept ? ' <span class="muted">(already here)</span>' : ''}</td>
+        <td><select data-ucat="${esc(a.unit)}" style="width:auto" aria-label="Category for ${esc(a.unit)}">${opts(a.cat)}</select></td></tr>`).join('')}</tbody></table></details>`).join('')}</div>
     ${skipped.length ? `<p class="small muted">Skipped (site lists, not equipment): ${esc(skipped.join(', '))}</p>` : ''}
-    ${dup.length ? `<div class="banner warn small">Same serial/VIN on more than one unit: ${dup.map(([v, u]) => esc(`${u.join(' & ')} (${v})`)).join('; ')}. Worth checking in Nektar.</div>` : ''}`,
+    ${dup.length ? `<div class="banner warn small">Same serial/VIN on more than one unit: ${dup.map(([v, u]) => esc(`${u.join(' & ')} (${v})`)).join('; ')}. Worth checking in Nektar.</div>` : ''}`; };
+  const paint = d => { const db = $('.db', d); db.innerHTML = body();
+    $$('[data-ucat]', db).forEach(x => x.onchange = () => { const a = all.find(y => y.unit === x.dataset.ucat); a.cat = x.value; a.catSure = true; paint(d); });
+    $$('[data-gmove]', db).forEach(x => x.onchange = () => { if (!x.value) return; all.filter(a => a.cat === x.dataset.gmove).forEach(a => { a.cat = x.value; a.catSure = true; }); paint(d); }); };
+  const dd = dlg('Import assets from Nektar', '',
     [{ label: 'Cancel' }, { label: 'Import', cls: 'primary', run: async d => {
       try {
-        const ops = all.map(a => { const cur = A.list.find(x => x.unit === a.unit); return { op: 'set', path: 'assets/' + (cur ? cur.id : slug(a.unit)), data: { ...a, ...(cur ? {} : { log: [{ by: me(), at: Date.now(), what: 'Imported from Nektar' }] }) }, merge: true }; });
+        const ops = all.map(({ catSure, kept, ...a }) => { const cur = A.list.find(x => x.unit === a.unit); return { op: 'set', path: 'assets/' + (cur ? cur.id : slug(a.unit)), data: { ...a, ...(cur ? {} : { log: [{ by: me(), at: Date.now(), what: 'Imported from Nektar' }] }) }, merge: true }; });
         for (let i = 0; i < ops.length; i += 400) await CX.backend.batch(ops.slice(i, i + 400));
         d.close(); toast(`Imported ${all.length} assets`);
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  paint(dd);
 }
 
 /* ---------- Dialog ---------- */
@@ -126,26 +150,41 @@ export function assetsTab(p) {
   const L = A.list.filter(a => a.active !== false), rows = filtered(), ed = canEdit();
   const cnt = s => L.filter(a => (a.status || '') === s).length, alerts = L.filter(a => dueAlerts(a).length).length;
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Assets</h2><div class="row" style="gap:6px">
-      ${ed ? `<label class="btn">Import Nektar CSV<input type="file" id="asImp" accept=".csv,text/csv" multiple hidden></label><button class="btn primary" id="asNew" type="button">+ Add asset</button>` : ''}<button class="btn" id="asCsv" type="button">Export CSV</button></div></div>
+      ${ed ? `<label class="btn">Import Nektar CSV<input type="file" id="asImp" accept=".csv,text/csv" multiple hidden></label><button class="btn" id="asCats" type="button">Categories</button><button class="btn primary" id="asNew" type="button">+ Add asset</button>` : ''}<button class="btn" id="asCsv" type="button">Export CSV</button></div></div>
     <div class="astiles">${[['', `${L.length}`, 'Assets'], ['Operational', cnt('Operational'), 'Operational'], ['Operating with Defects', cnt('Operating with Defects'), 'With defects'], ['Non Operational', cnt('Non Operational'), 'Down'], ['On Hold', cnt('On Hold'), 'On hold'], ['alerts', alerts, 'Service / registration due']]
       .map(([k, n, l]) => `<button type="button" class="astile ${(k === 'alerts' ? A.only === 'alerts' : !A.only && A.st === k) ? 'on' : ''}" data-ast="${esc(k)}"><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn sm ${!A.cat ? 'primary' : ''}" data-acat="" type="button">All</button>${CATS.map(c => `<button class="btn sm ${A.cat === c ? 'primary' : ''}" data-acat="${esc(c)}" type="button">${esc(c)} (${L.filter(a => a.cat === c).length})</button>`).join('')}
       <input id="asQ" placeholder="Search unit, make, model, VIN, plate, location" value="${esc(A.q)}" style="flex:1 1 220px;width:auto"></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Type</th><th>Status</th><th>Hours / km</th><th>Location</th><th>Next service</th><th>Registration</th><th></th></tr></thead><tbody id="asRows">${rowsHTML(rows)}</tbody></table></div>
+    ${ed ? `<div class="asbulk" id="asBulk" ${A.sel.size ? '' : 'hidden'}><b id="asSelN">${A.sel.size} selected</b><select id="asMove" style="width:auto"><option value="">Move to category…</option>${CATS.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="btn sm" id="asSelClr" type="button">Clear</button></div>` : ''}
+    <div class="tscroll"><table class="t"><thead><tr>${ed ? '<th style="width:28px"><input type="checkbox" id="asSelAll" aria-label="Select all shown"></th>' : ''}<th>Unit</th><th>Asset</th><th>Type</th><th>Status</th><th>Hours / km</th><th>Location</th><th>Next service</th><th>Registration</th><th></th></tr></thead><tbody id="asRows">${rowsHTML(rows)}</tbody></table></div>
     ${!A.list.length ? `<p class="muted">No assets yet. ${ed ? 'Tap <b>Import Nektar CSV</b> and pick the AssetsList files exported from Nektar (you can pick them all at once).' : ''}</p>` : ''}`;
   $$('[data-acat]', p).forEach(b => b.onclick = () => { A.cat = b.dataset.acat; CX.draw(); });
   $$('[data-ast]', p).forEach(b => b.onclick = () => { const k = b.dataset.ast; if (k === 'alerts') { A.only = A.only === 'alerts' ? '' : 'alerts'; A.st = ''; } else { A.only = ''; A.st = A.st === k ? '' : k; } CX.draw(); });
   $('#asQ').oninput = () => { A.q = $('#asQ').value; $('#asRows').innerHTML = rowsHTML(filtered()); wireRows(p); };
   if ($('#asImp')) $('#asImp').onchange = () => { const fs = [...$('#asImp').files]; $('#asImp').value = ''; if (fs.length) importFiles(fs).catch(e => toast(errText(e), 'bad')); };
   if ($('#asNew')) $('#asNew').onclick = () => editAsset(null);
+  if ($('#asCats')) $('#asCats').onclick = () => manageCats();
+  if (ed) {
+    const upd = () => { $('#asBulk').hidden = !A.sel.size; $('#asSelN').textContent = `${A.sel.size} selected`; };
+    p.addEventListener('change', e => { const el = e.target; if (el.dataset.asel) { el.checked ? A.sel.add(el.dataset.asel) : A.sel.delete(el.dataset.asel); upd(); }
+      if (el.id === 'asSelAll') { $$('[data-asel]', p).forEach(x => { x.checked = el.checked; el.checked ? A.sel.add(x.dataset.asel) : A.sel.delete(x.dataset.asel); }); upd(); } });
+    $('#asSelClr').onclick = () => { A.sel.clear(); CX.draw(); };
+    $('#asMove').onchange = async () => { const c = $('#asMove').value; if (!c || !A.sel.size) return; const ids = [...A.sel];
+      try { await CX.backend.batch(ids.map(id => { const a = A.list.find(x => x.id === id); return { op: 'update', path: 'assets/' + id, data: { cat: c, log: [...((a && a.log) || []), { by: me(), at: Date.now(), what: `Category → ${c}` }] } }; }));
+        A.sel.clear(); toast(`Moved ${ids.length} to ${c}`); CX.draw(); } catch (e) { toast(errText(e), 'bad'); } };
+  }
   $('#asCsv').onclick = () => exportCsv(rows);
   wireRows(p);
 }
 function rowsHTML(rows) {
-  return rows.map(a => { const al = alertsOf(a).filter(x => !STATUS[x[1]]); return `<tr><td style="white-space:nowrap"><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}${a.desc && a.desc !== a.type ? `<div class="small muted">${esc(a.desc)}</div>` : ''}</td><td class="small">${esc(a.type || '')}<div class="muted">${esc(a.cat || '')}</div></td>
+  const ed = canEdit(), cols = ed ? 10 : 9;
+  const one = a => { const al = alertsOf(a).filter(x => !STATUS[x[1]]); return `<tr>${ed ? `<td><input type="checkbox" data-asel="${a.id}" ${A.sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.unit)}"></td>` : ''}<td style="white-space:nowrap"><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}${a.desc && a.desc !== a.type ? `<div class="small muted">${esc(a.desc)}</div>` : ''}</td><td class="small">${esc(a.type || '')}<div class="muted">${esc(a.cat || '')}</div></td>
     <td>${a.status ? tag(STATUS[a.status] || 'grey', a.status) : '<span class="muted small">–</span>'}</td><td>${[a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join('<br>')}</td>
     <td class="small">${esc(a.loc || '')}</td><td class="small">${a.svcNext ? esc(day(ymdMs(a.svcNext))) : ''}${a.svcNextHrs ? `<div>at ${esc(a.svcNextHrs)} h</div>` : ''}</td><td class="small">${a.regExp ? esc(day(ymdMs(a.regExp))) : ''}</td>
-    <td>${al.length ? al.map(x => tag(x[0], x[1].split(' ')[0] === 'Registration' ? 'Reg.' : 'Service')).join('') : ''} <button class="btn sm" data-asset="${a.id}" type="button">Open</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">None match.</td></tr>';
+    <td>${al.length ? al.map(x => tag(x[0], x[1].split(' ')[0] === 'Registration' ? 'Reg.' : 'Service')).join('') : ''} <button class="btn sm" data-asset="${a.id}" type="button">Open</button></td></tr>`; };
+  if (!rows.length) return '<tr><td colspan="9" class="muted">None match.</td></tr>';
+  if (A.cat) return rows.map(one).join('');
+  return CATS.concat(['']).map(c => { const g = rows.filter(a => (c ? a.cat === c : !CATS.includes(a.cat))); return g.length ? `<tr class="asgrp"><th colspan="${cols}">${esc(c || 'No category')} <span class="muted">(${g.length})</span></th></tr>` + g.map(one).join('') : ''; }).join('');
 }
 const wireRows = root => $$('[data-asset]', root).forEach(b => b.onclick = () => openAsset(b.dataset.asset));
 
@@ -207,4 +246,17 @@ function exportCsv(rows) {
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, keys = FIELDS.map(f => f[0]);
   const out = [[...FIELDS.map(f => f[1]), 'Status', 'Alerts'].map(q).join(','), ...rows.map(a => [...keys.map(k => a[k]), a.status, alertsOf(a).map(x => x[1]).join('; ')].map(q).join(','))];
   const el = document.createElement('a'); el.href = URL.createObjectURL(new Blob([out.join('\r\n')], { type: 'text/csv' })); el.download = `assets-${new Date().toISOString().slice(0, 10)}.csv`; el.click();
+}
+
+// Add your own categories (e.g. Sanders, Plows, Skid steers). Built-in ones can't be removed; added ones can once no asset uses them.
+function manageCats() {
+  const paint = d => { const db = $('.db', d), used = c => A.list.filter(a => a.cat === c).length;
+    db.innerHTML = `<p class="small muted" style="margin-top:0">Categories keep types of assets separate on the Assets page, in reports and in the import. Add your own; new imports put a unit in it when Nektar’s type names it (e.g. “Sanders” catches type “SANDER”).</p>
+      <table class="t"><tbody>${CATS.map(c => `<tr><td>${esc(c)}</td><td class="small muted">${used(c)} asset${used(c) === 1 ? '' : 's'}</td><td>${BASE_CATS.includes(c) ? '<span class="small muted">built in</span>' : used(c) ? '<span class="small muted">in use</span>' : `<button class="link small" type="button" data-cdel="${esc(c)}">Remove</button>`}</td></tr>`).join('')}</tbody></table>
+      <div class="row" style="gap:6px;margin-top:8px"><input id="catNew" placeholder="New category, e.g. Sanders"><button class="btn" id="catAdd" type="button">Add</button></div>`;
+    const save = async list => { try { await CX.backend.set('meta/assets', { cats: list }, { merge: true }); A.custom = list; setCats(list); paint(d); CX.draw(); } catch (e) { toast(errText(e), 'bad'); } };
+    $('#catAdd', db).onclick = () => { const c = $('#catNew', db).value.trim().replace(/\s+/g, ' '); if (!c) return; if (CATS.some(x => x.toLowerCase() === c.toLowerCase())) return toast('Already a category', 'bad'); save([...A.custom, c]); };
+    $$('[data-cdel]', db).forEach(b => b.onclick = () => save(A.custom.filter(x => x !== b.dataset.cdel)));
+  };
+  const d = dlg('Asset categories', '', [{ label: 'Done' }]); paint(d);
 }
