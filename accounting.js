@@ -6,7 +6,7 @@
 // acct/settings = { gl: [{ num, name, type }], glCat: { cat: acct }, vendGl: { payee: acct }, gstAcct, gstAuto, classJob, cardAcct: { cardId: qbAcct }, csvMap: { cardId: {...} } }
 // acct/stmt-{id} = { card, cardName, from, to, file, lines: [{ id, date, desc, payee, amt, gl, gst, job, memo, poId, ok }], status, exportedAt, at, by }
 import { $, $$, esc, toast, errText } from './common.js';
-import { PO_CATS, allPOs, poTotals, payTxt, poCards, poCanBooks, setPOStatus, books, openPO } from './purchasing.js';
+import { PO_CATS, JOB_CATS, catOpts, allPOs, poTotals, payTxt, poCards, poCanBooks, setPOStatus, books, openPO, poDesc, poPhotos } from './purchasing.js';
 import { loadPdfjs } from './safetydocs.js';
 
 let X = null;
@@ -32,23 +32,28 @@ const glOpts = (sel, blank = 'Pick a GL account…', all = false) => { const l =
 async function saveSet(patch) { A.set = { ...A.set, ...patch }; try { const { id, ...rest } = A.set; await X.backend.set('acct/settings', { ...rest, upd: Date.now() }); } catch (e) { toast(errText(e), 'bad'); } }
 const jobCodes = () => Object.values(X.sites() || {}).filter(s => s.jobCode && !s.archived).sort((a, b) => a.jobCode.localeCompare(b.jobCode));
 
+// Purchasing → Coding review, Credit cards and Bills all share the settings (⚙️ on each).
+const noBooks = p => { if (poCanBooks()) return false; p.innerHTML = '<div class="card"><h2 style="margin-top:0">Accounting</h2><p>Only people whose group can enter POs in QuickBooks see this (Owner, CFO, Office Manager by default).</p></div>'; return true; };
+const head = (title, sub, right = '') => `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">${title}</h2><p class="small muted" style="margin:2px 0 0">${sub}</p></div>
+  <div class="row" style="gap:6px;flex-wrap:wrap">${right}<button class="btn sm" type="button" data-acset>⚙️ Settings</button></div></div>${!glList().length ? '<div class="banner warn" style="margin:10px 0 0">Add your chart of accounts first (⚙️ Settings), so each line can be coded.</div>' : ''}</div>`;
+const wireHead = p => { const b = $('[data-acset]', p); if (b) b.onclick = () => { A.setOpen = true; X.draw(); }; };
+const setPage = p => { p.innerHTML = `<div class="card"><button class="btn sm" type="button" id="acSetBack">‹ Back</button><h2 style="margin:8px 0 0">Accounting settings</h2><p class="small muted" style="margin:2px 0 0">Used by Coding review, Credit cards and Bills.</p></div><div id="acB"></div>`;
+  $('#acSetBack', p).onclick = () => { A.setOpen = false; X.draw(); }; settings($('#acB', p)); };
+export const acctCounts = () => ({ code: codeList().filter(p => !p.back).length, bills: billsList().length });
 export function acctTab(p) {
-  if (!poCanBooks()) { p.innerHTML = '<div class="card"><h2 style="margin-top:0">Accounting</h2><p>Only people whose group can mark POs entered in QuickBooks see this (Owner, CFO, Office Manager by default).</p></div>'; return; }
+  if (noBooks(p)) return; if (A.setOpen) return setPage(p);
   if (A.sel && A.stmts.find(s => s.id === A.sel)) return review(p, A.stmts.find(s => s.id === A.sel));
-  const tabs = [['cc', 'Credit card statements'], ['bills', `Bills to enter (${billsList().length})`], ['set', 'Settings']];
-  p.innerHTML = `<div class="card"><h2 style="margin:0">Accounting</h2><p class="small muted" style="margin:2px 0 8px">Code credit card statements and bills, match them to POs, and make QuickBooks Desktop import files.</p>
-    <div class="row" style="gap:4px;flex-wrap:wrap">${tabs.map(([k, l]) => `<button class="btn sm ${A.sub === k ? 'primary' : ''}" type="button" data-acs="${k}">${esc(l)}</button>`).join('')}</div>
-    ${!glList().length ? '<div class="banner warn" style="margin:10px 0 0">Add your GL account list first (Settings), so each line can be coded.</div>' : ''}</div><div id="acB"></div>`;
-  $$('[data-acs]', p).forEach(b => b.onclick = () => { A.sub = b.dataset.acs; X.draw(); });
-  const B = $('#acB', p);
-  if (A.sub === 'bills') return billsView(B);
-  if (A.sub === 'set') return settings(B);
-  stmtList(B);
+  p.innerHTML = head('Credit cards', 'Upload card statements, check the coding and make the QuickBooks import file. Lines matched to a coded PO take its GL account, GST and job code.') + '<div id="acB"></div>';
+  wireHead(p); stmtList($('#acB', p));
+}
+export function billsTab(p) {
+  if (noBooks(p)) return; if (A.setOpen) return setPage(p);
+  p.innerHTML = '<div id="acB"></div>'; billsView($('#acB', p)); wireHead(p);
 }
 
 /* ---------- Statements list + upload ---------- */
 function stmtList(B) {
-  B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Credit card statements</h3><button class="btn sm primary" type="button" id="ccUp">⬆️ Upload a statement</button></div>
+  B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Statements</h3><button class="btn sm primary" type="button" id="ccUp">⬆️ Upload statements</button></div>
     <p class="small muted">Best: the CSV (spreadsheet) download from your bank’s website for the statement period. A PDF statement also works for most banks: check the lines it finds against the statement.</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Card</th><th>Period</th><th class="n">Lines</th><th class="n">Charges</th><th>Coded</th><th>PO matched</th><th>Status</th></tr></thead><tbody>
     ${A.stmts.map(s => { const L = s.lines || [], ch = L.reduce((a, l) => a + (+l.amt || 0), 0), ok = L.filter(l => l.ok).length, po = L.filter(l => l.poId).length;
@@ -181,7 +186,7 @@ function suggest(s, l) {
     const amtOk = Math.abs(a - l.amt) <= Math.max(1, l.amt * 0.03), dateOk = dd >= -3 && dd <= 25; return { p, score: (amtOk ? 2 : 0) + (dateOk ? 1 : 0) + (p.vendor && l.desc.toLowerCase().includes(p.vendor.toLowerCase().split(' ')[0]) ? 1 : 0) }; })
     .filter(x => x.score >= 2).sort((a, b) => b.score - a.score);
 }
-const glFor = (l, po) => (po && (A.set.glCat || {})[po.cat]) || (A.set.vendGl || {})[(l.payee || '').toLowerCase()] || ruleGl(l.payee + ' ' + l.desc) || '';
+const glFor = (l, po) => (po && po.acct && po.acct.gl) || (po && (A.set.glCat || {})[po.cat]) || (A.set.vendGl || {})[(l.payee || '').toLowerCase()] || ruleGl(l.payee + ' ' + l.desc) || '';
 // Charges that never carry GST: interest, card fees, insurance, payments to the card, wages, licences and fines.
 const NOGST = /interest|annual fee|overlimit|over limit|late fee|nsf|cash advance|payment.*thank|payment received|insurance|wcb|fine payment|immigra/i, NOGST_GL = /interest|bank charge|insurance|wcb|wage|payroll|licen|fine|immigration|donation/i;
 const gstOf = (l) => A.set.gstAuto === false || !l.amt || NOGST.test((l.desc || '') + ' ' + (l.payee || '')) || NOGST_GL.test(l.gl || '') ? 0 : r2(l.amt * 5 / 105);
@@ -189,12 +194,15 @@ const autoGst = l => { if (!l.gstEd) l.gst = gstOf(l) || 0; };
 function autoFill(s, overwrite) {
   (s.lines || []).forEach(l => { if (!l.poId) { const sg = suggest(s, l); if (sg.length && (sg.length === 1 || sg[0].score > sg[1].score) && sg[0].score >= 3) l.poId = sg[0].p.id; }
     const po = l.poId && allPOs().find(p => p.id === l.poId);
-    if (overwrite ? l.glBy !== 'you' && !l.ok : !l.gl) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = 'auto'; } } if (po && (overwrite || !l.job)) l.job = po.jobCode || l.job;
+    if (overwrite ? l.glBy !== 'you' && !l.ok : !l.gl) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = po && po.acct && po.acct.gl === g ? 'po' : 'auto'; } }
+    if (po) fromPO(l, po); if (po && (overwrite || !l.job)) l.job = po.jobCode || l.job;
     if (po && (overwrite || !l.memo)) l.memo = [po.no, (po.lines || []).map(x => x.desc).join(', '), po.unit].filter(Boolean).join(' · ').slice(0, 120);
     autoGst(l); });
 }
 // Re-run the guesses on every statement not yet sent to QuickBooks (after the account list changes).
 function recodeAll() { A.stmts.filter(s => s.status !== 'exported').forEach(s => { autoFill(s, true); saveStmt(s, true); }); }
+// A PO accounting already coded: same amount → take its GST as checked.
+function fromPO(l, po) { const a = po.acct; if (!a || l.gstEd) return; if (Math.abs((+a.amt || 0) - Math.abs(+l.amt || 0)) < 0.01) { l.gst = (l.amt < 0 ? -1 : 1) * (+a.gst || 0); l.gstEd = true; } }
 let saveT = null;
 function saveStmt(s, now) { clearTimeout(saveT); const go = async () => { try { const { id, ...rest } = s; await X.backend.set('acct/' + s.id, rest); } catch (e) { toast(errText(e), 'bad'); } finally { A.typing = false; } }; if (now) go(); else saveT = setTimeout(go, 600); }
 let pend = {};
@@ -218,7 +226,7 @@ function review(p, s) {
         <input type="number" step="0.01" data-lf="${l.id}|amt" value="${esc(l.amt === '' ? '' : (+l.amt).toFixed(2))}" class="cca" aria-label="Amount">
         <button class="link small" type="button" data-lx="${l.id}" aria-label="Remove line" title="Remove line">✕</button></div>
       <div class="ccl2">
-        <label class="ccg">GL account<select data-lf="${l.id}|gl">${glOpts(l.gl)}</select>${l.gl && l.glBy === 'auto' && !l.ok ? '<span style="color:#9a6700">✨ Suggested: check it</span>' : ''}</label>
+        <label class="ccg">GL account<select data-lf="${l.id}|gl">${glOpts(l.gl)}</select>${l.gl && l.glBy === 'auto' && !l.ok ? '<span style="color:#9a6700">✨ Suggested: check it</span>' : l.gl && l.glBy === 'po' ? '<span style="color:#1e7b45">✓ From the coded PO</span>' : ''}</label>
         <label class="ccs">GST<input type="number" step="0.01" data-lf="${l.id}|gst" value="${esc(l.gst === '' || l.gst == null ? '' : (+l.gst).toFixed(2))}">${l.gstEd ? `<span style="color:#9a6700">changed · <button class="link small" type="button" data-gr="${l.id}" title="Back to 5/105 of the amount">reset</button></span>` : ''}</label>
         <label class="ccj">Job code<select data-lf="${l.id}|job"><option value="">–</option>${codes.map(c => `<option value="${esc(c.jobCode)}" ${l.job === c.jobCode ? 'selected' : ''}>${esc(c.jobCode)}</option>`).join('')}${l.job && !codes.some(c => c.jobCode === l.job) ? `<option selected>${esc(l.job)}</option>` : ''}</select></label>
         <label class="cco"><span>PO${po ? ` · <button class="link small" type="button" data-opo="${po.id}" style="display:inline;min-height:0;padding:0">open</button>` : ''}</span><select data-lf="${l.id}|poId"><option value="">${sg.length ? `${sg.length} possible…` : 'None'}</option>${(po && !sg.some(x => x.p.id === po.id) ? [{ p: po, score: 0 }] : []).concat(sg).map(({ p: x, score }) => `<option value="${x.id}" ${l.poId === x.id ? 'selected' : ''}>${score >= 3 ? '★ ' : ''}${esc(x.no)} · ${esc(x.vendor)} · ${money(finalAmt(x))}</option>`).join('')}</select></label>
@@ -228,7 +236,7 @@ function review(p, s) {
   const upd = (id, k, v, now) => { const l = L.find(x => x.id === id); if (!l) return; l[k] = v;
     if (k === 'gl') l.glBy = v ? 'you' : '';
     if (k === 'gst') l.gstEd = v !== '' && v !== gstOf(l);
-    if (k === 'poId') { const po = allPOs().find(x => x.id === v); if (po) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = 'auto'; } l.job = po.jobCode || l.job; if (!l.memo) l.memo = [po.no, (po.lines || []).map(x => x.desc).join(', ')].join(' · ').slice(0, 120); } }
+    if (k === 'poId') { const po = allPOs().find(x => x.id === v); if (po) { fromPO(l, po); const g = glFor(l, po); if (g) { l.gl = g; l.glBy = po.acct && po.acct.gl === g ? 'po' : 'auto'; } l.job = po.jobCode || l.job; if (!l.memo) l.memo = [po.no, (po.lines || []).map(x => x.desc).join(', ')].join(' · ').slice(0, 120); } }
     if (k === 'gl' && v && l.payee) saveSet({ vendGl: { ...(A.set.vendGl || {}), [l.payee.toLowerCase()]: v } });
     if (k !== 'gst') autoGst(l);
     saveStmt(s, now); if (now) X.draw(); };
@@ -277,14 +285,17 @@ function exportStmt(s) {
 }
 
 /* ---------- Bills to enter (POs on account) ---------- */
-const billsList = () => allPOs().filter(p => p.status === 'received' && p.pay !== 'card');
+const billsList = () => allPOs().filter(p => p.status === 'coded' && p.pay !== 'card');
+const codeList = () => allPOs().filter(p => p.status === 'received');
+const autoGstPO = (p, amt) => { const t0 = poTotals(p); return p.gst === false ? 0 : r2(t0.total ? amt * t0.tax / t0.total : 0); };
+const billAmt = p => p.acct && p.acct.amt != null ? +p.acct.amt : finalAmt(p);
+const billGst = p => p.acct && p.acct.gst != null ? +p.acct.gst : autoGstPO(p, billAmt(p));
 function billsView(B) {
   const L = billsList().sort((a, b) => (a.recv?.at || 0) - (b.recv?.at || 0)), gls = A.billGl || (A.billGl = {});
-  B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h3 style="margin:0">Bills to enter</h3><p class="small muted" style="margin:2px 0 0">Received POs paid on account. Enter each bill in QuickBooks and mark it, or tick some and download them as QuickBooks bills.</p></div>
-    <button class="btn sm primary" type="button" id="blIif">⬇️ QuickBooks bills (.iif) for ticked</button></div>
-    <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th><input type="checkbox" id="blAll" aria-label="All"></th><th>PO</th><th>Received</th><th>Vendor</th><th>Invoice #</th><th>Job</th><th class="n">Amount</th><th>GL account</th><th></th></tr></thead><tbody>
-    ${L.map(p => { const g = gls[p.id] ?? (A.set.glCat || {})[p.cat] ?? ''; return `<tr><td><input type="checkbox" data-bl="${p.id}"></td><td><button class="link" type="button" data-opo="${p.id}"><b>${esc(p.no)}</b></button><div class="small muted">${esc(p.cat || '')}</div></td><td>${esc(p.recv ? dS(ymd(p.recv.at)) : '')}</td><td>${esc(p.vendor)}</td><td>${esc((p.recv && p.recv.inv) || '')}</td><td>${esc(p.jobCode || p.job || '')}${p.unit ? ' · ' + esc(p.unit) : ''}</td>
-      <td class="n">${money(finalAmt(p))}</td><td><select data-blg="${p.id}" style="min-width:160px">${glOpts(g)}</select></td><td><button class="btn sm" type="button" data-blk="${p.id}">Entered ✓</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Nothing waiting. 👍</td></tr>'}</tbody></table></div>
+  B.innerHTML = `${head('Bills', 'POs paid on account that accounting has coded. Enter each bill in QuickBooks and mark it, or tick some and download them as QuickBooks bills.', '<button class="btn sm primary" type="button" id="blIif">⬇️ QuickBooks bills (.iif) for ticked</button>')}<div class="card">
+    <div class="tscroll"><table class="t"><thead><tr><th><input type="checkbox" id="blAll" aria-label="All"></th><th>PO</th><th>Received</th><th>Vendor</th><th>Invoice #</th><th>Job</th><th class="n">Amount</th><th>GL account</th><th></th></tr></thead><tbody>
+    ${L.map(p => { const g = gls[p.id] ?? (p.acct && p.acct.gl) ?? (A.set.glCat || {})[p.cat] ?? ''; return `<tr><td><input type="checkbox" data-bl="${p.id}"></td><td><button class="link" type="button" data-opo="${p.id}"><b>${esc(p.no)}</b></button><div class="small muted">${esc(p.cat || '')}</div></td><td>${esc(p.recv ? dS(ymd(p.recv.at)) : '')}</td><td>${esc(p.vendor)}</td><td>${esc((p.recv && p.recv.inv) || '')}</td><td>${esc(p.jobCode || p.job || '')}${p.unit ? ' · ' + esc(p.unit) : ''}</td>
+      <td class="n">${money(billAmt(p))}<div class="small muted">GST ${money(billGst(p))}</div></td><td><select data-blg="${p.id}" style="min-width:160px">${glOpts(g)}</select></td><td><button class="btn sm" type="button" data-blk="${p.id}">Entered ✓</button></td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">Nothing waiting. Received POs show here once they’re coded in Coding review.</td></tr>'}</tbody></table></div>
     <p class="small muted">Bills go to Accounts Payable with the PO’s GST split to the GST account. A/P account: <b>${esc(A.set.apAcct || 'Accounts Payable')}</b> (Settings).</p></div>`;
   $$('[data-opo]', B).forEach(b => b.onclick = () => openPO(b.dataset.opo));
   $$('[data-blk]', B).forEach(b => b.onclick = () => books(allPOs().find(p => p.id === b.dataset.blk)));
@@ -293,11 +304,11 @@ function billsView(B) {
   $('#blIif', B).onclick = async () => {
     const sel = $$('[data-bl]', B).filter(c => c.checked).map(c => allPOs().find(p => p.id === c.dataset.bl)), gstA = A.set.gstAcct || '';
     if (!sel.length) return toast('Tick the bills to include', 'bad');
-    const miss = sel.filter(p => !(gls[p.id] ?? (A.set.glCat || {})[p.cat])); if (miss.length) return toast(`Pick a GL account for ${miss.map(p => p.no).join(', ')}`, 'bad');
+    const glOf = p => gls[p.id] ?? (p.acct && p.acct.gl) ?? (A.set.glCat || {})[p.cat], miss = sel.filter(p => !glOf(p)); if (miss.length) return toast(`Pick a GL account for ${miss.map(p => p.no).join(', ')}`, 'bad');
     let t = HEAD;
-    sel.forEach(p => { const amt = finalAmt(p), t0 = poTotals(p), gst = p.gst === false ? 0 : r2(t0.total ? amt * t0.tax / t0.total : 0), net = r2(amt - gst), dt = qd(ymd(p.recv ? p.recv.at : p.at)), memo = [p.no, p.jobCode, p.unit, (p.lines || []).map(l => l.desc).join(', ')].filter(Boolean).join(' · ').slice(0, 200);
+    sel.forEach(p => { const amt = billAmt(p), gst = billGst(p), net = r2(amt - gst), dt = qd(ymd(p.recv ? p.recv.at : p.at)), memo = [p.no, p.jobCode, poDesc(p)].filter(Boolean).join(' · ').slice(0, 200);
       t += `TRNS\t\tBILL\t${dt}\t${tsv(A.set.apAcct || 'Accounts Payable')}\t${tsv(p.vendor)}\t\t${(-amt).toFixed(2)}\t${tsv((p.recv && p.recv.inv) || p.no)}\t${tsv(memo)}\n`;
-      t += `SPL\t\tBILL\t${dt}\t${tsv(gls[p.id] ?? A.set.glCat[p.cat])}\t\t${tsv(A.set.classJob && p.jobCode ? p.jobCode : '')}\t${net.toFixed(2)}\t\t${tsv(memo)}\n`;
+      t += `SPL\t\tBILL\t${dt}\t${tsv(glOf(p))}\t\t${tsv(A.set.classJob && p.jobCode ? p.jobCode : '')}\t${net.toFixed(2)}\t\t${tsv(memo)}\n`;
       if (gst && gstA) t += `SPL\t\tBILL\t${dt}\t${tsv(gstA)}\t\t\t${gst.toFixed(2)}\t\tGST\n`;
       t += 'ENDTRNS\n'; });
     download(`HL bills ${ymd(Date.now())}.iif`, t);
@@ -346,4 +357,55 @@ function settings(B) {
   $('#cdAdd', B).onclick = () => saveCards([...cardsNow(), { id: nid(), name: 'New card', last4: '' }]).then(() => setTimeout(() => X.draw(), 300));
   $$('[data-cx]', B).forEach(b => b.onclick = () => saveCards(cardsNow().filter(c => c.id !== b.dataset.cx)).then(() => setTimeout(() => X.draw(), 300)));
   $('#cdSave', B).onclick = () => { const l = cardsNow(); $$('[data-cd]', B).forEach(i => { const [id, k] = i.dataset.cd.split('|'), c = l.find(x => x.id === id); if (c) c[k] = i.value.trim(); }); saveCards(l); };
+}
+
+/* ---------- Coding review: every received PO is checked once before it goes to QuickBooks ---------- */
+// Coding OK → status "coded" with acct { gl, gst, amt, by, at }; then on-account POs go to Bills and card POs wait for their statement.
+// Send back → back { note, by, at }: the requester sees it on the PO and taps "Fixed" to send it back here.
+export function codeTab(p) {
+  if (noBooks(p)) return; if (A.setOpen) return setPage(p);
+  const all = codeList().sort((a, b) => ((a.recv && a.recv.at) || a.at) - ((b.recv && b.recv.at) || b.at)), L = all.filter(x => !x.back), back = all.filter(x => x.back), codes = jobCodes(), sites = Object.values(X.sites() || {});
+  const C = A.code || (A.code = {}), v = (po, k, d) => (C[po.id] && C[po.id][k] !== undefined ? C[po.id][k] : d), put = (po, k, val) => { (C[po.id] = C[po.id] || {})[k] = val; };
+  const amtOf = po => v(po, 'amt', r2(finalAmt(po))), gstOf2 = po => v(po, 'gst', autoGstPO(po, amtOf(po))), glOf = po => v(po, 'gl', (A.set.glCat || {})[po.cat] || ''), catOf = po => v(po, 'cat', po.cat || ''), jobOf = po => v(po, 'job', po.jobCode || '');
+  const card = po => { const ph = !!(po.photo || po.nPh), jc = JOB_CATS.includes(catOf(po)) && !jobOf(po);
+    return `<div class="ccl" data-cpo="${po.id}">
+      <div class="ccl1"><div class="ccp"><b>${esc(po.no)}</b> · ${esc(po.vendor)} <span class="small muted">· ${esc(po.pay === 'card' ? '💳 ' + payTxt(po) : 'On account')}${po.recv && po.recv.inv ? ' · invoice ' + esc(po.recv.inv) : ''}</span>
+        <div class="small">${esc(poDesc(po))}</div><div class="small muted">Received ${esc(po.recv ? dS(ymd(po.recv.at)) : '')} · ${esc(X.pname ? X.pname(po.by) : '')}${po.notes ? ' · ' + esc(po.notes) : ''}</div></div>
+        <div class="row" style="gap:6px">${ph ? `<button class="btn sm" type="button" data-crc="${po.id}">🧾 Receipt</button>` : '<span class="tag red">No receipt</span>'}<button class="btn sm" type="button" data-opo="${po.id}">Open PO</button></div></div>
+      <div class="ccrc" id="crc-${po.id}" hidden></div>
+      <div class="ccl2">
+        <label class="ccs" style="flex:0 1 120px">Final amount<input type="number" step="0.01" data-cf="${po.id}|amt" value="${amtOf(po).toFixed(2)}"></label>
+        <label class="ccs">GST<input type="number" step="0.01" data-cf="${po.id}|gst" value="${(+gstOf2(po)).toFixed(2)}"></label>
+        <label class="ccg">GL account<select data-cf="${po.id}|gl">${glOpts(glOf(po))}</select></label>
+        <label class="cco">Category<select data-cf="${po.id}|cat">${catOpts(catOf(po))}</select></label>
+        <label class="ccj">Job code<select data-cf="${po.id}|job"><option value="">–</option>${codes.map(c => `<option value="${esc(c.jobCode)}" ${jobOf(po) === c.jobCode ? 'selected' : ''}>${esc(c.jobCode)} · ${esc(c.name)}</option>`).join('')}${jobOf(po) && !codes.some(c => c.jobCode === jobOf(po)) ? `<option selected>${esc(jobOf(po))}</option>` : ''}</select>${jc ? '<span style="color:#9a6700">Job category: pick the job</span>' : ''}</label></div>
+      <div class="row" style="gap:6px;margin-top:8px;justify-content:flex-end"><button class="btn sm" type="button" data-cbk="${po.id}">↩ Send back</button><button class="btn sm primary" type="button" data-cok="${po.id}">✓ Coding OK</button></div></div>`; };
+  p.innerHTML = head(`Coding review${L.length ? ` (${L.length})` : ''}`, 'Every received PO is checked here once: final amount, GST, GL account, category and job. Then on-account POs go to Bills and card POs wait for their statement.', L.length ? '<button class="btn sm" type="button" id="cdAll">✓ Coding OK for all with a GL account</button>' : '') +
+    `<div class="card" style="padding:0;overflow:hidden">${L.map(card).join('') || '<p class="muted" style="padding:12px">Nothing waiting. 👍 Received POs show up here.</p>'}</div>
+    ${back.length ? `<div class="card"><h3 style="margin-top:0">Sent back, waiting on the requester (${back.length})</h3>${back.map(po => `<div class="row" style="justify-content:space-between;gap:8px;border-top:1px solid var(--line);padding:6px 0"><div><button class="link" type="button" data-opo="${po.id}"><b>${esc(po.no)}</b></button> · ${esc(po.vendor)} · ${money(finalAmt(po))}<div class="small muted">${esc(po.back.note)} · ${esc(dS(ymd(po.back.at)))}</div></div><button class="btn sm" type="button" data-cun="${po.id}">Review it now</button></div>`).join('')}</div>` : ''}`;
+  wireHead(p);
+  const find = id => allPOs().find(x => x.id === id);
+  $$('[data-opo]', p).forEach(b => b.onclick = () => openPO(b.dataset.opo));
+  $$('[data-cf]', p).forEach(i => { const [id, k] = i.dataset.cf.split('|'); i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { const po = find(id); if (!po) return;
+    put(po, k, k === 'amt' || k === 'gst' ? r2(i.value) : i.value);
+    if (k === 'amt' && !(C[id] && C[id].gstSet)) { put(po, 'gst', autoGstPO(po, r2(i.value))); const g = $(`[data-cf="${id}|gst"]`, p); if (g) g.value = (+C[id].gst).toFixed(2); }
+    if (k === 'gst') put(po, 'gstSet', true);
+    if (k === 'cat' && !(C[id] && C[id].glSet)) { const g = (A.set.glCat || {})[i.value]; if (g) { put(po, 'gl', g); const sl = $(`[data-cf="${id}|gl"]`, p); if (sl) sl.value = g; } }
+    if (k === 'gl') put(po, 'glSet', true); }); });
+  $$('[data-crc]', p).forEach(b => b.onclick = async () => { const box = $('#crc-' + b.dataset.crc, p); if (!box.hidden) { box.hidden = true; return; } box.hidden = false; box.innerHTML = '<span class="small muted">Loading…</span>';
+    try { const ims = await poPhotos(find(b.dataset.crc)); box.innerHTML = ims.map(src => `<a href="${src}" target="_blank" rel="noopener"><img src="${src}" alt="Receipt"></a>`).join('') || '<span class="small muted">No pictures</span>'; } catch (e) { box.textContent = errText(e); } });
+  const ok = async po => { const gl = glOf(po), cat = catOf(po), job = jobOf(po), site = job ? sites.find(x => x.jobCode === job) : null;
+    if (!gl) { toast(`${po.no}: pick a GL account`, 'bad'); return false; }
+    const upd = { acct: { gl, gst: r2(gstOf2(po)), amt: r2(amtOf(po)), by: X.me(), at: Date.now() }, back: null };
+    if (cat !== po.cat) upd.cat = cat;
+    if (job !== (po.jobCode || '')) Object.assign(upd, { jobCode: job, job: site ? site.name : (job ? job : po.job || ''), siteId: site ? site.id : po.siteId || null });
+    if (gl && po.cat && !(A.set.glCat || {})[cat]) saveSet({ glCat: { ...(A.set.glCat || {}), [cat]: gl } });
+    await setPOStatus(po, 'coded', `Coded by accounting: ${gl}${upd.cat ? ', category ' + cat : ''}${upd.jobCode !== undefined ? ', job ' + (job || 'none') : ''}`, upd); delete C[po.id]; return true; };
+  $$('[data-cok]', p).forEach(b => b.onclick = async () => { b.disabled = true; if (!(await ok(find(b.dataset.cok)))) b.disabled = false; X.draw(); });
+  const all2 = $('#cdAll', p); if (all2) all2.onclick = async () => { const go = L.filter(po => glOf(po)); for (const po of go) await ok(po); const left = L.length - go.length; toast(`${go.length} coded${left ? `; ${left} still need a GL account` : ''}`, left ? 'bad' : ''); X.draw(); };
+  $$('[data-cbk]', p).forEach(b => b.onclick = () => { const po = find(b.dataset.cbk);
+    X.dialog(`Send ${po.no} back`, `<p class="small muted">${esc(X.pname ? X.pname(po.by) : 'The requester')} sees this on the PO and in My day, fixes it, then taps “Fixed”.</p><label class="f" for="cbN">What needs fixing?</label><input id="cbN" placeholder="e.g. Add the receipt; which job was this for?">`,
+      [{ label: 'Cancel' }, { label: '↩ Send back', cls: 'primary', run: async d => { const n = $('#cbN').value.trim(); if (!n) return toast('Say what needs fixing', 'bad');
+        await setPOStatus(po, 'received', 'Sent back by accounting: ' + n, { back: { note: n, by: X.me(), at: Date.now() } }); d.close(); X.draw(); } }]); });
+  $$('[data-cun]', p).forEach(b => b.onclick = async () => { const po = find(b.dataset.cun); await setPOStatus(po, 'received', 'Taken back into coding review', { back: null }); X.draw(); });
 }

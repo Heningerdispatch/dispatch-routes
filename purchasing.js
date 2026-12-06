@@ -1,6 +1,6 @@
 // Purchase orders. Anyone can request one (crew app or office). Approval follows each group's dollar limit:
 // at or under the requester's own limit it's approved straight away; over it, someone with a high enough limit approves.
-// Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Entered in QuickBooks (closed).
+// Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Coded (accounting checked GL, GST, job; or sent back to fix) → Entered in QuickBooks (closed).
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt, pvMe } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
@@ -11,9 +11,9 @@ import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
 export const JOB_CATS = ['Job materials', 'Job sub-contractor', 'Job equipment rental', 'Job trucking & delivery', 'Job disposal & dump fees', 'Job permits & locates'];
 export const SHOP_CATS = ['Parts & repairs', 'Fuel', 'Salt, sand & ice melt', 'Shop supplies', 'Small tools', 'Equipment rental', 'Safety & PPE', 'Office', 'Other'];
 export const PO_CATS = [...JOB_CATS, ...SHOP_CATS];
-const catOpts = (sel, blank) => `${blank ? `<option value="">${blank}</option>` : ''}<optgroup label="For a job site">${JOB_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup><optgroup label="Shop & overhead">${SHOP_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>${sel && !PO_CATS.includes(sel) ? `<option selected>${esc(sel)}</option>` : ''}`;
+export const catOpts = (sel, blank) => `${blank ? `<option value="">${blank}</option>` : ''}<optgroup label="For a job site">${JOB_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup><optgroup label="Shop & overhead">${SHOP_CATS.map(c => `<option ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('')}</optgroup>${sel && !PO_CATS.includes(sel) ? `<option selected>${esc(sel)}</option>` : ''}`;
 const GST_MODES = [['in', 'Amount includes GST'], ['plus', 'Add GST on top (5%)'], ['none', 'No GST']];
-export const PO_ST = { pending: ['Waiting for approval', 'amber'], approved: ['Approved', 'blue'], received: ['Received', 'green'], closed: ['Entered in QuickBooks', 'grey'], rejected: ['Not approved', 'red'], cancelled: ['Cancelled', 'grey'] };
+export const PO_ST = { pending: ['Waiting for approval', 'amber'], approved: ['Approved', 'blue'], received: ['Received', 'green'], coded: ['Coded', 'green'], closed: ['Entered in QuickBooks', 'grey'], rejected: ['Not approved', 'red'], cancelled: ['Cancelled', 'grey'] };
 const GST = 0.05;
 const money = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const DAY = 864e5;
@@ -22,7 +22,9 @@ export const poTotals = po => { if (po.amt != null && po.amt !== '') { const a =
   const sub = (po.lines || []).reduce((s, l) => s + (+l.qty || 0) * (+l.price || 0), 0), tax = po.gst === false ? 0 : sub * GST; return { sub, tax, total: sub + tax }; };
 export const poDesc = po => po.desc || (po.lines || []).map(l => l.desc).filter(Boolean).join(', ');
 const finalAmt = po => po.recv && po.recv.amount != null ? +po.recv.amount : poTotals(po).total;
-const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return `<span class="tag ${c}">${esc(l)}</span>`; };
+const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return po.back && po.status === 'received' ? '<span class="tag red">Sent back to fix</span>' : `<span class="tag ${c}">${esc(l)}</span>`; };
+export const poBackMine = () => (X ? X.pos : []).filter(p => p.back && p.status === 'received' && p.by === me()).length;
+export const poPhotos = async po => (await Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])).filter(p => p && p.img).map(p => p.img);
 
 const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', pm: {} };
 // How a PO is paid: on account (the vendor bills us) or one of the company credit cards (meta/purchasing.cards: [{ id, name, last4 }]).
@@ -76,10 +78,10 @@ function listHTML(rows) {
     <div class="row" style="justify-content:space-between;gap:6px"><b>${esc(p.no || 'PO')} · ${esc(p.vendor || '')}</b><span>${money(finalAmt(p))}</span></div>
     <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}${p.pay === 'card' ? ' · 💳' : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
 }
-const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'], ['books', 'To enter in QuickBooks'], ['all', 'All']];
+const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'], ['books', 'With accounting'], ['back', 'Sent back to fix'], ['all', 'All']];
 function filtered() {
   const q = X.q.toLowerCase(), base = posFor();
-  const f = { open: p => ['pending', 'approved'].includes(p.status), mine: p => p.by === me(), wait: p => waitingForMe().includes(p), books: p => p.status === 'received', all: () => true }[X.filter] || (() => true);
+  const f = { open: p => ['pending', 'approved'].includes(p.status), mine: p => p.by === me(), wait: p => waitingForMe().includes(p), books: p => ['received', 'coded'].includes(p.status), back: p => p.back && p.status === 'received', all: () => true }[X.filter] || (() => true);
   return base.filter(f).filter(p => !q || [p.no, p.vendor, p.job, p.jobCode, p.unit, p.cat, pn(p.by), poDesc(p)].join(' ').toLowerCase().includes(q));
 }
 const filterBar = () => `<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">${FILTERS.filter(([k]) => k !== 'books' || myGroup().poBooks).filter(([k]) => k !== 'wait' || myGroup().limit !== 0).map(([k, l]) => `<button class="btn sm ${X.filter === k ? 'primary' : ''}" data-pof="${k}" type="button">${esc(l)}${k === 'wait' && waitingForMe().length ? ` (${waitingForMe().length})` : ''}</button>`).join('')}
@@ -191,11 +193,13 @@ export function openPO(id) {
   if (!po) { dlg('Purchase order', '<p class="muted">Loading…</p>', [{ label: 'Close' }]); X.view = () => openPO(id); return; }
   const t = poTotals(po), g = myGroup(), mine = po.by === me();
   const canAp = po.status === 'pending' && !mine && canApprove(X.gcfg, mePerson(), t.total);
-  const canEdit = ['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0);
+  const canEdit = ['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0) || po.back && po.status === 'received' && (mine || g.poAll || g.poBooks);
   const canRecv = po.status === 'approved' && (mine || g.poReceive);
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(po.no)}</b> · ${esc(po.vendor)}</div><div>${stTag(po)}</div></div>
     <div class="small muted">${esc(po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''}${payTxt(po) ? ' · 💳 ' + esc(payTxt(po)) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
     ${po.status === 'approved' ? `<div class="banner info" style="margin-top:8px">Approved. Give the vendor PO number <b>${esc(po.no)}</b>, then tap <b>Received</b> and add a photo of the receipt.</div>` : ''}
+    ${po.back && po.status === 'received' ? `<div class="banner warn" style="margin-top:8px">↩ <b>Accounting sent this back:</b> ${esc(po.back.note)}<div class="small">Fix it (add the receipt with 📷, or Change), then tap <b>Fixed</b>.</div></div>` : ''}
+    ${po.acct && ['coded', 'closed'].includes(po.status) ? `<div class="small muted" style="margin-top:6px">Coded by ${esc(pn(po.acct.by))} ${esc(day(po.acct.at))}: <b>${esc(po.acct.gl)}</b> · ${money(po.acct.amt)} · GST ${money(po.acct.gst)}</div>` : ''}
     ${po.status === 'pending' ? `<div class="banner warn" style="margin-top:8px">Waiting for approval. Needs someone with a limit of ${money(t.total)} or more.</div>` : ''}
     ${po.amt != null ? `<p style="margin:10px 0 0"><b>For:</b> ${esc(poDesc(po))}</p><table class="t" style="margin-top:4px"><tbody>` : `<table class="t" style="margin-top:8px"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each</th><th style="text-align:right">Amount</th></tr></thead><tbody>
       ${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td style="text-align:right">${esc(l.qty)}</td><td style="text-align:right">${money(l.price)}</td><td style="text-align:right">${money(l.qty * l.price)}</td></tr>`).join('')}`}
@@ -214,6 +218,7 @@ export function openPO(id) {
   if (['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0)) btns.push({ label: 'Cancel PO', cls: 'danger', two: 'Tap again to cancel', run: () => setSt(po, 'cancelled', 'Cancelled') });
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
+  if (po.back && po.status === 'received' && (mine || g.poAll || g.poBooks)) btns.push({ label: '✓ Fixed: back to accounting', cls: 'primary', run: async () => { await setSt(po, 'received', 'Fixed, sent back to accounting', { back: null }); openPO(po.id); } });
   if (!['cancelled'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
@@ -341,9 +346,11 @@ const FLAGS = [
   ['jobcat', 'Job category but no job site', p => live(p) && JOB_CATS.includes(p.cat) && (!p.job || p.job === SHOP)],
   ['code', 'Job site without a job code', p => live(p) && p.job && p.job !== SHOP && !p.jobCode],
   ['other', 'Category “Other”', p => live(p) && (p.cat || 'Other') === 'Other'],
-  ['receipt', 'Received with no receipt or invoice', p => ['received', 'closed'].includes(p.status) && !hasPh(p)],
+  ['back', 'Sent back by accounting, not fixed yet', p => p.back && p.status === 'received'],
+  ['nostmt', 'Paid by card, not entered from a statement after 45 days', p => p.pay === 'card' && ['received', 'coded'].includes(p.status) && Date.now() - ((p.recv && p.recv.at) || p.at) > 45 * DAY],
+  ['receipt', 'Received with no receipt or invoice', p => ['received', 'coded', 'closed'].includes(p.status) && !hasPh(p)],
   ['diff', 'Final amount off the PO by 10% or more', p => p.recv && p.recv.amount != null && Math.abs(p.recv.amount - poTotals(p).total) >= Math.max(10, poTotals(p).total * 0.1)]];
-const STEPS = [['pending', 'Waiting for approval', 'amber'], ['oldApp', 'Approved over 7 days, not received', 'red'], ['approved', 'Approved, not received yet', 'blue'], ['received', 'Received, not in QuickBooks', 'amber']];
+const STEPS = [['pending', 'Waiting for approval', 'amber'], ['oldApp', 'Approved over 7 days, not received', 'red'], ['approved', 'Approved, not received yet', 'blue'], ['received', 'Received, waiting for coding review', 'amber'], ['coded', 'Coded, not in QuickBooks yet', 'blue']];
 const stepOf = (k, p) => k === 'oldApp' ? p.status === 'approved' && Date.now() - p.at > 7 * DAY : p.status === k;
 function groupSum(rows, key) { const o = {}; rows.forEach(p => { const k = key(p) || '(none)'; o[k] = o[k] || { n: 0, amt: 0 }; o[k].n++; o[k].amt += finalAmt(p); }); return Object.entries(o).sort((a, b) => b[1].amt - a[1].amt); }
 const unitTxt = p => p.unit ? p.unit + (assetByUnit(p.unit) ? ' · ' + assetLabel(assetByUnit(p.unit)) : '') : '';
