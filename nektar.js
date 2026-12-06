@@ -1,7 +1,7 @@
 // Bring history over from Nektar: its "TasksList" CSV exports (one per form) plus the AssetsList exports.
 // Records of Work + Request for Repairs → closed work orders on each unit; Pre-Trip → pre-use history; Fuel Log → fuel history;
 // Daily Log, FLHA and Toolbox Meeting → a searchable Nektar history. Photos and signatures stay in Nektar (the export only has their IDs).
-import { $, $$, esc, day, t12, toast, errText } from './common.js';
+import { $, $$, esc, day, t12, toast, errText, twoTap } from './common.js';
 import { assetList, importFiles as importAssets } from './assets.js';
 import { PREUSE, preuseFor } from './checklists.js';
 import { header, printDoc } from './printkit.js';
@@ -184,7 +184,7 @@ export async function browse(kind) {
   const d = CX.dialog('Nektar history', `<div class="row" style="gap:6px;flex-wrap:wrap">${[['daily', 'Daily logs'], ['flha', 'FLHAs'], ['toolbox', 'Toolbox meetings']].map(([k, l]) => `<button class="btn sm ${H.kind === k ? 'primary' : ''}" data-hk="${k}" type="button">${l} (${H.list.filter(x => x.kind === k).length})</button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input type="date" id="hkF" value="${H.from}" style="width:auto"><input type="date" id="hkT" value="${H.to}" style="width:auto"><input id="hkQ" placeholder="Search site, job #, person, task" value="${esc(H.q)}" style="flex:1 1 160px;width:auto"><button class="btn sm" id="hkPr1" type="button">🖨 Print these (one page each)</button><button class="btn sm" id="hkPrL" type="button">🖨 Print list</button><button class="btn sm" id="hkCsv" type="button">CSV</button></div>
     <p class="small muted">${rows.length} shown${rows.length > 300 ? ' (first 300)' : ''}</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site / job</th><th>By</th><th>Details</th></tr></thead><tbody>${rows.slice(0, 300).map(x => `<tr><td style="white-space:nowrap"><button class="link small" type="button" data-hkp="${esc(x.id)}" title="Print">🖨</button> ${esc(day(x.at))}${x.kind === 'daily' ? '<div class="small muted">' + esc(t12(x.at)) + '</div>' : ''}</td><td>${esc(x.job || '')}<div class="small muted">${esc(x.jobNo || '')}</div></td><td>${esc(x.by)}</td>
+    <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site / job</th><th>By</th><th>Details</th></tr></thead><tbody>${rows.slice(0, 300).map(x => `<tr><td style="white-space:nowrap"><button class="link small" type="button" data-hkp="${esc(x.id)}" title="Print">🖨</button>${CX.owner && CX.owner() ? ` <button class="link small" type="button" data-hkd="${esc(x.id)}" title="Delete">🗑</button>` : ''} ${esc(day(x.at))}${x.kind === 'daily' ? '<div class="small muted">' + esc(t12(x.at)) + '</div>' : ''}</td><td>${esc(x.job || '')}<div class="small muted">${esc(x.jobNo || '')}</div></td><td>${esc(x.by)}</td>
       <td class="small">${esc(sum(x))}${x.d.crew && x.d.crew.length ? `<div class="muted">Crew: ${esc(x.d.crew.join(', '))}</div>` : ''}${x.d.comments || x.d.notes ? `<div>${esc(x.d.comments || x.d.notes)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None. Import the Nektar exports first.</td></tr>'}</tbody></table></div>`, [{ label: 'Close' }]);
   $$('[data-hk]', d).forEach(b => b.onclick = () => { H.kind = b.dataset.hk; browse(); });
   $('#hkF', d).onchange = () => { H.from = $('#hkF', d).value; browse(); }; $('#hkT', d).onchange = () => { H.to = $('#hkT', d).value; browse(); };
@@ -192,6 +192,7 @@ export async function browse(kind) {
   $('#hkPr1', d).onclick = () => { if (!rows.length) return toast('Nothing to print', 'bad'); if (rows.length > 300) return toast(`${rows.length} is too many at once. Narrow the dates or search.`, 'bad'); printLogs(rows.slice().reverse()); };
   $('#hkPrL', d).onclick = () => printLogList(rows.slice().reverse());
   $$('[data-hkp]', d).forEach(b => b.onclick = () => { const x = H.list.find(y => y.id === b.dataset.hkp); if (x) printLogs([x]); });
+  $$('[data-hkd]', d).forEach(b => twoTap(b, 'Tap again to delete', async () => { try { await CX.backend.del('nlog/' + b.dataset.hkd); H.list = H.list.filter(y => y.id !== b.dataset.hkd); toast('Deleted'); browse(); } catch (e) { toast(errText(e), 'bad'); } }));
   $('#hkCsv', d).onclick = () => {
     const qq = v => `"${String(v ?? '').replace(/"/g, '""')}"`, out = [['Date', 'Site', 'Job #', 'By', 'Details', 'Crew', 'Comments'].map(qq).join(','), ...rows.map(x => [x.day, x.job, x.jobNo, x.by, sum(x), (x.d.crew || []).join('; '), x.d.comments || x.d.notes || ''].map(qq).join(','))];
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([out.join('\r\n')], { type: 'text/csv' })); a.download = `nektar-${H.kind}.csv`; a.click();

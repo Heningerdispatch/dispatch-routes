@@ -2,7 +2,7 @@
 // Office: the Assets tab (register, status, hours/km, service and registration dates, linked POs). Imports Nektar's AssetsList CSV exports.
 // Crew app: the asset list feeds the unit picker on purchase orders (and work orders, next).
 import { $, $$, esc, day, toast, errText, slug, twoTap } from './common.js';
-import { groupsCfg, groupOf } from './groups.js';
+import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { putFile, getFileBlob, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
 
@@ -236,7 +236,8 @@ function editAsset(a) {
     ${inp('wr', 'W&R #')}${inp('loc', 'Location')}${inp('sup', 'Supervisor')}${inp('svcDate', 'Last service', 'date')}${inp('svcNext', 'Next service date', 'date')}${inp('svcNextHrs', 'Next service at hours', 'number')}${inp('hours', 'Hours', 'number')}${inp('odo', 'Odometer (km)', 'number')}</div>
     <label class="f" for="ae_notes">Notes</label><textarea id="ae_notes" rows="2">${esc(a.notes || '')}</textarea>
     ${isNew ? '' : `<label class="chk" style="margin-top:8px"><input type="checkbox" id="ae_off" ${a.active === false ? 'checked' : ''}> Sold or retired (hide from lists)</label>`}`,
-    [{ label: 'Cancel', run: d => isNew ? d.close() : openAsset(a.id) }, { label: 'Save', cls: 'primary', run: async d => {
+    [...(!isNew && isOwner(CX.people().find(x => x.id === me())) ? [{ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this unit for good (its work orders and inspections stay)', run: async d => { try { for (const f of ['photoId', 'pinkId', 'regDocId']) if (a[f]) await delFile(CX.backend, a[f], a[f + 'Parts']).catch(() => {}); await CX.backend.del('assets/' + a.id); d.close(); toast(`${a.unit} deleted`); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
+     { label: 'Cancel', run: d => isNew ? d.close() : openAsset(a.id) }, { label: 'Save', cls: 'primary', run: async d => {
       const v = k => $('#ae_' + k).value.trim(), data = {};
       for (const k of ['unit', 'cat', 'type', 'desc', 'year', 'make', 'model', 'color', 'vin', 'plate', 'reg', 'regExp', 'insExp', 'wr', 'loc', 'sup', 'svcDate', 'svcNext', 'notes']) data[k] = v(k);
       for (const k of ['svcNextHrs', 'hours', 'odo', 'gross', 'tare']) data[k] = v(k) === '' ? null : +v(k);
@@ -309,12 +310,13 @@ function printForm(list, single) {
   const d = dlg(single ? `Print ${list[0].unit}` : 'Print assets', `<p class="small muted" style="margin-top:0">${esc(what)}${single ? '' : ' (what’s showing now: pick a category or search first to narrow it)'}.</p>
     ${single ? '' : `<label class="chk"><input type="radio" name="apk" value="list" checked> A list (one line per asset)</label><label class="chk"><input type="radio" name="apk" value="cards"> Asset cards (one page per asset, with photo)</label>`}
     <div id="apOpts" ${single ? '' : 'hidden'}><label class="chk"><input type="checkbox" id="apHist"> Include full history (work orders, pre-use inspections, fuel, purchase orders, changes). Handy when selling a unit.</label>
-    <label class="chk"><input type="checkbox" id="apDocs"> Include the insurance pink card and registration (photos print; PDFs are noted)</label></div>`,
+    <label class="chk"><input type="checkbox" id="apDocs"> Include the insurance pink card and registration (photos print; PDFs are noted)</label>
+    <label class="chk"><input type="checkbox" id="apPkg"> Auditor package: also print every work order in full (repair request, work done, parts) with its maintenance checklist, one after another</label></div>`,
     [{ label: 'Cancel', run: dd => single ? openAsset(list[0].id) : dd.close() }, { label: 'Print', cls: 'primary', run: async dd => {
       const kind = single ? 'cards' : $$('[name="apk"]', dd).find(x => x.checked).value;
       if (kind === 'list') { printList(list); return dd.close(); }
       const btn = $$('.df button', dd).pop(); btn.disabled = true; btn.textContent = 'Getting it ready…';
-      try { await printCards(list, $('#apHist', dd).checked, $('#apDocs', dd).checked); } catch (e) { toast(errText(e), 'bad'); }
+      try { await printCards(list, $('#apHist', dd).checked || $('#apPkg', dd).checked, $('#apDocs', dd).checked, $('#apPkg', dd).checked); } catch (e) { toast(errText(e), 'bad'); }
       btn.disabled = false; btn.textContent = 'Print'; if (!single) dd.close(); }}]);
   $$('[name="apk"]', d).forEach(r => r.onchange = () => { $('#apOpts', d).hidden = $$('[name="apk"]', d).find(x => x.checked).value !== 'cards'; });
 }
@@ -326,18 +328,19 @@ function printList(list) {
       <td class="${a.regExp && ymdMs(a.regExp) < Date.now() ? 'red' : ''}">${esc(dd2(a.regExp))}</td><td class="${a.insExp && ymdMs(a.insExp) < Date.now() ? 'red' : ''}">${esc(dd2(a.insExp))}</td><td>${esc(dd2(a.svcNext))}${a.svcNextHrs ? ` / ${esc(a.svcNextHrs)} h` : ''}</td></tr>`).join('')}</tbody></table>` : ''; }).join('');
   printDoc('Asset list', `<section class="pg">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `${list.length} assets${A.st ? ' · ' + esc(A.st) : ''}`, co)}${body}</section>`, { landscape: true });
 }
-async function printCards(list, hist, docs) {
+async function printCards(list, hist, docs, pkg = false) {
   const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.write('<p style="font:14px system-ui;padding:20px">Getting the report ready…</p>');
   const co = CX.company ? CX.company() : {}, pages = [];
   for (const a of list) {
     const photo = a.photoId ? await fileData(a.photoId).catch(() => '') : '';
     const kv = FIELDS.map(([k, l]) => { let v = a[k]; if (['regExp', 'insExp', 'svcDate', 'svcNext'].includes(k)) v = dd2(v); else if (k === 'odo' && v != null) v = Number(v).toLocaleString() + ' km'; else if (k === 'hours' && v != null) v = v + ' h'; return v == null || v === '' ? '' : `<div><span>${esc(l)}:</span>${esc(v)}</div>`; }).join('');
-    let h = '';
+    let h = '', woPages = '';
     if (hist) {
       const [wos, pre] = await Promise.all([CX.backend.list('wos', [['assetId', '==', a.id]]).catch(() => CX.wos ? CX.wos(a.id) : []), CX.backend.list('preuse', [['assetId', '==', a.id]]).catch(() => [])]);
       const fuel = CX.fuel ? CX.fuel(a.id) : [], pos = (CX.pos ? CX.pos() : []).filter(p => p.assetId === a.id || (p.unit || '').toUpperCase() === a.unit), cost = p => +(p.recv ? p.recv.amount : p.total) || 0;
       wos.sort((x, y) => y.at - x.at); pre.sort((x, y) => y.at - x.at);
+      if (pkg && CX.woSheet) woPages = wos.slice().reverse().filter(x => x.status !== 'cancelled').map(x => `<section class="pg page">${CX.woSheet(x)}</section>`).join('');
       h = `<h2>Work orders (${wos.length})</h2>${wos.length ? (CX.woHTML ? wos.map(CX.woHTML).join('') : wos.map(x => `<div>${esc(x.no)} · ${esc(day(x.at))} · ${esc(x.title || '')}</div>`).join('')) : '<p class="muted">None.</p>'}
         <h2>Pre-use inspections (${pre.length})</h2>${pre.length ? `<table><thead><tr><th>Date</th><th>By</th><th>Result</th></tr></thead><tbody>${pre.slice(0, 200).map(r => `<tr><td>${esc(day(r.at))}</td><td>${esc(CX.pname(r.by) || r.by || '')}</td><td>${(r.fails || []).length ? `<span class="red">${r.fails.length} defect${r.fails.length === 1 ? '' : 's'}:</span> ${esc(r.fails.join(', '))}` : '<span class="ok">OK</span>'}</td></tr>`).join('')}</tbody></table>${pre.length > 200 ? `<p class="muted">…and ${pre.length - 200} older.</p>` : ''}` : '<p class="muted">None.</p>'}
         <h2>Fuel (${fuel.length} fills · ${fuel.reduce((t, f) => t + (+f.litres || 0), 0).toFixed(0)} L)</h2>${fuel.length ? `<table><thead><tr><th>Date</th><th class="n">Litres</th><th class="n">Odometer / hours</th><th>By</th></tr></thead><tbody>${fuel.slice(0, 60).map(f => `<tr><td>${esc(day(f.at))}</td><td class="n">${(+f.litres || 0).toFixed(1)}</td><td class="n">${esc(f.odo ?? f.hours ?? '')}</td><td>${esc(f.by || '')}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">None.</p>'}
@@ -349,7 +352,7 @@ async function printCards(list, hist, docs) {
       dc += `<h2>${esc(l)}</h2>${pdf ? '<p class="muted">On file as a PDF (open it from the asset in the app to print).</p>' : `<img class="docimg" src="${await fileData(a[f]).catch(() => '')}" alt="">`}`; }
     pages.push(`<section class="pg page">${header(`ASSET: ${a.unit}`, esc([assetLabel(a), a.cat].filter(Boolean).join(' · ')), co)}
       <div style="display:flex;gap:16px;align-items:flex-start">${photo ? `<img class="photo" src="${photo}" alt="">` : ''}<div style="flex:1"><div class="kv">${kv}</div></div></div>
-      ${a.gross && a.tare ? `<p>Payload capacity (gross − tare): <b>${(a.gross - a.tare).toLocaleString()} kg</b></p>` : ''}${a.notes ? `<h2>Notes</h2><p class="pre">${esc(a.notes)}</p>` : ''}${dc}${h}<p class="foot">${hist ? 'Full history included.' : ''}</p></section>`);
+      ${a.gross && a.tare ? `<p>Payload capacity (gross − tare): <b>${(a.gross - a.tare).toLocaleString()} kg</b></p>` : ''}${a.notes ? `<h2>Notes</h2><p class="pre">${esc(a.notes)}</p>` : ''}${dc}${h}<p class="foot">${pkg ? 'Auditor package: each work order follows on its own page.' : hist ? 'Full history included.' : ''}</p></section>` + woPages);
   }
   w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(list.length === 1 ? 'Asset ' + list[0].unit : 'Asset cards')}</title><style>${(await import('./printkit.js')).PCSS}</style></head><body>${pages.join('')}<script>window.onload=()=>setTimeout(()=>print(),600)<\/script></body></html>`);

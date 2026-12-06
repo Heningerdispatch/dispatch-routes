@@ -11,6 +11,11 @@ export const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;colo
   .r{width:24px;text-align:center}.r.on{background:#20412a;color:#fff;font-weight:700}.meta{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px 16px;margin:4px 0}.line{border-bottom:1px solid #999;height:22px}
   .sig{display:grid;grid-template-columns:1fr 1fr 1fr;gap:20px;margin-top:24px}.cols{columns:2;column-gap:18px}.cols table{break-inside:avoid;margin-bottom:8px}
   .photo{max-width:260px;max-height:200px;border:1px solid #dde3e8;border-radius:6px;object-fit:cover}.docimg{max-width:100%;max-height:420px;border:1px solid #dde3e8;margin:4px 0}
+  .bx{display:inline-block;width:15px;height:15px;border:1.5px solid #333;border-radius:2px;text-align:center;line-height:14px;font-size:10px;font-weight:700;vertical-align:middle}.bx.on{background:#20412a;border-color:#20412a;color:#fff}
+  .bxh{display:inline-block;width:15px;text-align:center;font-weight:700;font-size:10px}.ckb{display:inline-flex;gap:7px;flex:none}
+  .cklegend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 8px;font-size:11px}.cklegend .bx{width:13px;height:13px;line-height:12px}
+  .ckgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;align-items:start}.cksec{break-inside:avoid}.ckhead{display:flex;justify-content:space-between;align-items:center;background:#eef3ef;padding:3px 6px;border-bottom:2px solid #2f6b3a}
+  .ckrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #dde3e8;padding:4px 6px;min-height:20px}.wline{display:inline-block;width:150px;border-bottom:1px solid #999;height:12px}
   .foot{margin-top:14px;font-size:10px;color:#6b7a87}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;
 export const logoURL = () => new URL('logo.png', location.href).href;
 export const header = (title, sub, co = {}) => `<header><img src="${logoURL()}" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>

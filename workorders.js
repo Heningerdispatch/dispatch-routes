@@ -2,7 +2,7 @@
 // A work order starts from a crew report, a failed pre-use item, scheduled maintenance (service due) or the office/shop.
 // It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, and the office check.
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo } from './common.js';
-import { groupsCfg, groupOf } from './groups.js';
+import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
@@ -273,7 +273,7 @@ function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
   dlg(`Pre-use: ${x.unit}`, `<p>${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.job ? ' · ' + esc(x.job) : ''}${x.meter != null ? ' · ' + esc(x.meter + ' ' + x.meterKind) : ''}</p>
     <table class="t">${x.items.map(i => `<tr><td>${esc(i.t)}</td><td>${i.ok ? '✓' : i.ok === false ? '<b style="color:#b8323a">✗ defect</b>' : '<span class="muted">not ticked</span>'}</td></tr>`).join('')}</table>${x.imported ? `<p class="small muted">From Nektar${x.nPhotos ? ` · ${x.nPhotos} defect photo${x.nPhotos > 1 ? 's' : ''} in Nektar` : ''}</p>` : ''}
-    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, { label: 'Close' }]);
+    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, ...(isOwner(mePerson()) ? [{ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this inspection for good', run: async d => { try { await CX.backend.del('preuse/' + x.id); d.close(); toast('Inspection deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []), { label: 'Close' }]);
 }
 
 /* ---------- One work order ---------- */
@@ -307,6 +307,7 @@ export function openWO(id) {
   if (CX.app === 'crew') btns.push({ label: '‹ List', run: () => crewList() });
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
+  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good', run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
   if (shop && open && w.status !== 'done') btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
   if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
   if (w.status === 'done' && canCheck()) btns.push({ label: 'Office check ✓', cls: 'primary', run: () => upd(w, { status: 'closed', checked: { by: me(), at: Date.now() } }, 'Checked by office and closed') });
@@ -383,11 +384,16 @@ function finishForm(w) {
 /* ---------- Printing ---------- */
 const printWin = (title, html, opt) => printDoc(title, `<section class="pg">${html}</section>`, opt);
 const head = (t, sub) => header(t, sub);
+// Printed maintenance checklist: sections in two columns, a box for each rating (A B C D) to tick by hand, or filled in when done in the app.
 function checklistHTML(tplKey, ck) {
-  const tpl = MAINT[tplKey], r = (ck && ck.r) || {};
-  return `<h2>${esc(tpl.name)}</h2><p style="margin:2px 0 6px">${RATINGS.map(([k, l]) => `<b>${k}</b> ${esc(l)}`).join(' &nbsp; ')}</p><div class="cols">${tpl.sections.map(([sec, items], si) => `<table><thead><tr><th>${esc(sec)}</th>${RATINGS.map(([k]) => `<th class="r">${k}</th>`).join('')}</tr></thead><tbody>
-    ${items.map((it, ii) => `<tr><td>${esc(it)}</td>${RATINGS.map(([k]) => `<td class="r ${r[si + '.' + ii] === k ? 'on' : ''}">${r[si + '.' + ii] === k ? k : ''}</td>`).join('')}</tr>`).join('')}</tbody></table>`).join('')}
-    <table><thead><tr><th>Other items</th>${RATINGS.map(([k]) => `<th class="r">${k}</th>`).join('')}</tr></thead><tbody>${[...((ck && ck.misc) || []), ...Array(Math.max(0, 5 - ((ck && ck.misc) || []).length)).fill(null)].map(m => `<tr><td>${m ? esc(m.t) : '&nbsp;'}</td>${RATINGS.map(([k]) => `<td class="r ${m && m.v === k ? 'on' : ''}">${m && m.v === k ? k : ''}</td>`).join('')}</tr>`).join('')}</tbody></table></div>
+  const tpl = MAINT[tplKey], r = (ck && ck.r) || {}, misc = (ck && ck.misc) || [];
+  const boxes = v => `<span class="ckb">${RATINGS.map(([k]) => `<span class="bx ${v === k ? 'on' : ''}">${v === k ? k : ''}</span>`).join('')}</span>`;
+  return `<h2>${esc(tpl.name)}</h2>
+    <div class="cklegend">${RATINGS.map(([k, l]) => `<span><span class="bx on">${k}</span> ${esc(l)}</span>`).join('')}</div>
+    <div class="ckgrid">${tpl.sections.map(([sec, items], si) => `<div class="cksec"><div class="ckhead"><b>${esc(sec)}</b><span class="ckb">${RATINGS.map(([k]) => `<span class="bxh">${k}</span>`).join('')}</span></div>
+      ${items.map((it, ii) => `<div class="ckrow"><span>${esc(it)}</span>${boxes(r[si + '.' + ii])}</div>`).join('')}</div>`).join('')}
+      <div class="cksec"><div class="ckhead"><b>Other items</b><span class="ckb">${RATINGS.map(([k]) => `<span class="bxh">${k}</span>`).join('')}</span></div>
+      ${[...misc, ...Array(Math.max(0, 4 - misc.length)).fill(null)].map(m => `<div class="ckrow"><span>${m ? esc(m.t) : '<span class="wline"></span>'}</span>${boxes(m && m.v)}</div>`).join('')}</div></div>
     ${ck && ck.notes ? `<p><b>Checklist notes:</b> ${esc(ck.notes)}</p>` : ''}`;
 }
 // A work order with its checklist (filled in, or blank to fill by hand), or a blank checklist on its own.
@@ -397,8 +403,12 @@ export function printSheet(w, blankTpl) {
     return printWin(tpl.name, head(tpl.name, 'Work order # ________ &nbsp; Unit # ________') + `<div class="meta"><div>Date of inspection: ________</div><div>Hours: ________</div><div>Odometer: ________</div><div>Inspected by: ____________</div><div>Target date for repairs: ________</div><div></div></div>`
       + checklistHTML(blankTpl, null) + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="sig"><div>Back in service date: ________</div><div>Operational status: ____________</div><div>Signature: ____________</div></div>`);
   }
+  printWin(w.no, woSheetHTML(w, true));
+}
+// One work order on its own page(s): problem, repairs, parts, record of work, checklist (blank boxes if not done yet when blankCk), sign-off.
+export function woSheetHTML(w, blankCk = false) {
   const a = assetById(w.assetId), pos = allPOs().filter(p => p.woId === w.id), tplKey = (w.check && w.check.tpl) || maintFor(a);
-  printWin(w.no, head(`Work order ${w.no}`, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · ${esc((WO_ST[w.status] || [w.status])[0])}`)
+  return (head(`Work order ${w.no}`, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · ${esc((WO_ST[w.status] || [w.status])[0])}`)
     + `<div class="meta"><div><b>Kind:</b> ${esc(KIND[w.kind] || '')}</div><div><b>Priority:</b> ${esc((PRI[w.pri] || [''])[0])}</div><div><b>From:</b> ${esc(SRC[w.src] || '')}</div>
       <div><b>Opened:</b> ${esc(day(w.at))} by ${esc(pn(w.by))}</div><div><b>Assigned to:</b> ${esc(w.tech ? pn(w.tech) : '____________')}</div><div><b>Target date:</b> ${esc(w.due ? day(ymdMs(w.due)) : '________')}</div>
       <div><b>Serial / VIN:</b> ${esc(a && a.vin || '')}</div><div><b>Plate:</b> ${esc(a && a.plate || '')}</div><div><b>${a && a.cat === 'Trucks' ? 'Odometer' : 'Hours'}:</b> ${esc((a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '________')}</div></div>
@@ -407,8 +417,8 @@ export function printSheet(w, blankTpl) {
     <h2>Parts</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th>Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td>$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}${pos.length ? '' : '<tr><td>&nbsp;</td><td></td><td></td><td></td></tr><tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'}</tbody></table>
     <h2>Record of work</h2>${w.work ? `<p>${esc(w.work.notes)}</p><div class="meta"><div>Tech hours: ${esc(w.work.tech ?? '')}</div><div>${a && a.cat === 'Trucks' ? 'Km' : 'Hours'}: ${esc(w.work.meter ?? '')}</div><div>Back in service: ${esc(w.work.astat)} · ${esc(day(w.work.at))}</div></div>`
       : '<div class="line"></div><div class="line"></div><div class="meta" style="margin-top:6px"><div>Tech hours: ________</div><div>Hours / km: ________</div><div>Next service: ________</div></div>'}
-    ${checklistHTML(tplKey, w.check)}
-    <div class="sig"><div>Mechanic: ____________</div><div>Back in service: ${esc(w.work ? day(w.work.at) : '________')}</div><div>Office check: ${esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '____________')}</div></div>`);
+    ${w.check || blankCk ? checklistHTML(tplKey, w.check) : ''}
+    <div class="sig"><div>Mechanic: ${esc(w.work && w.work.by ? pn(w.work.by) : '') || '____________'}</div><div>Back in service: ${esc(w.work ? day(w.work.at) : '________')}</div><div>Office check: ${esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '____________')}</div></div>`);
 }
 function printPreuseBlank() {
   printWin('Pre-use inspection', head('Pre-use inspection', 'Unit # ________ &nbsp; Date ________ &nbsp; Operator ____________') + `<div class="meta"><div>Job / location: ________</div><div>Hours: ________</div><div>Odometer: ________</div></div>
