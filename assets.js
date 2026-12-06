@@ -194,19 +194,19 @@ const wireRows = root => $$('[data-asset]', root).forEach(b => b.onclick = () =>
 
 /* ---------- One asset ---------- */
 const FIELDS = [['unit', 'Unit #'], ['cat', 'Category'], ['type', 'Type'], ['desc', 'Description'], ['year', 'Year'], ['make', 'Make'], ['model', 'Model'], ['color', 'Colour'], ['vin', 'Serial / VIN'],
-  ['plate', 'Licence plate'], ['reg', 'Registration #'], ['regExp', 'Registration expiry'], ['insExp', 'Insurance expiry'], ['wr', 'W&R #'], ['loc', 'Location'], ['sup', 'Supervisor'],
+  ['plate', 'Licence plate'], ['gross', 'Gross weight (GVWR, kg)'], ['tare', 'Tare weight (kg)'], ['reg', 'Registration #'], ['regExp', 'Registration expiry'], ['insExp', 'Insurance expiry'], ['wr', 'W&R #'], ['loc', 'Location'], ['sup', 'Supervisor'],
   ['svcDate', 'Last service'], ['svcNext', 'Next service date'], ['svcNextHrs', 'Next service at hours'], ['hours', 'Hours'], ['odo', 'Odometer (km)'], ['nektarNo', 'Nektar asset #']];
 export function openAsset(id) {
   const a = A.list.find(x => x.id === id); if (!a) return;
   const ed = canEdit(), pos = (CX.pos ? CX.pos() : []).filter(p => p.assetId === a.id || (p.unit || '').toUpperCase() === a.unit);
-  const val = k => k === 'regExp' || k === 'insExp' || k === 'svcDate' || k === 'svcNext' ? (a[k] ? day(ymdMs(a[k])) : '') : k === 'odo' && a[k] != null ? Number(a[k]).toLocaleString() : a[k] ?? '';
+  const val = k => (k === 'gross' || k === 'tare') && a[k] != null ? Number(a[k]).toLocaleString() + ' kg' : k === 'regExp' || k === 'insExp' || k === 'svcDate' || k === 'svcNext' ? (a[k] ? day(ymdMs(a[k])) : '') : k === 'odo' && a[k] != null ? Number(a[k]).toLocaleString() : a[k] ?? '';
   const d = dlg(`${a.unit} · ${assetLabel(a)}`, `<div>${a.status ? tag(STATUS[a.status] || 'grey', a.status) : ''}${alertsOf(a).filter(x => !STATUS[x[1]]).map(x => tag(x[0], x[1])).join('')}</div>
     ${ed ? `<div class="card" style="padding:10px;margin-top:8px"><div class="two"><div><label class="f" for="aqS">Status</label><select id="aqS">${['', ...Object.keys(STATUS)].map(s => `<option value="${esc(s)}" ${s === (a.status || '') ? 'selected' : ''}>${esc(s || '–')}</option>`).join('')}</select></div>
       <div><label class="f" for="aqH">${a.cat === 'Trucks' ? 'Odometer (km)' : 'Hours'}</label><input id="aqH" type="number" inputmode="decimal" step="any" value="${esc(a.cat === 'Trucks' ? a.odo ?? '' : a.hours ?? '')}"></div></div>
       <label class="f" for="aqN">Note (what’s wrong, what was done)</label><input id="aqN"><button class="btn sm primary" id="aqGo" type="button" style="margin-top:6px">Save update</button></div>` : ''}
     ${docsCard(a, ed)}
     <table class="t" style="margin-top:8px"><tbody>${FIELDS.filter(([k]) => val(k) !== '').map(([k, l]) => `<tr><td class="muted small">${esc(l)}</td><td>${esc(val(k))}</td></tr>`).join('')}</tbody></table>
-    ${a.notes ? `<p><b>Notes:</b> ${esc(a.notes)}</p>` : ''}
+    ${a.gross && a.tare ? `<p class="small">Payload capacity (gross − tare): <b>${(a.gross - a.tare).toLocaleString()} kg</b></p>` : ''}${a.notes ? `<p><b>Notes:</b> ${esc(a.notes)}</p>` : ''}
     ${CX.wos ? (() => { const ws = CX.wos(a.id); return `<h3>Work orders (${ws.length})</h3>${ws.length ? `<table class="t">${ws.slice(0, 20).map(w => `<tr><td><button class="link" data-awo="${w.id}" type="button">${esc(w.no)}</button></td><td>${esc(day(w.at))}</td><td>${esc(w.title || '')}</td><td>${esc(w.status)}</td></tr>`).join('')}</table>` : '<p class="small muted">None yet.</p>'}
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0"><button class="btn sm" data-anew="report" type="button">Report a problem</button>${ed ? '<button class="btn sm" data-anew="wo" type="button">+ Work order</button><button class="btn sm" data-anew="sched" type="button">+ Scheduled service</button>' : ''}<button class="btn sm" data-anew="pre" type="button">Pre-use inspection</button><button class="btn sm" data-anew="print" type="button">Print blank checklist</button></div>`; })() : ''}
     ${CX.fuel ? (() => { const fs = CX.fuel(a.id), L = fs.reduce((t, f) => t + (+f.litres || 0), 0); return fs.length ? `<h3>Fuel (${fs.length} fills · ${L.toFixed(0)} L)</h3><table class="t">${fs.slice(0, 8).map(f => `<tr><td>${esc(day(f.at))}</td><td>${(+f.litres || 0).toFixed(1)} L</td><td>${f.odo != null ? Number(f.odo).toLocaleString() + ' km' : f.hours != null ? f.hours + ' h' : ''}</td><td class="small">${esc(f.by || '')}</td></tr>`).join('')}</table>` : ''; })() : ''}
@@ -232,14 +232,14 @@ function editAsset(a) {
   const isNew = !a; a = a || { cat: CATS[0], status: 'Operational', active: true };
   const inp = (k, l, type = 'text') => `<div><label class="f" for="ae_${k}">${esc(l)}</label><input id="ae_${k}" type="${type}" ${type === 'number' ? 'step="any" inputmode="decimal"' : ''} value="${esc(a[k] ?? '')}"></div>`;
   dlg(isNew ? 'Add asset' : `Edit ${a.unit}`, `<div class="two">${inp('unit', 'Unit #')}<div><label class="f" for="ae_cat">Category</label><select id="ae_cat">${CATS.map(c => `<option ${c === a.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
-    ${inp('type', 'Type')}${inp('desc', 'Description')}${inp('year', 'Year')}${inp('make', 'Make')}${inp('model', 'Model')}${inp('color', 'Colour')}${inp('vin', 'Serial / VIN')}${inp('plate', 'Licence plate')}${inp('reg', 'Registration #')}${inp('regExp', 'Registration expiry', 'date')}${inp('insExp', 'Insurance expiry', 'date')}
+    ${inp('type', 'Type')}${inp('desc', 'Description')}${inp('year', 'Year')}${inp('make', 'Make')}${inp('model', 'Model')}${inp('color', 'Colour')}${inp('vin', 'Serial / VIN')}${inp('plate', 'Licence plate')}${inp('gross', 'Gross weight / GVWR (kg)', 'number')}${inp('tare', 'Tare weight (kg)', 'number')}${inp('reg', 'Registration #')}${inp('regExp', 'Registration expiry', 'date')}${inp('insExp', 'Insurance expiry', 'date')}
     ${inp('wr', 'W&R #')}${inp('loc', 'Location')}${inp('sup', 'Supervisor')}${inp('svcDate', 'Last service', 'date')}${inp('svcNext', 'Next service date', 'date')}${inp('svcNextHrs', 'Next service at hours', 'number')}${inp('hours', 'Hours', 'number')}${inp('odo', 'Odometer (km)', 'number')}</div>
     <label class="f" for="ae_notes">Notes</label><textarea id="ae_notes" rows="2">${esc(a.notes || '')}</textarea>
     ${isNew ? '' : `<label class="chk" style="margin-top:8px"><input type="checkbox" id="ae_off" ${a.active === false ? 'checked' : ''}> Sold or retired (hide from lists)</label>`}`,
     [{ label: 'Cancel', run: d => isNew ? d.close() : openAsset(a.id) }, { label: 'Save', cls: 'primary', run: async d => {
       const v = k => $('#ae_' + k).value.trim(), data = {};
       for (const k of ['unit', 'cat', 'type', 'desc', 'year', 'make', 'model', 'color', 'vin', 'plate', 'reg', 'regExp', 'insExp', 'wr', 'loc', 'sup', 'svcDate', 'svcNext', 'notes']) data[k] = v(k);
-      for (const k of ['svcNextHrs', 'hours', 'odo']) data[k] = v(k) === '' ? null : +v(k);
+      for (const k of ['svcNextHrs', 'hours', 'odo', 'gross', 'tare']) data[k] = v(k) === '' ? null : +v(k);
       data.unit = data.unit.toUpperCase(); if (!data.unit) return toast('Unit # is needed', 'bad');
       if (A.list.some(x => x.unit === data.unit && x.id !== a.id)) return toast(`${data.unit} is already used`, 'bad');
       if (!isNew) { data.active = !$('#ae_off').checked; if (!data.active) data.status = 'Sold / retired'; }
@@ -349,7 +349,7 @@ async function printCards(list, hist, docs) {
       dc += `<h2>${esc(l)}</h2>${pdf ? '<p class="muted">On file as a PDF (open it from the asset in the app to print).</p>' : `<img class="docimg" src="${await fileData(a[f]).catch(() => '')}" alt="">`}`; }
     pages.push(`<section class="pg page">${header(`ASSET: ${a.unit}`, esc([assetLabel(a), a.cat].filter(Boolean).join(' · ')), co)}
       <div style="display:flex;gap:16px;align-items:flex-start">${photo ? `<img class="photo" src="${photo}" alt="">` : ''}<div style="flex:1"><div class="kv">${kv}</div></div></div>
-      ${a.notes ? `<h2>Notes</h2><p class="pre">${esc(a.notes)}</p>` : ''}${dc}${h}<p class="foot">${hist ? 'Full history included.' : ''}</p></section>`);
+      ${a.gross && a.tare ? `<p>Payload capacity (gross − tare): <b>${(a.gross - a.tare).toLocaleString()} kg</b></p>` : ''}${a.notes ? `<h2>Notes</h2><p class="pre">${esc(a.notes)}</p>` : ''}${dc}${h}<p class="foot">${hist ? 'Full history included.' : ''}</p></section>`);
   }
   w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(list.length === 1 ? 'Asset ' + list[0].unit : 'Asset cards')}</title><style>${(await import('./printkit.js')).PCSS}</style></head><body>${pages.join('')}<script>window.onload=()=>setTimeout(()=>print(),600)<\/script></body></html>`);

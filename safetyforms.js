@@ -636,7 +636,7 @@ const COR_ROWS = [
   ['meet', 'Safety meetings held'], ['meetAtt', 'Safety meeting attendees'], ['nTool', 'Toolbox meetings in Nektar'],
   ['inc', 'Incident reports (all)'], ['near', 'Near misses'], ['loss', 'Loss incidents (injury, time, equipment or property)'], ['firstAid', 'First aid cases'], ['medical', 'Medical aid (doctor, clinic, ambulance or hospital)'],
   ['veh', 'Vehicle accidents'], ['refuse', 'Work refusals'], ['harass', 'Harassment or violence reports'], ['illness', 'Occupational illness'],
-  ['siteInsp', 'Work site inspections'], ['hlPre', 'Pre-use inspections (Fleet & Shop)'], ['drill', 'Emergency response drills'],
+  ['siteInsp', 'Work site inspections'], ['hlPre', 'Pre-use inspections (Fleet & Shop)'], ['hlPreDef', '…with defects found'], ['hlPreFix', '…defects fixed (work order done)'], ['drill', 'Emergency response drills'],
   ['orient', 'Worker orientations'], ['orientNew', '…of which new hires'], ['quiz', 'Safety training quizzes passed'], ['fha', 'Formal hazard assessments'], ['caOpen', 'Corrective / action items raised'], ['caDone', 'Corrective / action items completed'], ['visitor', 'Visitors signed in']];
 function corLocal(from, to, ext) {
   const o = {}, add = (k, n = 1) => { o[k] = (o[k] || 0) + n; }, inR = k => k && k >= from && k <= to;
@@ -650,7 +650,7 @@ function corLocal(from, to, ext) {
     if (r.type === 'site') add('siteInsp'); if (r.type === 'drill') add('drill'); if (r.type === 'fha') add('fha'); if (r.type === 'visitor') add('visitor');
     if (r.type === 'orient') { add('orient'); if (d.ttype === 'New hire training') add('orientNew'); } });
   quizState.results.forEach(q => { if (q.passed && inR(new Date(q.at).toISOString().slice(0, 10))) add('quiz'); });
-  if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) add('hlPre'); }); }
+  if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } }); }
   return o;
 }
 const COR = { preset: 'ytd', from: '', to: '', ext: null, extKey: '', busy: false };

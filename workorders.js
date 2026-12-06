@@ -7,7 +7,7 @@ import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc } from './printkit.js';
-import { CATS, assetPapers } from './assets.js';
+import { CATS, assetPapers, alertsOf } from './assets.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -273,7 +273,7 @@ function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
   dlg(`Pre-use: ${x.unit}`, `<p>${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.job ? ' · ' + esc(x.job) : ''}${x.meter != null ? ' · ' + esc(x.meter + ' ' + x.meterKind) : ''}</p>
     <table class="t">${x.items.map(i => `<tr><td>${esc(i.t)}</td><td>${i.ok ? '✓' : i.ok === false ? '<b style="color:#b8323a">✗ defect</b>' : '<span class="muted">not ticked</span>'}</td></tr>`).join('')}</table>${x.imported ? `<p class="small muted">From Nektar${x.nPhotos ? ` · ${x.nPhotos} defect photo${x.nPhotos > 1 ? 's' : ''} in Nektar` : ''}</p>` : ''}
-    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: 'Close' }]);
+    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, { label: 'Close' }]);
 }
 
 /* ---------- One work order ---------- */
@@ -420,12 +420,14 @@ function printPreuseBlank() {
 export function preTab(p) {
   const rows = W.pre;
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Pre-use inspections</h2><p class="small muted" style="margin:2px 0 0">Done on the HL crew app (🔧 button) before each unit is used. Defects open a work order by themselves. Last 45 days; older ones are in Reports.</p></div>
-      <button class="btn primary" type="button" id="ptNew">+ Pre-use inspection</button></div>
+      <div class="row" style="gap:6px"><button class="btn" type="button" id="ptRpt">🖨 Reports</button><button class="btn primary" type="button" id="ptNew">+ Pre-use inspection</button></div></div>
     ${rows.length ? `<div class="tscroll" style="margin-top:10px"><table class="t"><thead><tr><th>When</th><th>Unit</th><th>Checklist</th><th>By</th><th>Result</th><th>Work order</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td style="white-space:nowrap">${esc(new Date(r.at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td><b>${esc(r.unit || '')}</b></td><td>${esc((PREUSE[r.kind] || [r.kind])[0] || '')}</td><td>${esc(pn(r.by))}</td>
+      ${rows.map(r => `<tr><td style="white-space:nowrap">${esc(new Date(r.at).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</td><td><b>${esc(r.unit || '')}</b></td><td>${esc((PREUSE[r.kind] || [r.kind])[0] || '')} <button class="link small" type="button" data-ptp="${r.id}">🖨</button></td><td>${esc(pn(r.by))}</td>
         <td>${(r.fails || []).length ? `<span class="tag red">⚠️ ${r.fails.length} defect${r.fails.length === 1 ? '' : 's'}</span> <span class="small">${esc(r.fails.join(', '))}</span>` : r.status && r.status !== 'Operational' ? `<span class="tag amber">${esc(r.status)}</span>` : '<span class="tag green">✓ OK</span>'}</td>
         <td>${r.woId ? `<button class="link" type="button" data-ptwo="${r.woId}">WO ${esc(String(r.woNo || ''))}</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="muted small">No pre-use inspections in the last 45 days.</p>'}</div>`;
   $('#ptNew', p).onclick = () => preuseForm();
+  $('#ptRpt', p).onclick = () => preReportForm();
+  $$('[data-ptp]', p).forEach(b => b.onclick = () => { const r = W.pre.find(x => x.id === b.dataset.ptp); if (r) printInspection(r); });
   $$('[data-ptwo]', p).forEach(b => b.onclick = () => openWO(b.dataset.ptwo));
 }
 
@@ -473,3 +475,130 @@ export function woReportForm() {
     } }]);
   $('#wrP', d).onchange = () => { $('#wrC', d).hidden = $('#wrP', d).value !== 'c'; };
 }
+
+/* ---------- Pre-trip (pre-use) reports ---------- */
+const who = by => (CX.pname && CX.pname(by)) || by || '';
+const preDefects = r => (r.fails || []).length ? r.fails : (r.defects && !/^(none|n\/?a|no|nil|-)$/i.test(r.defects.trim()) && r.status && r.status !== 'Operational' ? [r.defects] : []);
+const tplName = r => (PREUSE[r.kind] || [r.kind || 'Pre-use'])[0];
+const woOf = r => r.woId ? W.wos.find(w => w.id === r.woId) : null;
+const dLong = k => k ? new Date(ymdMs(k)).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
+function preSheetHTML(r) {
+  const a = assetById(r.assetId), w = woOf(r), def = preDefects(r);
+  return `<section class="pg page">${head('PRE-USE INSPECTION', `${esc(r.unit || '')} · ${esc(a ? assetLabel(a) : '')} · ${esc(dLong(r.day))}`)}
+    <div class="meta"><div><b>Date / time:</b> ${esc(dLong(r.day))}${r.imported ? '' : ' ' + esc(t12(r.at))}</div><div><b>Operator:</b> ${esc(who(r.by))}</div><div><b>${r.meterKind === 'km' ? 'Odometer' : 'Hours'}:</b> ${esc(r.meter ?? '')}</div>
+      <div><b>Checklist:</b> ${esc(tplName(r))}</div><div><b>Job / location:</b> ${esc(r.job || '')}</div><div><b>Serial / VIN:</b> ${esc(a && a.vin || '')}</div></div>
+    <table><thead><tr><th>Item</th><th class="r">✓</th><th class="r">✗</th></tr></thead><tbody>${(r.items || []).map(i => `<tr><td>${esc(i.t)}</td><td class="r ${i.ok === true ? 'on' : ''}">${i.ok === true ? '✓' : ''}</td><td class="r" style="${i.ok === false ? 'background:#a2410f;color:#fff;font-weight:700' : ''}">${i.ok === false ? '✗' : ''}</td></tr>`).join('')}</tbody></table>
+    <h2>Defects</h2><p class="pre">${def.length ? esc((r.fails || []).join(', ') + (r.defects ? (r.fails && r.fails.length ? ' · ' : '') + r.defects : '')) : 'None reported.'}</p>
+    <div class="meta"><div><b>Operational status:</b> <span class="${r.status && r.status !== 'Operational' ? 'red' : 'ok'}">${esc(r.status || 'Operational')}</span></div><div><b>Work order:</b> ${esc(r.woNo || '')}${w ? ' · ' + esc((WO_ST[w.status] || [w.status])[0]) : ''}</div><div>${r.imported ? '<span class="muted">From Nektar</span>' : ''}</div></div></section>`;
+}
+export function printInspection(r) { printDoc(`Pre-use ${r.unit} ${r.day}`, preSheetHTML(r)); }
+async function preIn(from, to) { const rs = await CX.backend.list('preuse', [['day', '>=', from], ['day', '<=', to]]); return rs.sort((a, b) => a.at - b.at); }
+export function preReportForm() {
+  const t = new Date(), k = d => ymd(d), units = assetList().filter(a => a.active !== false);
+  const d = dlg('Pre-use inspection reports', `<label class="f" for="prK">Report</label><select id="prK">
+      <option value="sum">Summary: by unit, by operator, totals (the main COR report)</option><option value="def">Defect follow-up: each defect, its work order and days to fix</option>
+      <option value="day">Daily packet: every inspection in full, one page each</option><option value="unit">Unit history: one unit, one line per inspection</option>
+      <option value="late">Not inspected lately: active units with no recent pre-use</option></select>
+    <div id="prRange"><div class="two"><div><label class="f" for="prP">Period</label><select id="prP"><option value="d">Today</option><option value="w">Last 7 days</option><option value="m" selected>This month</option><option value="m3">Last 3 months</option><option value="y">Year to date</option><option value="12">Last 12 months</option><option value="c">Pick dates</option></select></div>
+      <div><label class="f" for="prC">Category</label><select id="prC"><option value="">All categories</option>${CATS.map(c => `<option>${esc(c)}</option>`).join('')}</select></div></div>
+      <div class="two" id="prCd" hidden><div><label class="f" for="prF">From</label><input type="date" id="prF" value="${k(new Date(t.getFullYear(), t.getMonth(), 1))}"></div><div><label class="f" for="prT">To</label><input type="date" id="prT" value="${k(t)}"></div></div></div>
+    <div id="prUnit" hidden><label class="f" for="prU">Unit</label><select id="prU">${units.map(a => `<option value="${a.id}">${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select></div>
+    <div id="prLate" hidden><label class="f" for="prN">No pre-use in the last</label><select id="prN"><option>7</option><option selected>14</option><option>30</option></select> days</div>
+    <p class="small muted" id="prHint">A single inspection prints from the Pre-use inspections page (tap one, then Print).</p>`,
+    [{ label: 'Cancel' }, { label: 'Print', cls: 'primary', run: async dd => {
+      const kind = $('#prK').value, p = $('#prP').value, cat = $('#prC').value;
+      const from = p === 'd' ? k(t) : p === 'w' ? k(new Date(Date.now() - 6 * DAY)) : p === 'm' ? k(new Date(t.getFullYear(), t.getMonth(), 1)) : p === 'm3' ? k(new Date(t.getFullYear(), t.getMonth() - 2, 1)) : p === 'y' ? `${t.getFullYear()}-01-01` : p === '12' ? k(new Date(t.getFullYear() - 1, t.getMonth(), t.getDate() + 1)) : $('#prF').value;
+      const to = p === 'c' ? $('#prT').value : k(t), btn = $$('.df button', dd).pop(); btn.disabled = true; btn.textContent = 'Getting it ready…';
+      try { await runPreReport(kind, from, to, cat, $('#prU').value, +$('#prN').value); dd.close(); } catch (e) { toast(errText(e), 'bad'); btn.disabled = false; btn.textContent = 'Print'; }
+    } }]);
+  const sync = () => { const v = $('#prK', d).value; $('#prRange', d).hidden = v === 'late'; $('#prUnit', d).hidden = v !== 'unit'; $('#prLate', d).hidden = v !== 'late'; $('#prCd', d).hidden = $('#prP', d).value !== 'c'; $('#prC', d).disabled = v === 'unit'; };
+  $('#prK', d).onchange = sync; $('#prP', d).onchange = sync; sync();
+}
+async function runPreReport(kind, from, to, cat, unitId, days) {
+  const inCat = r => !cat || ((assetById(r.assetId) || {}).cat === cat), range = `${esc(dLong(from))}${from !== to ? ' to ' + esc(dLong(to)) : ''}${cat ? ' · ' + esc(cat) : ''}`;
+  const pg = (t, sub, body, opt) => printDoc(t, `<section class="pg">${head(t.toUpperCase(), sub)}${body}</section>`, opt);
+  if (kind === 'late') {
+    const since = k2(Date.now() - days * DAY), rs = await preIn(k2(Date.now() - 400 * DAY), k2(Date.now()));
+    const last = {}; rs.forEach(r => { if (!last[r.assetId] || r.at > last[r.assetId].at) last[r.assetId] = r; });
+    const L = assetList().filter(a => a.active !== false && !['On Hold', 'Sold / retired'].includes(a.status)).filter(a => !last[a.id] || last[a.id].day < since).sort((a, b) => ((last[a.id] || {}).day || '').localeCompare((last[b.id] || {}).day || ''));
+    return pg('Units not inspected lately', `No pre-use inspection in the last ${days} days · ${L.length} units (on hold and retired units left out)`, `<table><thead><tr><th>Unit</th><th>Asset</th><th>Category</th><th>Status</th><th>Last pre-use</th><th>By</th></tr></thead><tbody>
+      ${L.map(a => { const r = last[a.id]; return `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td>${esc(a.cat || '')}</td><td>${esc(a.status || '')}</td><td>${r ? esc(dLong(r.day)) : '<span class="red">Never</span>'}</td><td>${r ? esc(who(r.by)) : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Every active unit has a recent pre-use inspection.</td></tr>'}</tbody></table>
+      <p class="muted">Seasonal units (e.g. mowers in winter) will show here; put them On Hold to leave them out.</p>`);
+  }
+  if (kind === 'unit') {
+    const a = assetById(unitId); if (!a) throw new Error('Pick a unit');
+    const rs = (await CX.backend.list('preuse', [['assetId', '==', a.id]])).filter(r => r.day >= from && r.day <= to).sort((x, y) => x.at - y.at);
+    return pg(`Pre-use history: ${a.unit}`, `${esc(assetLabel(a))} · ${esc(dLong(from))} to ${esc(dLong(to))} · ${rs.length} inspections`, `<table><thead><tr><th>Date</th><th>Operator</th><th class="n">${a.cat === 'Trucks' ? 'Km' : 'Hours'}</th><th>Result</th><th>Defects</th><th>Work order</th></tr></thead><tbody>
+      ${rs.map(r => { const def = preDefects(r), w = woOf(r); return `<tr><td>${esc(dLong(r.day))}</td><td>${esc(who(r.by))}</td><td class="n">${esc(r.meter ?? '')}</td><td>${def.length ? `<span class="red">${esc(r.status || 'Defects')}</span>` : '<span class="ok">OK</span>'}</td><td>${esc(def.join(', '))}${r.defects && (r.fails || []).length ? ' · ' + esc(r.defects) : ''}</td><td>${esc(r.woNo || '')}${w ? ' · ' + esc((WO_ST[w.status] || [w.status])[0]) : ''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">None in this period.</td></tr>'}</tbody></table>`);
+  }
+  const rs = (await preIn(from, to)).filter(inCat);
+  if (kind === 'day') {
+    if (!rs.length) throw new Error('No inspections in that period');
+    if (rs.length > 300) throw new Error(`${rs.length} inspections is too many to print at once. Pick a shorter period or one category.`);
+    return printDoc('Pre-use inspections', rs.map(preSheetHTML).join(''));
+  }
+  if (kind === 'def') {
+    const rows = rs.filter(r => preDefects(r).length);
+    return pg('Pre-use defect follow-up', `${range} · ${rows.length} inspections with defects`, `<table><thead><tr><th>Date</th><th>Unit</th><th>Found by</th><th>Defects</th><th>Status reported</th><th>Work order</th><th>WO status</th><th>Fixed</th><th class="n">Days to fix</th></tr></thead><tbody>
+      ${rows.map(r => { const w = woOf(r), fixed = w && w.work ? w.work.at : null, dd = fixed ? Math.max(0, Math.round((fixed - r.at) / DAY)) : null, open = w && isOpen(w);
+        return `<tr><td>${esc(dLong(r.day))}</td><td><b>${esc(r.unit)}</b></td><td>${esc(who(r.by))}</td><td>${esc(preDefects(r).join(', '))}${r.defects && (r.fails || []).length ? `<div class="muted">${esc(r.defects)}</div>` : ''}</td><td>${esc(r.status || '')}</td><td>${esc(r.woNo || (r.imported ? 'Nektar' : ''))}</td>
+          <td class="${open ? 'red' : ''}">${w ? esc((WO_ST[w.status] || [w.status])[0]) : r.woNo ? '' : '<span class="muted">No work order</span>'}</td><td>${fixed ? esc(day(fixed)) : ''}</td><td class="n">${dd ?? ''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">No defects found in this period.</td></tr>'}</tbody></table>
+      ${(() => { const f = rows.map(r => { const w = woOf(r); return w && w.work ? (w.work.at - r.at) / DAY : null; }).filter(x => x != null); const open = rows.filter(r => { const w = woOf(r); return w && isOpen(w); }).length;
+        const nw = rows.filter(r => !woOf(r)).length;
+        return rows.length ? `<p><b>${rows.length - open - nw}</b> of ${rows.length} fixed through a work order${nw ? ` · ${nw} with no work order linked (e.g. from Nektar, or fixed on the spot)` : ''}${f.length ? ` · average <b>${(f.reduce((a, b) => a + b, 0) / f.length).toFixed(1)} days</b> to fix` : ''}${open ? ` · <span class="red">${open} still open</span>` : ''}.</p>` : ''; })()}`, { landscape: true });
+  }
+  // Summary
+  const byU = {}, byP = {}; rs.forEach(r => { const u = byU[r.assetId] = byU[r.assetId] || { r: [], days: new Set() }; u.r.push(r); u.days.add(r.day); const pk = who(r.by) || '—'; byP[pk] = byP[pk] || { n: 0, def: 0, units: new Set() }; byP[pk].n++; if (preDefects(r).length) byP[pk].def++; byP[pk].units.add(r.unit); });
+  const def = rs.filter(r => preDefects(r).length), openDef = def.filter(r => { const w = woOf(r); return w && isOpen(w); }).length, noWO = def.filter(r => !woOf(r)).length, fixedN = def.length - openDef - noWO;
+  const units = Object.entries(byU).map(([id, u]) => ({ a: assetById(id), unit: u.r[0].unit, ...u })).sort((x, y) => String(x.unit).localeCompare(String(y.unit), undefined, { numeric: true }));
+  pg('Pre-use inspection summary', range, `<div class="meta"><div><b>${rs.length}</b> inspections</div><div><b>${units.length}</b> units inspected</div><div><b>${Object.keys(byP).length}</b> operators</div>
+      <div><b>${rs.length ? Math.round((rs.length - def.length) / rs.length * 100) : 0}%</b> with no defects</div><div><b>${def.length}</b> with defects found</div><div><b>${fixedN}</b> fixed${openDef ? ` · <span class="red">${openDef} open</span>` : ''}${noWO ? ` · ${noWO} with no work order` : ''}</div></div>
+    <h2>By unit</h2><table><thead><tr><th>Unit</th><th>Asset</th><th>Category</th><th class="n">Inspections</th><th class="n">Days inspected</th><th>Last inspected</th><th class="n">Defects found</th><th class="n">Still open</th></tr></thead><tbody>
+      ${units.map(u => { const d2 = u.r.filter(r => preDefects(r).length), op = d2.filter(r => { const w = woOf(r); return w && isOpen(w); }).length; return `<tr><td><b>${esc(u.unit)}</b></td><td>${esc(u.a ? assetLabel(u.a) : '')}</td><td>${esc(u.a ? u.a.cat || '' : '')}</td><td class="n">${u.r.length}</td><td class="n">${u.days.size}</td><td>${esc(dLong(u.r[u.r.length - 1].day))}</td><td class="n">${d2.length || ''}</td><td class="n ${op ? 'red' : ''}">${op || ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">None in this period.</td></tr>'}</tbody></table>
+    <h2>By operator</h2><table><thead><tr><th>Operator</th><th class="n">Inspections</th><th class="n">With defects</th><th>Units</th></tr></thead><tbody>
+      ${Object.entries(byP).sort((a, b) => b[1].n - a[1].n).map(([n, v]) => `<tr><td>${esc(n)}</td><td class="n">${v.n}</td><td class="n">${v.def || ''}</td><td>${esc([...v.units].sort().join(', '))}</td></tr>`).join('')}</tbody></table>`, { landscape: true });
+}
+const k2 = ms => ymd(new Date(ms));
+
+/* ---------- Fleet & Shop dashboard ----------
+   Down now, operating with defects, back in service (so Operations can dispatch it), due soon, open work orders, today's pre-use. */
+const DOWN = ['Non Operational', 'On Hold', 'Operating with Defects'];
+// A unit's status changes, read from its history (quick updates, work orders finished, pre-use inspections, repair reports).
+export function statusChanges(a) {
+  const re = /\b(Operating with Defects|Non Operational|On Hold|Sold \/ retired|Operational)\b/;
+  return (a.log || []).map(l => { const m = String(l.what || '').match(re); return m ? { st: m[1], at: l.at, by: l.by, what: l.what } : null; }).filter(Boolean).sort((x, y) => x.at - y.at);
+}
+export function backInService(days = 7) {
+  const cut = Date.now() - days * DAY;
+  return assetList().filter(a => a.active !== false && (a.status || 'Operational') === 'Operational').map(a => { const ch = statusChanges(a); const i = ch.length - 1; if (i < 1 || ch[i].st !== 'Operational' || ch[i].at < cut) return null;
+    let j = i - 1; while (j >= 0 && ch[j].st === 'Operational') j--; if (j < 0 || !DOWN.includes(ch[j].st)) return null; const firstDown = ch.slice(0, j + 1).reverse().findIndex(x => !DOWN.includes(x.st)); const downAt = firstDown < 0 ? ch[0].at : ch[j - firstDown + 1].at;
+    return { a, at: ch[i].at, by: ch[i].by, was: ch[j].st, downAt }; }).filter(Boolean).sort((x, y) => y.at - x.at);
+}
+const downSince = a => { const ch = statusChanges(a); let i = ch.length - 1; if (i < 0 || ch[i].st !== a.status) return null; while (i > 0 && ch[i - 1].st === a.status) i--; return ch[i].at; };
+const ago = ms => { const d = Math.floor((Date.now() - ms) / DAY); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : d + ' days ago'; };
+export function fleetDash(p) {
+  const L = assetList().filter(a => a.active !== false), today = ymd(new Date());
+  const down = L.filter(a => ['Non Operational', 'On Hold'].includes(a.status)), defects = L.filter(a => a.status === 'Operating with Defects');
+  const back = backInService(7), due = serviceDue(), soon = L.map(a => ({ a, al: alertsOf(a).filter(x => /^(Registration|Insurance)/.test(x[1])) })).filter(x => x.al.length);
+  const open = W.wos.filter(isOpen), preToday = W.pre.filter(x => x.day === today), defToday = preToday.filter(r => preDefects(r).length);
+  const woFor = a => open.filter(w => w.assetId === a.id);
+  const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-fgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
+  const unitRow = (a, extra) => `<li><button class="link" type="button" data-fa="${a.id}"><b>${esc(a.unit)}</b></button> ${esc(assetLabel(a))} ${extra || ''}</li>`;
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Fleet & Shop dashboard</h2><button class="btn" type="button" id="fdPre">🖨 Pre-use reports</button></div>
+    <div class="sdtiles" style="margin-top:10px">${tile(down.length, 'Out of service', down.length ? 'red' : 'green', 'down')}${tile(defects.length, 'Operating with defects', defects.length ? 'amber' : 'green', 'def')}
+      ${tile(back.length, 'Back in service (last 7 days)', back.length ? 'blue' : 'green', 'back')}${tile(due.length, 'Service due', due.length ? 'amber' : 'green', 'due')}${tile(soon.length, 'Registration / insurance due', soon.some(x => x.al.some(y => y[0] === 'red')) ? 'red' : soon.length ? 'amber' : 'green', 'papers')}
+      ${tile(open.length, `Open work orders${open.filter(w => w.pri === 'urgent').length ? ` (${open.filter(w => w.pri === 'urgent').length} urgent)` : ''}`, open.some(w => w.pri === 'urgent') ? 'red' : 'blue', 'wo')}${tile(preToday.length, `Pre-use today${defToday.length ? ` · ${defToday.length} with defects` : ''}`, defToday.length ? 'amber' : 'green', 'pre')}</div></div>
+    ${back.length ? `<div class="card" id="fd_back"><h3 style="margin-top:0">✅ Back in service: ready to dispatch</h3><ul class="tclist">${back.map(x => unitRow(x.a, `<span class="tag green">back ${esc(ago(x.at))}</span> <span class="small muted">was ${esc(x.was)} since ${esc(day(x.downAt))}${x.by ? ' · by ' + esc(who(x.by)) : ''}</span>`)).join('')}</ul></div>` : ''}
+    <div class="card" id="fd_down"><h3 style="margin-top:0">⛔ Out of service (${down.length})</h3>${down.length ? `<ul class="tclist">${down.map(a => { const ds = downSince(a), ws = woFor(a); return unitRow(a, `<span class="tag ${a.status === 'On Hold' ? 'grey' : 'red'}">${esc(a.status)}</span>${ds ? ` <span class="small muted">since ${esc(day(ds))} (${esc(ago(ds))})</span>` : ''}${ws.map(w => ` <button class="btn sm" type="button" data-wo="${w.id}">${esc(w.no)} · ${esc((WO_ST[w.status] || [w.status])[0])}</button>`).join('')}`); }).join('')}</ul>` : '<p class="muted small" style="margin:0">Everything is in service.</p>'}</div>
+    ${defects.length ? `<div class="card" id="fd_def"><h3 style="margin-top:0">⚠️ Operating with defects (${defects.length})</h3><ul class="tclist">${defects.map(a => unitRow(a, woFor(a).map(w => `<button class="btn sm" type="button" data-wo="${w.id}">${esc(w.no)}</button>`).join(' '))).join('')}</ul></div>` : ''}
+    ${due.length ? `<div class="card" id="fd_due"><h3 style="margin-top:0">🔧 Service due (${due.length})</h3><ul class="tclist">${due.map(({ a, why, wo }) => unitRow(a, `<span class="small">${esc(why.join(', '))}</span> ${wo ? `<button class="btn sm" type="button" data-wo="${wo.id}">${esc(wo.no)}</button>` : canShop() ? `<button class="btn sm" type="button" data-due="${a.id}">Create WO</button>` : ''}`)).join('')}</ul></div>` : ''}
+    ${soon.length ? `<div class="card" id="fd_papers"><h3 style="margin-top:0">📄 Registration & insurance</h3><ul class="tclist">${soon.map(x => unitRow(x.a, x.al.map(y => `<span class="tag ${y[0]}">${esc(y[1])}</span>`).join(' '))).join('')}</ul></div>` : ''}
+    <div class="card" id="fd_pre"><h3 style="margin-top:0">✅ Pre-use today (${preToday.length})</h3>${preToday.length ? `<ul class="tclist">${preToday.map(r => `<li><b>${esc(r.unit)}</b> ${esc(t12(r.at))} · ${esc(who(r.by))} ${preDefects(r).length ? `<span class="tag amber">⚠️ ${esc(preDefects(r).join(', '))}</span>` : '<span class="tag green">OK</span>'}</li>`).join('')}</ul>` : '<p class="muted small" style="margin:0">None yet today.</p>'}</div>`;
+  $('#fdPre', p).onclick = () => preReportForm();
+  $$('[data-fgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.fgo; if (g === 'wo') return CX.go && CX.go('wo'); const el = $('#fd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+  $$('[data-fa]', p).forEach(b => b.onclick = () => CX.openAsset && CX.openAsset(b.dataset.fa));
+  $$('[data-wo]', p).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+  $$('[data-due]', p).forEach(b => b.onclick = () => { const x = serviceDue().find(y => y.a.id === b.dataset.due); if (x) createDue([x]); });
+}
+// For the Fleet & Shop tab badge: units back in service in the last 2 days.
+export const fleetNews = () => backInService(2).length;
