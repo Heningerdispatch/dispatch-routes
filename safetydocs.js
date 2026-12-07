@@ -44,26 +44,27 @@ const D = { list: [], sigs: [], ctx: null, meta: {} };
 export const DEFAULT_CONTACTS = [
   { name: 'Emergency: ambulance, fire, police', phone: '911', note: 'Call first if anyone is badly hurt' },
   { name: 'Heninger Operations', phone: '403-453-1466', note: 'Report every incident and near miss' },
-  { name: 'Nearest hospital / clinic', phone: '', note: 'Fill in for the shop and main sites' },
   { name: 'Alberta OHS Contact Centre', phone: '1-866-415-8690', note: 'Serious injuries and incidents must be reported to OHS' },
   { name: 'WCB-Alberta', phone: '1-866-922-9221', note: 'Injury claims' },
   { name: 'Poison & Drug Information (PADIS)', phone: '1-800-332-1414', note: '24/7, chemical exposures' },
   { name: 'Health Link (nurse advice)', phone: '811', note: '' },
   { name: 'Utility Safety Partners (locates)', phone: '1-800-242-3447', note: 'Before any ground disturbance' }];
+// The OHS Code itself (searchable, by part), on the Government of Alberta's OHS legislation site.
+const OHS_CODE = 'https://search-ohs-laws.alberta.ca/legislation/occupational-health-and-safety-code/';
 export const DEFAULT_LINKS = [
-  { t: 'Alberta OHS Act, Regulation and Code (searchable)', url: 'https://search-ohs-laws.alberta.ca' },
-  { t: 'OHS Act, regulation and code (Government of Alberta)', url: 'https://www.alberta.ca/ohs-act-regulation-code' },
-  { t: 'Report an OHS concern', url: 'https://www.alberta.ca/file-complaint-online' },
-  { t: 'WCB: report an injury (workers)', url: 'https://wcb.ab.ca/claims/report-an-injury/for-workers.html' },
+  { t: 'Alberta OHS Code', url: OHS_CODE },
   { t: 'Submit a locate request (Utility Safety Partners)', url: 'https://utilitysafety.ca/wheres-the-line/submit-a-locate-request/' }];
 export const HSC_ROLES = ['Health & Safety Representative', 'Committee co-chair (workers)', 'Committee co-chair (employer)', 'Committee member (workers)', 'Committee member (employer)'];
-const contactsOf = m => (m && m.contacts) || DEFAULT_CONTACTS, linksOf = m => (m && m.links) || DEFAULT_LINKS, hscOf = m => (m && m.hsc) || {};
+// The crew app leaves out OHS / WCB reporting (the office does that) and keeps only the link to the OHS code.
+const crewContact = c => !/\bOHS\b|WCB|hospital \/ clinic/i.test(c.name || '');
+const crewLink = l => !/alberta\.ca\/(file-complaint|ohs-act)|wcb\.ab\.ca|OHS concern|report an injury/i.test((l.url || '') + ' ' + (l.t || ''));
+const contactsOf = m => (m && m.contacts) || DEFAULT_CONTACTS, linksOf = m => ((m && m.links) || DEFAULT_LINKS).map(l => /^https:\/\/search-ohs-laws\.alberta\.ca\/?$/.test(l.url || '') ? { t: 'Alberta OHS Code', url: OHS_CODE } : l), hscOf = m => (m && m.hsc) || {};
 export const hscRole = pid => hscOf(D.meta)[pid] ? hscOf(D.meta)[pid].role : '';
 const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
 // Company certificates (COR, Safety Fitness Certificate…) expiring within 60 days or expired.
 export const certsDue = () => D.list.filter(d => d.cat === 'Company certificates' && d.expires && d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.expires.localeCompare(b.expires));
 const isImg = d => /^image\//.test(d.ftype || '');
-const isCrew = p => !!p && (['crew', 'shop'].includes(p.group) || (!p.group && p.role !== 'admin'));
+const isCrew = p => !!p && (['crew', 'shop', 'mech'].includes(p.group) || (!p.group && p.role !== 'admin'));
 const mustSign = (d, p) => !!p && p.active !== false && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
 const canSee = (d, p) => !OFFICE_ONLY(d.cat) && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
 const signedBy = (d, pid) => D.sigs.find(s => s.docId === d.id && s.ver === (d.ver || 1) && s.pid === pid);
@@ -234,9 +235,9 @@ function crewDocList() {
   const ov = document.createElement('div'); ov.className = 'pdfv';
   const m = C.meta || {}, hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ p: C.ctx.people().find(x => x.id === pid), ...v })).filter(x => x.p);
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
-    <h3 style="margin:14px 0 6px">🚨 Emergency contacts</h3><div class="ecl">${contactsOf(m).filter(c => c.phone).map(c => `<a class="ec" href="tel:${esc(telOf(c.phone))}"><b>${esc(c.name)}</b><span>${esc(c.phone)}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</a>`).join('')}</div>
+    <h3 style="margin:14px 0 6px">🚨 Emergency contacts</h3><div class="ecl">${contactsOf(m).filter(c => c.phone && crewContact(c)).map(c => `<a class="ec" href="tel:${esc(telOf(c.phone))}"><b>${esc(c.name)}</b><span>${esc(c.phone)}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</a>`).join('')}</div>
     ${hsc.length ? `<h3 style="margin:16px 0 6px">👷 Health & Safety ${hsc.some(x => /Committee/.test(x.role)) ? 'Committee' : 'Representative'}</h3><div class="ecl">${hsc.map(x => `<${x.p.phone ? `a href="tel:${esc(telOf(x.p.phone))}"` : 'div'} class="ec"><b>${esc(x.p.name)}</b><span>${esc(x.p.phone || '')}</span><small>${esc(x.role)}</small></${x.p.phone ? 'a' : 'div'}>`).join('')}</div>` : ''}
-    <h3 style="margin:16px 0 6px">🔗 Links</h3>${linksOf(m).map(l => `<a class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a>`).join('')}
+    <h3 style="margin:16px 0 6px">🔗 Links</h3>${linksOf(m).filter(crewLink).map(l => `<a class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a>`).join('')}
     ${byCat.length ? byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" data-dopen="${d.id}">${esc(d.title)}${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}</button>`).join('')}`).join('') : '<p class="muted" style="margin-top:20px">No documents yet.</p>'}
     ${(() => { const m = C.list.find(d => (d.toc || []).length); return m ? `<h3 style="margin:18px 0 6px">Quick links: ${esc(m.title)}</h3><input id="cdQ" placeholder="Find a policy, SOP or SWP (e.g. skid steer)" style="margin-bottom:6px"><div id="cdL">${quick(m, '')}</div>` : ''; })()}</div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';

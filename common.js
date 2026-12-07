@@ -175,6 +175,23 @@ export function visitIndex(visits) {
 }
 export function registerSW() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
+  keepFresh();
+}
+// Phones keep the app open in the background for days, and the live connection can quietly stop. Coming back after 5 minutes away,
+// the app reloads itself (newest version, fresh data), unless someone is in the middle of a form or dialog. A new version also loads itself when idle.
+let freshOn = false;
+export function keepFresh() {
+  if (freshOn) return; freshOn = true;
+  const busy = () => !!document.querySelector('dialog[open], .pdfv, .remov, .applock, .docov') || !!(document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName) && document.activeElement.value);
+  let hidAt = 0, want = false;
+  const reload = () => { if (busy()) { want = true; return; } location.reload(); };
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) { hidAt = Date.now(); return; }
+    if (want || (hidAt && Date.now() - hidAt > 5 * 60e3)) return reload();
+    if (navigator.serviceWorker) navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+  });
+  if (navigator.serviceWorker && navigator.serviceWorker.controller) navigator.serviceWorker.addEventListener('controllerchange', () => reload());
+  setInterval(() => { if (want && !document.hidden && !busy()) location.reload(); }, 15e3);
 }
 
 /* ---------- Route map (Leaflet + OpenStreetMap, loaded only when someone opens a map) ---------- */

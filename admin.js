@@ -15,7 +15,8 @@ import { auditDates } from './coraudit.js';
 import { onbFirstDays, onbOf } from './onboarding.js';
 import { safetySummaryHTML, safetyFacts, openSafetyProfile } from './safetyforms.js';
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
-import { fmtPhone } from './common.js';
+import { fmtPhone, registerSW } from './common.js';
+registerSW();
 import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
@@ -25,7 +26,7 @@ import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, e
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset } from './assets.js';
 import { preTab, woBlockHTML, woSheetHTML, fleetDash, fleetNews } from './workorders.js';
-import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs } from './workorders.js';
+import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault } from './workorders.js';
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
@@ -88,7 +89,7 @@ function loginView() {
 
 /* ---------- Data ---------- */
 function start() {
-  S.me = S.ident.personId; S.tab = 'my';   // every sign-in opens on the person's own My day
+  S.me = S.ident.personId; S.tab = 'my'; S.ohome = true; S.ohomeTab = 'my';   // every sign-in opens on the person's own My day
   // Face ID unlock is for phones only: on a computer the office app keeps the normal sign-in.
   if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
@@ -109,10 +110,11 @@ function start() {
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog });
+  S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
   initMyDay({ backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
-    wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
+    wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
@@ -256,6 +258,17 @@ const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Add
 let drawQueued = false;
 function draw() { if (drawQueued) return; drawQueued = true; requestAnimationFrame(() => { drawQueued = false; drawNow(); }); }
 function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) ae.blur(); drawNow(); }
+const isPhone = () => window.matchMedia && matchMedia('(max-width: 700px)').matches;
+const OSUB = { my: 'Tasks, calendar', snow: 'Live dashboard, dispatch, routes', time: 'Hours, timesheets, time off', contracts: 'Contracts & billing', po: 'Purchase orders, coding, bills',
+  fleet: 'Assets, work orders, pre-use', safety: 'Forms, documents, COR', addr: 'Find a site, open the map', reports: 'Reports, employee list', admin: 'Employees, access, backup' };
+function drawOfficeHome(mods, y) {
+  const me = meP() || {}, hr = new Date().getHours();
+  app.innerHTML = `<div class="ohome"><div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
+    <div class="chgrid">${mods.map(m => { const b = [...new Set(m.tabs.map(([k]) => badge(baseTab(k))).filter(Boolean))].join('');
+      return `<button type="button" class="chtile${m.k === 'snow' && running().length ? ' hot' : ''}" data-mod="${m.k}"><span class="chi">${m.icon}</span><b>${esc(m.label)}</b><span>${esc(OSUB[m.k] || '')}</span>${b ? `<span>${b}</span>` : ''}</button>`; }).join('')}</div></div>`;
+  $$('[data-mod]', app).forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.ohome = false; S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
+  window.scrollTo(0, y);
+}
 function drawNow() {
   if (!S.ident || S.busy) return;
   if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
@@ -263,8 +276,12 @@ function drawNow() {
   if (!modOk(tabMod(S.tab))) S.tab = 'my';
   const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === S.tab))) S.tab = 'my';
   const mod = modOfTab(S.tab); setPv(isPreview(S.gmeta, meP()));
-  app.innerHTML = `<div class="oshell"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
-    <div class="omain"><nav class="otabs noprint" role="tablist">${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? `<div class="banner warn noprint" style="margin:8px 0">👀 <b>${lvl(tabMod(S.tab)) === 'approve' ? 'Approve only.' : 'View only.'}</b> ${lvl(tabMod(S.tab)) === 'approve' ? 'You can see everything here and give your OK on timesheets, but not change hours, absences or settings.' : viewLvl(tabMod(S.tab)) ? 'You can see everything here, but not change it. Ask the Owner if you need to.' : 'You can look around this module, but nothing you change here will save yet.'}</div>` : ''}<div id="pane"></div></div></div>`;
+  // On a phone: big module buttons like the crew app, then ‹ Home inside a module. Any jump to another tab (a link, My day) leaves the home screen.
+  const phone = isPhone(); if (S.ohome && S.tab !== S.ohomeTab) S.ohome = false;
+  if (phone && S.ohome) return drawOfficeHome(mods, y);
+  app.innerHTML = `<div class="oshell${phone ? ' ophone' : ''}"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
+    <div class="omain">${phone ? `<div class="ohomebar noprint"><button class="btn sm" type="button" data-ohome>‹ Home</button><b>${mod.icon} ${esc(mod.label)}</b></div>` : ''}<nav class="otabs noprint" role="tablist"${phone && mod.tabs.length < 2 ? ' hidden' : ''}>${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? `<div class="banner warn noprint" style="margin:8px 0">👀 <b>${lvl(tabMod(S.tab)) === 'approve' ? 'Approve only.' : 'View only.'}</b> ${lvl(tabMod(S.tab)) === 'approve' ? 'You can see everything here and give your OK on timesheets, but not change hours, absences or settings.' : viewLvl(tabMod(S.tab)) ? 'You can see everything here, but not change it. Ask the Owner if you need to.' : 'You can look around this module, but nothing you change here will save yet.'}</div>` : ''}<div id="pane"></div></div></div>`;
+  const oh = $('[data-ohome]'); if (oh) oh.onclick = () => { S.ohome = true; S.ohomeTab = S.tab; window.scrollTo(0, 0); drawNow(); };
   $$('[data-mod]').forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
@@ -2866,7 +2883,9 @@ function empRows() {
   return S.people.filter(x => (EL.st === 'all' || (EL.st === 'active' ? x.active !== false : x.active === false)) && (!EL.grp || groupOf(S.gcfg, x).id === EL.grp))
     .sort((a, b) => EL.sort === 'group' ? groupOf(S.gcfg, a).name.localeCompare(groupOf(S.gcfg, b).name) || a.name.localeCompare(b.name) : EL.sort === 'hired' ? ((a.time || {}).hired || '9').localeCompare((b.time || {}).hired || '9') : a.name.localeCompare(b.name));
 }
-function empCell(x, k) { const t = x.time || {}, em = (onbOf(x.id) || {}).emp || {}, ems = em.emerg || [], e1 = ems[0], ec = e => [e.name, e.rel ? `(${e.rel})` : '', e.phone].filter(Boolean).join(' ');
+// An employee's own contact details: from onboarding, or from My profile in the crew app (profiles/{pid}), whichever was saved last.
+function empOf(pid) { const a = ((onbOf(pid) || {}).emp) || null, b = ((S.profiles || {})[pid] || {}).emp || null; return !a ? b || {} : !b ? a : ((b.at || 0) > (a.at || 0) ? b : a); }
+function empCell(x, k) { const t = x.time || {}, em = empOf(x.id), ems = em.emerg || [], e1 = ems[0], ec = e => [e.name, e.rel ? `(${e.rel})` : '', e.phone].filter(Boolean).join(' ');
   if (EL_SAFE.includes(k)) { const f = safetyFacts(x); return k === 'orient' ? (f.orient ? day(new Date(f.orient + 'T12:00').getTime()) : 'None') : k === 'certs' ? f.certs.map(c => c.kind).join(', ') : k === 'hsc' ? f.hsc : [f.expired ? f.expired + ' expired' : '', f.expiring ? f.expiring + ' expiring' : ''].filter(Boolean).join(', '); }
   const yrs = t.hired ? (Date.now() - new Date(t.hired + 'T12:00').getTime()) / (365.25 * 864e5) : null;
   return ({ group: groupOf(S.gcfg, x).name, position: x.position || '', phone: x.phone || '', email: x.contactEmail || x.email || '', hired: t.hired ? day(new Date(t.hired + 'T12:00').getTime()) : '', yrs: yrs == null ? '' : yrs < 1 ? Math.max(0, Math.floor(yrs * 12)) + ' mo' : (Math.floor(yrs * 10) / 10) + ' yr',
@@ -2909,14 +2928,14 @@ function empListTab(p) {
     pkPrint(title, `<section class="pg">${pkHeader(title, sub, S.company || {})}${body}${personal ? '<div class="foot">Confidential: contains personal information.</div>' : ''}</section>`, { landscape: EL.lay === 'table' && cols.length > 5 }); };
 }
 function empProfile(x) {
-  const g = groupOf(S.gcfg, x), t = x.time || {}, o = onbOf(x.id) || {}, em = o.emp || {}, ob = onbCount(x.id), clock = S.timeUsers && S.timeUsers().includes(x.id), sfOk = modOk('sforms');
+  const g = groupOf(S.gcfg, x), t = x.time || {}, o = onbOf(x.id) || {}, em = empOf(x.id), ob = onbCount(x.id), clock = S.timeUsers && S.timeUsers().includes(x.id), sfOk = modOk('sforms');
   const kv = l => `<div class="kvx">${l.filter(([, v]) => v !== undefined).map(([k, v]) => `<div><span>${esc(k)}</span>${v === '' || v == null ? '<span class="muted">–</span>' : v}</div>`).join('')}</div>`;
   const d = dialog(x.name, `<div class="small muted" style="margin-top:-4px">${esc([x.position, g.name, x.active === false ? 'Turned off' : 'Active'].filter(Boolean).join(' · '))}</div>
     <h4 class="esec">Work</h4>${kv([['Position', esc(x.position || '')], ['Group', esc(g.name)], ['Work phone', x.phone ? `<a href="tel:${esc(x.phone)}">${esc(x.phone)}</a>` : ''], ['Email', esc(x.contactEmail || x.email || '')], ['Hire date', t.hired ? esc(day(new Date(t.hired + 'T12:00').getTime())) : ''], ['Pay', t.pay === 'salary' ? 'Salary' : 'Hourly']])}
     <h4 class="esec">App access</h4>${kv([['Crew app', x.pinUid ? 'PIN set ' + esc(day(x.pinSetMs)) : 'No PIN'], ['Office app', x.emailUid ? esc(x.email || 'Yes') : g.office ? 'No login yet' : 'No'], ['Time clock', clock ? 'Uses it' : 'No']])}
-    <h4 class="esec">Personal & emergency contacts</h4>${o.emp ? kv([['Home address', esc([em.addr, em.city].filter(Boolean).join(', '))], ['Personal phone', esc(em.phone || '')], ['Other phone', esc(em.alt || '')], ['Personal email', esc(em.email || '')]]) +
+    <h4 class="esec">Personal & emergency contacts</h4>${em.at || em.phone || (em.emerg || []).length ? kv([['Home address', esc([em.addr, em.city].filter(Boolean).join(', '))], ['Personal phone', esc(em.phone || '')], ['Other phone', esc(em.alt || '')], ['Personal email', esc(em.email || '')]]) +
       `<table class="t small" style="margin-top:6px"><thead><tr><th>Emergency contact</th><th>Relationship</th><th>Phone</th><th>Email</th></tr></thead><tbody>${(em.emerg || []).map(e => `<tr><td>${esc(e.name || '')}</td><td>${esc(e.rel || '')}</td><td>${esc(e.phone || '')}</td><td>${esc(e.email || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None</td></tr>'}</tbody></table><div class="small muted">From their phone ${em.at ? esc(day(em.at)) : ''}</div>`
-      : '<p class="small muted">Not filled in yet. They add these on their phone during onboarding.</p>'}
+      : '<p class="small muted">Not filled in yet. They add these on their phone (crew app → My profile).</p>'}
     ${ob ? `<h4 class="esec">Onboarding</h4><p class="small">${ob.done ? '<span class="tag green">Done</span>' : `<span class="tag amber">${ob.total - ob.left} of ${ob.total} done</span>`}</p>` : ''}
     ${sfOk ? `<h4 class="esec">Safety</h4>${safetySummaryHTML(x)}` : ''}`,
     [{ label: 'Close' }, ...(sfOk ? [{ label: '🦺 Safety profile', run: dd => { dd.close(); openSafetyProfile(x.id); } }] : []), { label: 'Edit', cls: 'primary', run: dd => { dd.close(); personForm(x); } }]);
@@ -3134,7 +3153,11 @@ function groupsCard() {
     <p class="small muted">The time clock in the crew app is switched on person by person in Time → Time clock settings.</p>
     <h3 style="margin-bottom:4px">Preview, view only</h3><p class="small muted" style="margin-top:0">These people see every module in the office app, but can’t change anything in a module they don’t have yet (a “view only” banner shows). Modules they already have work as normal.</p>
     <div class="row" style="gap:4px 14px;flex-wrap:wrap">${S.people.filter(p => p.active !== false && !isOwner(p) && (p.admin || p.office || p.role === 'admin' || isPreview(S.gmeta, p))).sort((x, y) => x.name.localeCompare(y.name)).map(p => `<label class="chk"><input type="checkbox" data-pv="${p.id}" ${isPreview(S.gmeta, p) ? 'checked' : ''} ${isOwner(meP) ? '' : 'disabled'}> ${esc(p.name)}</label>`).join('')}</div>
-    ${isOwner(meP) ? '<button class="btn primary" id="mSave" type="button">Save modules</button>' : ''}</div>`;
+    ${isOwner(meP) ? '<button class="btn primary" id="mSave" type="button">Save modules</button>' : ''}</div>
+    <div class="card"><h2>Repair requests: who crews can send them to</h2><p class="small muted">When someone sends a repair request from the crew app, these are the only people they can pick to let know (they get it on My day and a text). The request always goes on the shop’s work order list either way.</p>
+    <div class="row" style="gap:4px 14px;flex-wrap:wrap">${(rr => S.people.filter(p => p.active !== false).sort((x, y) => x.name.localeCompare(y.name))
+      .map(p => `<label class="chk"><input type="checkbox" data-rrw="${p.id}" ${(rr ? rr.includes(p.id) : rrDefault(S.gcfg, p)) ? 'checked' : ''} ${can ? '' : 'disabled'}> ${esc(p.name)} <span class="small muted">${esc(groupOf(S.gcfg, p).name)}</span></label>`).join(''))(Array.isArray((S.gmeta || {}).rrWho) ? S.gmeta.rrWho : null)}</div>
+    ${can ? '<button class="btn primary" id="rrSave" type="button" style="margin-top:8px">Save</button>' : ''}${Array.isArray((S.gmeta || {}).rrWho) ? '' : '<p class="small muted">Not saved yet: the Shop Foreman and Operations Manager are ticked to start.</p>'}</div>`;
 }
 function wireGroups(p) {
   const b = $('#gSave', p); if (!b) return;
@@ -3147,6 +3170,9 @@ function wireGroups(p) {
     }
     try { await backend.set('meta/groups', { groups }, { merge: true }); toast('Groups saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
+  const rb = $('#rrSave', p); if (rb) rb.onclick = async () => { const rrWho = $$('[data-rrw]', p).filter(x => x.checked).map(x => x.dataset.rrw);
+    if (!rrWho.length) return toast('Tick at least one person', 'bad');
+    try { await backend.set('meta/groups', { rrWho }, { merge: true }); toast('Saved: repair requests can go to ' + rrWho.length + (rrWho.length === 1 ? ' person' : ' people')); } catch (e) { toast(errText(e), 'bad'); } };
   const m = $('#mSave', p); if (m) m.onclick = async () => {
     const launched = {}; $$('[data-mod]', p).forEach(x => { launched[x.dataset.mod] = x.checked; }); const preview = $$('[data-pv]', p).filter(x => x.checked).map(x => x.dataset.pv);
     try { await backend.set('meta/groups', { launched, preview }, { merge: true }); toast('Modules saved'); } catch (e) { toast(errText(e), 'bad'); }

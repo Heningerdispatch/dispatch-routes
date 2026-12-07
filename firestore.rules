@@ -229,12 +229,24 @@ service cloud.firestore {
     }
     match /assets/{id} {
       allow read: if isCrew();
-      allow create, update: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']);
+      allow create, update: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop', 'mech']);
       allow delete: if isAdmin();
     }
     match /wos/{id} {
       allow read, create, update: if isCrew();
       allow delete: if isAdmin();
+    }
+    // Shop time on a work order (start/stop by mechanics; not payroll). Own entries; the office and Shop Foreman fix anyone's.
+    match /wotime/{id} {
+      allow read: if isCrew();
+      allow create: if isAdmin() || (isCrew() && (request.resource.data.pid == me() || grp() in ['owner', 'office', 'ops', 'shop']));
+      allow update: if isAdmin() || (isCrew() && (resource.data.pid == me() || grp() in ['owner', 'office', 'ops', 'shop']));
+      allow delete: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']);
+    }
+    // "I did my pre-use inspection" tap when opening My Route.
+    match /preack/{id} {
+      allow read: if isAdmin() || (isCrew() && resource.data.pid == me());
+      allow create, update: if isCrew() && request.resource.data.pid == me();
     }
     match /wophotos/{id} {
       allow read, create, update: if isCrew();
@@ -292,7 +304,12 @@ service cloud.firestore {
     match /sfiles/{id} { allow read: if isCrew() || (isAuditor() && id in packFiles()); allow write: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']); }
     match /sfileparts/{id} { allow read: if isCrew() || (isAuditor() && resource.data.fid in packFiles()); allow write: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']); }
     // Training, tickets & certificates: office only.
-    match /sfcerts/{id} { allow read, write: if isAdmin(); }
+    // Tickets & certificates: the office, plus a crew member adding their own from their phone (My profile).
+    match /sfcerts/{id} { allow read: if isAdmin() || (isCrew() && resource.data.pid == me());
+      allow create: if isAdmin() || (isCrew() && request.resource.data.pid == me() && request.resource.data.fromCrew == true);
+      allow update, delete: if isAdmin(); }
+    // A crew member's own contact details and emergency contacts (crew app → My profile).
+    match /profiles/{pid} { allow read, write: if isAdmin() || (isCrew() && me() == pid); }
     // COR audit binder (Safety → COR audit): office admins only.
     match /coraudit/{id} { allow read, write: if isAdmin(); }
     // The auditor's read-only copy of the binder, and copies of the safety forms attached to it.

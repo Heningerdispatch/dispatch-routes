@@ -24,8 +24,8 @@ export function initMyDay(ctx) {
   try { M.off = JSON.parse(localStorage.getItem('hl-cal-off') || '{}'); } catch (e) { M.off = {}; }
   ctx.unsubs.push(ctx.backend.watch('mytasks/' + ctx.me(), d => { M.mine = d || { tasks: [], done: {}, pins: [] }; if (['my'].includes(ctx.tab()) && !M.typing) ctx.draw(); }, () => { M.mine = { tasks: [], done: {}, pins: [] }; }));
   const re = () => { if (ctx.tab() === 'my' && !M.typing) ctx.draw(); };
-  ctx.unsubs.push(ctx.backend.watchList('atasks', [['to', '==', ctx.me()]], l => { M.inbox = l; re(); }, () => {}));
-  ctx.unsubs.push(ctx.backend.watchList('atasks', [['by', '==', ctx.me()]], l => { M.given = l; re(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watchList('atasks', [['to', '==', ctx.me()]], l => { M.inbox = l; M.tErr = ''; re(); }, e => { M.tErr = errText(e); re(); }));
+  ctx.unsubs.push(ctx.backend.watchList('atasks', [['by', '==', ctx.me()]], l => { M.given = l; re(); }, e => { M.tErr = errText(e); re(); }));
   ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));
 }
 const mine = () => M.mine || { tasks: [], done: {}, pins: [] };
@@ -79,6 +79,7 @@ export function myDayTab(p) {
   const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
   ${disp}
+  ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
   <div class="card"><h3 style="margin-top:0">Needs you</h3>${flags.length ? `<div class="sdtiles">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:0">Nothing waiting on you right now. 👍</p>'}</div>
   <div class="mdgrid"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">My tasks</h3><button class="btn sm" type="button" id="tkAdd">+ Task</button></div>
       ${td.length ? `<ul class="mdtasks">${td.map(x => `<li class="${x.done ? 'done' : ''}"><label class="chk"><input type="checkbox" data-tk="${x.t.id}" ${x.done ? 'checked' : ''}> <span>${esc(x.t.t)}</span></label>

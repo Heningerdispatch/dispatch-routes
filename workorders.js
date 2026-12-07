@@ -2,7 +2,7 @@
 // A work order starts from a crew report, a failed pre-use item, scheduled maintenance (service due) or the office/shop.
 // It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, and the office check.
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote } from './common.js';
-import { groupsCfg, groupOf, isOwner } from './groups.js';
+import { groupsCfg, groupOf, groupId, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
@@ -15,7 +15,7 @@ const PRI = { urgent: ['Urgent – unit down', 'red'], high: ['High', 'amber'], 
 const KIND = { repair: 'Repair', scheduled: 'Scheduled maintenance', inspection: 'Inspection' };
 const SRC = { report: 'Repair request', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office' };
 const ASTAT = ['Operational', 'Operating with Defects', 'Non Operational', 'On Hold'];
-const W = { wos: [], pre: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', preDay: null };
+const W = { wos: [], pre: [], times: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', preDay: null };
 let CX = null;
 const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};
@@ -28,11 +28,13 @@ const ymdMs = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Num
 const tag = ([l, c]) => `<span class="tag ${c}" style="margin:2px 4px 2px 0">${esc(l)}</span>`;
 const isOpen = w => !['closed', 'cancelled'].includes(w.status);
 export const allWOs = () => W.wos;
+export const myPreToday = () => { const t = ymd(new Date()); return W.pre.filter(p => p.by === me() && p.day === t); };
 export const wosFor = assetId => W.wos.filter(w => w.assetId === assetId);
 
 export function startWO(ctx) {
   stopWO(); CX = ctx; const be = ctx.backend, fail = () => {};
-  W.unsubs.push(be.watch('meta/groups', d => { W.gcfg = groupsCfg(d); resub(); }, () => resub()));
+  if (ctx.app === 'crew') { const h = () => clockedOut(); window.addEventListener('hlclockout', h); W.unsubs.push(() => window.removeEventListener('hlclockout', h)); }
+  W.unsubs.push(be.watch('meta/groups', d => { W.gcfg = groupsCfg(d); W.gmeta = d || {}; resub(); }, () => resub()));
   return stopWO;
 }
 let sub = [], subKey = null;
@@ -40,6 +42,7 @@ function resub() {
   const key = canShop() || canCheck() ? 'all' : 'mine'; if (key === subKey) return; subKey = key; sub.forEach(u => u()); sub = [];
   const be = CX.backend, after = () => { CX.changed && CX.changed(); const ae = document.activeElement; if (W.view && $('#woDlg') && $('#woDlg').open && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('#woDlg').contains(ae))) W.view(); };
   sub.push(be.watchList('wos', key === 'all' ? [['at', '>=', Date.now() - 400 * DAY]] : [['by', '==', me()]], ws => { W.wos = ws.sort(woSort); after(); }, () => {}));
+  sub.push(be.watchList('wotime', key === 'all' ? [['startMs', '>=', Date.now() - 400 * DAY]] : [['pid', '==', me()]], ts => { W.times = ts; after(); try { window.dispatchEvent(new Event('hlwotime')); } catch (e) {} }, () => {}));
   sub.push(be.watchList('preuse', key === 'all' ? [['at', '>=', Date.now() - 45 * DAY]] : [['by', '==', me()]], ps => { W.pre = ps.sort((a, b) => b.at - a.at); after(); }, () => {}));
 }
 export function stopWO() { W.unsubs.forEach(u => { try { u(); } catch (e) {} }); W.unsubs = []; sub.forEach(u => u()); sub = []; subKey = null; }
@@ -50,12 +53,18 @@ const woSort = (a, b) => (isOpen(b) - isOpen(a)) || (PRIO[a.pri] ?? 2) - (PRIO[b
 function dlg(title, body, buttons) {
   let d = $('#woDlg');
   if (!d) { d = document.createElement('dialog'); d.id = 'woDlg'; d.className = 'podlg'; d.innerHTML = '<div class="dh"></div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); d.addEventListener('close', () => { W.view = null; }); }
-  W.view = null; $('.dh', d).textContent = title; $('.db', d).innerHTML = body; const f = $('.df', d); f.innerHTML = '';
+  W.view = null; const dh = $('.dh', d); if (CX.app === 'crew') { dh.innerHTML = `<button type="button" class="dback">‹ Back</button><span>${esc(title)}</span>`; $('.dback', dh).onclick = () => d.close(); } else dh.textContent = title;
+  $('.db', d).innerHTML = body; const f = $('.df', d); f.innerHTML = '';
   for (const b of buttons) { const el = document.createElement('button'); el.type = 'button'; el.className = 'btn ' + (b.cls || ''); el.textContent = b.label; if (b.two) twoTap(el, b.two, () => b.run(d)); else el.onclick = () => b.run ? b.run(d) : d.close(); f.appendChild(el); }
   if (!d.open) d.showModal(); $('.db', d).scrollTop = 0; return d;
 }
 const unitInput = (id, val) => `<input id="${id}" list="${id}L" value="${esc(val || '')}" placeholder="Unit #, e.g. HV-021" autocomplete="off" autocapitalize="characters"><div class="small muted" id="${id}Lb"></div>
   <datalist id="${id}L">${assetList().filter(a => a.active !== false).map(a => `<option value="${esc(a.unit)}">${esc(assetLabel(a) + (a.desc && a.desc !== a.type ? ' · ' + a.desc : ''))}</option>`).join('')}</datalist>`;
+// A plain drop-down of every unit: the ones this phone used lately first, then by category.
+const unitSelect = (id, val) => { const all = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  const opt = a => `<option value="${esc(a.unit)}" ${a.unit === val ? 'selected' : ''}>${esc([a.unit, ...new Set([assetLabel(a), a.desc].filter(x => x && x !== a.unit))].join(' · '))}</option>`;
+  const rec = recentUnits().map(u => all.find(a => a.unit === u)).filter(Boolean), cats = [...new Set(all.map(a => a.cat || 'Other'))].sort();
+  return `<select id="${id}"><option value="">Pick the unit…</option>${rec.length ? `<optgroup label="Used lately">${rec.map(opt).join('')}</optgroup>` : ''}${cats.map(c => `<optgroup label="${esc(c)}">${all.filter(a => (a.cat || 'Other') === c).map(opt).join('')}</optgroup>`).join('')}</select><div class="small muted" id="${id}Lb"></div>`; };
 function wireUnit(id, onPick) {
   const el = $('#' + id), show = () => { const a = assetByUnit(el.value); $('#' + id + 'Lb').innerHTML = a ? `<b>${esc(assetLabel(a))}</b>${a.status && a.status !== 'Operational' ? ' · ' + esc(a.status) : ''}` : el.value ? 'Not in the asset list' : ''; onPick && onPick(a); };
   el.oninput = show; show();
@@ -76,7 +85,7 @@ export function equipMenu() {
   dlg('Equipment', `<div class="acts" style="display:grid;gap:8px">
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
       <button class="btn full" id="eqRep" type="button">🛠️ Repair request</button>
-      ${canShop() ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
+      ${canShop() && groupId(mePerson()) !== 'mech' ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
   $('#eqPre').onclick = () => preuseForm();
@@ -138,18 +147,21 @@ export function preuseForm(unit) {
     } catch (e) { toast(errText(e), 'bad'); if (btn) { btn.disabled = false; btn.textContent = 'Submit'; } }
   }
 }
-const equipBack = () => CX.app === 'crew' ? equipMenu() : $('#woDlg').close();
+const equipBack = () => $('#woDlg').close();   // back to wherever they came from (the crew app's home screen has the buttons)
 
 /* ---------- Repair request (crew app and office) ----------
    Field repair (fix it where it is: sends a map pin of where the unit is) or Shop repair (bring it in).
    Picked people get it in the office app (My day) and, with one tap, a text from the sender's phone with the details and the map link. */
 const RR_WHO = 'dr-rr-who';
-const rrPeople = () => CX.people().filter(p => p.active !== false && p.id !== me() && (isOwner(p) || (g => g.office || g.assets)(groupOf(W.gcfg, p)))).sort((a, b) => a.name.localeCompare(b.name));
+// Who a crew can send a repair request to: the list set in Admin → Groups & access (meta/groups.rrWho). Until it's set: the Shop Foreman and Operations groups.
+export const rrDefault = (cfg, p) => ['shop', 'ops'].includes(groupId(p));
+const rrPeople = () => { const list = W.gmeta && Array.isArray(W.gmeta.rrWho) ? W.gmeta.rrWho : null;
+  return CX.people().filter(p => p.active !== false && p.id !== me() && (list ? list.includes(p.id) : rrDefault(W.gcfg, p))).sort((a, b) => a.name.localeCompare(b.name)); };
 export const mapUrl = l => l ? `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}` : '';
 export function reportForm(unit) {
   let last = []; try { last = JSON.parse(localStorage.getItem(RR_WHO) || '[]'); } catch (e) {}
   const ppl = rrPeople(); let loc = null, locBusy = false;
-  dlg('Repair request', `<label class="f" for="rpU">Unit</label>${unitInput('rpU', unit)}
+  dlg('Repair request', `<label class="f" for="rpU">Unit</label>${unitSelect('rpU', unit)}
     <label class="f">Where will it be fixed?</label>
     <div class="seg2" id="rpW"><button type="button" data-rw="field" aria-pressed="false">🚧 Field repair<br><span class="small">fix it where it is, now</span></button><button type="button" data-rw="shop" aria-pressed="false">🏭 Shop repair<br><span class="small">bring it in to the shop</span></button></div>
     <div id="rpLoc" class="small" hidden style="margin-top:6px"></div>
@@ -159,7 +171,7 @@ export function reportForm(unit) {
     <label class="f">Let them know</label><div class="row" style="gap:4px 14px;flex-wrap:wrap">${ppl.map(p => `<label class="chk"><input type="checkbox" data-rn="${p.id}" ${last.includes(p.id) ? 'checked' : ''}> ${esc(p.name.split(' ')[0])} <span class="small muted">${esc(p.position || groupOf(W.gcfg, p).name)}</span></label>`).join('') || '<span class="small muted">Nobody to pick</span>'}</div>`,
     [{ label: 'Cancel', run: () => equipBack() }, { label: 'Send request', cls: 'primary', run: async () => {
       const a = assetByUnit($('#rpU').value), desc = $('#rpD').value.trim(), st = $('#rpS').value, where = ($('#rpW [aria-pressed="true"]') || {}).dataset?.rw;
-      if (!a) return toast('Pick the unit from the list', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
+      if (!a) return toast('Pick the unit', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
       if (where === 'field' && !loc && locBusy) return toast('Still finding your location: one moment', 'bad');
       const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn);
       try {
@@ -247,11 +259,11 @@ function filtered() {
   const q = W.q.toLowerCase(), f = { open: isOpen, urgent: w => isOpen(w) && w.pri === 'urgent', parts: w => w.status === 'parts', done: w => w.status === 'done', mine: w => isOpen(w) && w.tech === me(), closed: w => w.status === 'closed', all: () => true }[W.filter] || isOpen;
   return W.wos.filter(f).filter(w => !q || [w.no, w.unit, w.title, w.desc, pn(w.by), pn(w.tech)].join(' ').toLowerCase().includes(q));
 }
-function crewList() {
+export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
   const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}</div>
-    <button class="btn full" id="wlNew" type="button">+ New work order</button>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: '‹ Back', run: () => equipMenu() }]);
+    <button class="btn full" id="wlNew" type="button">+ New work order</button>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
   if ($('#wlNew')) $('#wlNew').onclick = () => newWOForm();
@@ -263,12 +275,13 @@ export function woTab(p) {
   const open = W.wos.filter(isOpen), due = serviceDue(), today = ymd(new Date()), dayKey = W.preDay || today, pre = W.pre.filter(x => x.day === dayKey), shop = canShop();
   const rows = filtered();
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Work orders</h2><div class="row" style="gap:6px">
-      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Report a problem</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
+      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
       <input id="woQ" placeholder="Search WO #, unit, problem, person" value="${esc(W.q)}" style="flex:1 1 200px;width:auto"></div>
     <div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
+    ${shopTimeCard()}
     <details class="card" ${due.length ? 'open' : ''}><summary><b>Scheduled maintenance: service due (${due.length})</b> <span class="small muted">from each unit’s next service date, hours or km</span></summary>
       ${due.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Why</th><th></th></tr></thead><tbody>${due.map(({ a, why, wo }) => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td class="small">${esc(why.join(' · '))}</td>
         <td>${wo ? `<button class="btn sm" data-wo="${wo.id}" type="button">${esc(wo.no)}</button>` : shop ? `<button class="btn sm" data-due="${a.id}" type="button">Create WO</button>` : ''}</td></tr>`).join('')}</tbody></table></div>
@@ -324,7 +337,8 @@ export function openWO(id) {
     <h3>Checklist</h3>${ck ? `<p>${esc(tpl.name)}: <b>${rated} of ${total}</b> rated${rated ? ' · ' + RATINGS.map(([k]) => `${k} ${Object.values(ck.r).filter(v => v === k).length}`).join(' · ') : ''}</p>` : '<p class="small muted">No checklist on this work order.</p>'}
     <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${!ck && shop && open ? `<button class="btn sm" id="woCkAdd" type="button">Add ${esc(MAINT[maintFor(a)].name.toLowerCase())}</button>` : ''}</div>
     <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
-    ${shop && open ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
+    ${shop && open && groupOf(W.gcfg, mePerson()).po ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
+    ${shopTimeHTML(w, shop)}
     ${w.work ? `<div class="card" style="padding:10px;margin-top:10px"><b>Record of work</b> · ${esc(pn(w.work.by))} ${esc(day(w.work.at))}<div class="small">Tech hours ${esc(w.work.tech ?? '')}${w.work.meter != null ? ` · ${esc(w.work.meter)} ${a && a.cat === 'Trucks' ? 'km' : 'hrs'}` : ''} · back in service as <b>${esc(w.work.astat || '')}</b></div>
       ${w.work.notes ? `<div style="white-space:pre-wrap">${esc(w.work.notes)}</div>` : ''}${w.work.nextDate || w.work.nextHrs || w.work.nextKm ? `<div class="small">Next service: ${esc([w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '', w.work.nextHrs ? w.work.nextHrs + ' hrs' : '', w.work.nextKm ? Number(w.work.nextKm).toLocaleString() + ' km' : ''].filter(Boolean).join(' · '))}</div>` : ''}</div>` : ''}
     ${w.nektar ? `<p class="small muted">From Nektar${[w.nektar.reportPhotos ? w.nektar.reportPhotos + ' report photo(s)' : '', w.nektar.repairPhotos ? w.nektar.repairPhotos + ' repair photo(s)' : '', w.nektar.invoicePhotos ? w.nektar.invoicePhotos + ' invoice photo(s)' : ''].filter(Boolean).map(x => ' · ' + x).join('')}${w.nektar.repairPhotos || w.nektar.invoicePhotos || w.nektar.reportPhotos ? ' stay in Nektar' : ''}</p>` : ''}
@@ -350,6 +364,7 @@ export function openWO(id) {
   const ca = $('#woCkAdd', d); if (ca) ca.onclick = async () => { await upd(w, { check: { tpl: maintFor(a), r: {}, misc: [] } }, 'Checklist added', true); checklistForm(w.id); };
   const pb = $('#woPo', d); if (pb) pb.onclick = () => newPO({ unit: w.unit, woId: w.id, woNo: w.no, cat: 'Parts & repairs', notes: `For ${w.no}: ${w.title || ''}` });
   $$('[data-po]', d).forEach(b => b.onclick = () => openPO(b.dataset.po));
+  wireShopTime(d, w);
 }
 async function upd(w, data, what, quiet) {
   try { await CX.backend.update('wos/' + w.id, { ...data, log: [...(w.log || []), { by: me(), at: Date.now(), what }] }); if (!quiet) toast(what); } catch (e) { toast(errText(e), 'bad'); }
@@ -383,7 +398,7 @@ function checklistForm(id) {
 function finishForm(w) {
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', left = (w.repairs || []).filter(r => !r.done);
   dlg(`Record work: ${w.no}`, `${left.length ? `<div class="banner warn small">${left.length} repair${left.length > 1 ? 's' : ''} not ticked off: ${esc(left.map(r => r.t).join(', '))}</div>` : ''}
-    <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0"></div>
+    <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0" value="${(h => h ? (Math.round(h * 4) / 4) : '')(woHrs(w.id))}"></div>
       <div><label class="f" for="fwM">${truck ? 'Odometer (km)' : 'Hours'} now</label><input id="fwM" type="number" inputmode="decimal" step="any" value="${esc((truck ? a.odo : a && a.hours) ?? '')}"></div></div>
     <label class="f" for="fwN">What was done</label><textarea id="fwN" rows="3"></textarea>
     <label class="f">Repair / invoice photos (up to 5)</label><input id="fwP" type="file" accept="image/*" capture="environment" multiple>
@@ -641,3 +656,109 @@ export function fleetDash(p) {
 }
 // For the Fleet & Shop tab badge: units back in service in the last 2 days.
 export const fleetNews = () => backInService(2).length;
+
+/* =====================================================================================
+   Shop time: a mechanic taps Start on a work order when they start on the unit and Stop when they're done, so the shop's hours
+   land on that unit. It has nothing to do with the time clock (that's payroll). wotime/{id}:
+   { woId, woNo, assetId, unit, pid, startMs, endMs (null while running), by, at, src: 'timer' | 'manual', late?: { by, at }, edits: [] }
+   Forgot to stop? Over 10 hours shows a warning on their home screen and here; clocking out asks if they want to stop it too;
+   the office (and the Shop Foreman) can fix any entry.
+   ===================================================================================== */
+const LONG = 10 * 36e5;
+const hm2 = ms => { const m = Math.max(0, Math.round(ms / 6e4)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+const hrsTxt = h => (Math.round(h * 100) / 100).toFixed(2) + ' hrs';
+const tMs = t => (t.endMs || Date.now()) - t.startMs;
+export const woHrs = woId => W.times.filter(t => t.woId === woId).reduce((a, t) => a + tMs(t), 0) / 36e5;
+export const assetShopHrs = assetId => W.times.filter(t => t.assetId === assetId).reduce((a, t) => a + tMs(t), 0) / 36e5;
+export const timeFlag = t => !t.endMs ? (Date.now() - t.startMs > LONG ? 'Still running after 10 hrs: forgot to stop?' : '')
+  : t.endMs - t.startMs > LONG ? 'Over 10 hrs' : new Date(t.startMs).toDateString() !== new Date(t.endMs).toDateString() ? 'Ran past midnight' : t.late ? `Stop time put in after (by ${pn(t.late.by)})` : '';
+const canEditTime = () => isOwner(mePerson()) || canCheck() || groupId(mePerson()) === 'shop';
+const myRun = () => W.times.filter(t => t.pid === me() && !t.endMs).sort((a, b) => b.startMs - a.startMs)[0] || null;
+// For the crew home screen.
+export const runningWork = () => { const t = myRun(); return t ? { ...t, long: Date.now() - t.startMs > LONG || new Date(t.startMs).toDateString() !== new Date().toDateString() } : null; };
+const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
+const atTime = (dayStr, hm) => { const [y, mo, dd] = dayStr.split('-').map(Number), [h, mi] = hm.split(':').map(Number); return new Date(y, mo - 1, dd, h, mi).getTime(); };
+
+function shopTimeHTML(w, shop) {
+  if (!shop && !canCheck()) return '';
+  const tl = W.times.filter(t => t.woId === w.id).sort((a, b) => b.startMs - a.startMs), tot = tl.reduce((a, t) => a + tMs(t), 0), run = myRun(), mine = run && run.woId === w.id;
+  const btn = CX.app === 'crew' && shop ? (mine ? `<button class="btn danger full" id="wtStop" type="button" style="margin:4px 0 8px">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button>`
+    : isOpen(w) ? `<button class="btn primary full" id="wtStart" type="button" style="margin:4px 0 8px">▶ Start work on unit ${esc(w.unit)}</button>${run ? `<div class="small muted" style="margin:-4px 0 8px">This stops your time on ${esc(run.woNo)} (unit ${esc(run.unit)}).</div>` : ''}` : '') : '';
+  return `<h3>Shop time${tot ? ` · ${hrsTxt(tot / 36e5)}` : ''}</h3>${btn}
+    ${tl.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hrs</th><th></th></tr></thead><tbody>${tl.map(t => { const f = timeFlag(t);
+      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}</td>
+        <td>${hrsTxt(tMs(t) / 36e5)}</td><td>${canEditTime() ? `<button class="btn sm" data-wt="${t.id}" type="button">Fix</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
+      : '<p class="small muted">No shop time on this work order yet.</p>'}
+    ${canEditTime() ? '<button class="btn sm" id="wtAdd" type="button">+ Add shop time</button>' : ''}
+    <p class="small muted">Shop time puts the hours on the unit. It doesn’t change anyone’s time clock or pay.</p>`;
+}
+function wireShopTime(d, w) {
+  const st = $('#wtStart', d); if (st) st.onclick = () => startWork(w);
+  const sp = $('#wtStop', d); if (sp) sp.onclick = () => stopWork(myRun(), () => openWO(w.id));
+  $$('[data-wt]', d).forEach(b => b.onclick = () => editTime(W.times.find(t => t.id === b.dataset.wt), w));
+  const ad = $('#wtAdd', d); if (ad) ad.onclick = () => editTime(null, w);
+}
+export async function startWork(w) {
+  const now = Date.now(), run = myRun();
+  try {
+    if (run) await CX.backend.update('wotime/' + run.id, { endMs: now });
+    const id = CX.backend.newId(), t = { woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [] };
+    await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => !(run && x.id === run.id)), ...(run ? [{ ...run, endMs: now }] : []), { id, ...t }];
+    const ch = {}; if (w.status === 'new') ch.status = 'progress'; if (!w.tech) ch.tech = me();
+    if (Object.keys(ch).length) await upd(w, ch, 'Work started by ' + pn(me()), true);
+    toast(`Started on ${w.no} · unit ${w.unit}`); openWO(w.id);
+  } catch (e) { toast(errText(e), 'bad'); }
+}
+// Stop: straight away, unless it's been running a long time or since another day, then ask when they really stopped.
+export function stopWork(t, after) {
+  if (!t) return; const now = Date.now(), long = now - t.startMs > LONG || new Date(t.startMs).toDateString() !== new Date(now).toDateString();
+  const save = async (endMs, late) => { try { await CX.backend.update('wotime/' + t.id, { endMs, ...(late ? { late: { by: me(), at: now } } : {}) }); W.times = W.times.map(x => x.id === t.id ? { ...x, endMs } : x);
+    toast(`Stopped ${t.woNo} · ${hm2(endMs - t.startMs)}`); window.dispatchEvent(new Event('hlwotime')); after ? after() : $('#woDlg') && $('#woDlg').open && $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } };
+  if (!long) return save(now);
+  const sd = ymd(new Date(t.startMs));
+  dlg('Did you forget to stop?', `<div class="banner warn">Your time on <b>${esc(t.woNo)} · unit ${esc(t.unit)}</b> has been running since <b>${esc(day(t.startMs))} ${esc(t12(t.startMs))}</b> (${hm2(now - t.startMs)}).</div>
+    <p>When did you stop working on it?</p><div class="two"><div><label class="f" for="wsD">Day</label><input id="wsD" type="date" value="${sd}"></div><div><label class="f" for="wsT">Time</label><input id="wsT" type="time" value="${hhmm(Math.min(now, t.startMs + 4 * 36e5))}"></div></div>
+    <p class="small muted">The office sees that the stop time was put in after.</p>`,
+    [{ label: 'Stop now instead', run: () => save(now) }, { label: 'Save stop time', cls: 'primary', run: () => { const e = atTime($('#wsD').value, $('#wsT').value);
+      if (!(e > t.startMs) || e > now) return toast('The stop time has to be after the start and not in the future', 'bad'); save(e, true); } }]);
+}
+// When they clock out on the time clock with shop time still running.
+function clockedOut() {
+  const t = myRun(); if (!t) return;
+  setTimeout(() => dlg('Stop your shop time too?', `<p>You’re clocked out, but your time on <b>${esc(t.woNo)} · unit ${esc(t.unit)}</b> is still running (since ${esc(t12(t.startMs))}).</p>`,
+    [{ label: 'Keep it running' }, { label: 'Stop it now', cls: 'primary', run: () => stopWork(t) }]), 400);
+}
+// Office / Shop Foreman: fix or add an entry.
+function editTime(t, w) {
+  const techs = CX.people().filter(p => p.active !== false && (groupOf(W.gcfg, p).assets || (t && p.id === t.pid))).sort((a, b) => a.name.localeCompare(b.name));
+  const s0 = t ? t.startMs : Date.now() - 36e5, e0 = t ? t.endMs : Date.now();
+  dlg(t ? 'Fix shop time' : 'Add shop time', `<p class="small muted">${esc(w.no)} · unit ${esc(w.unit)}</p>
+    <label class="f" for="weP">Who</label><select id="weP">${techs.map(p => `<option value="${p.id}" ${p.id === (t ? t.pid : w.tech || me()) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    <div class="two"><div><label class="f" for="weD">Day</label><input id="weD" type="date" value="${ymd(new Date(s0))}"></div><div></div>
+      <div><label class="f" for="weS">Start</label><input id="weS" type="time" value="${hhmm(s0)}"></div><div><label class="f" for="weE">Stop ${t && !t.endMs ? '<span class="small muted">(still running: leave blank to keep it running)</span>' : ''}</label><input id="weE" type="time" value="${e0 ? hhmm(e0) : ''}"></div></div>
+    <label class="f" for="weW">Why the change</label><input id="weW" placeholder="${t ? 'e.g. forgot to stop, left at 4:30' : 'e.g. forgot to start the timer'}">
+    <p class="small muted">A stop time earlier than the start counts as the next day.</p>${t && t.edits && t.edits.length ? `<details><summary class="small">Changes</summary>${t.edits.map(x => `<div class="small">${esc(day(x.at))} · ${esc(pn(x.by))}: ${esc(x.what)}</div>`).join('')}</details>` : ''}`,
+    [{ label: 'Back', run: () => openWO(w.id) }, ...(t ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete this time', run: async () => { try { await CX.backend.del('wotime/' + t.id); W.times = W.times.filter(x => x.id !== t.id); toast('Deleted'); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
+      { label: 'Save', cls: 'primary', run: async () => {
+        const dd = $('#weD').value, sv = $('#weS').value, ev = $('#weE').value, why = $('#weW').value.trim();
+        if (!dd || !sv) return toast('Put in the day and start time', 'bad'); if (!t && !ev) return toast('Put in the stop time', 'bad');
+        const sMs = atTime(dd, sv); let eMs = ev ? atTime(dd, ev) : null; if (eMs != null && eMs <= sMs) eMs += DAY;
+        if (eMs && eMs > Date.now() + 6e4) return toast('The stop time is in the future', 'bad');
+        const what = `${t ? 'Changed to' : 'Added'} ${day(sMs)} ${t12(sMs)} – ${eMs ? t12(eMs) : 'running'}${why ? ' · ' + why : ''}`;
+        try {
+          if (t) await CX.backend.update('wotime/' + t.id, { pid: $('#weP').value, startMs: sMs, endMs: eMs, edits: [...(t.edits || []), { by: me(), at: Date.now(), what, was: { pid: t.pid, startMs: t.startMs, endMs: t.endMs } }] });
+          else await CX.backend.set('wotime/' + CX.backend.newId(), { woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', pid: $('#weP').value, startMs: sMs, endMs: eMs, by: me(), at: Date.now(), src: 'manual', edits: [{ by: me(), at: Date.now(), what }] });
+          toast('Saved'); openWO(w.id);
+        } catch (e) { toast(errText(e), 'bad'); }
+      } }]);
+}
+// Office: shop time to look at (running too long, past midnight, stop time put in after), on the Work orders tab.
+export function shopTimeCard() {
+  const since = Date.now() - 14 * DAY, list = W.times.filter(t => t.startMs >= since).sort((a, b) => (!!timeFlag(b) - !!timeFlag(a)) || b.startMs - a.startMs), flagged = list.filter(t => timeFlag(t));
+  const byP = {}; list.forEach(t => { byP[t.pid] = (byP[t.pid] || 0) + tMs(t); });
+  return `<details class="card" ${flagged.length ? 'open' : ''}><summary><b>Shop time</b> <span class="small muted">last 14 days: ${hrsTxt(list.reduce((a, t) => a + tMs(t), 0) / 36e5)}${flagged.length ? ` · <span class="tag amber">${flagged.length} to check</span>` : ''}</span></summary>
+    ${Object.keys(byP).length ? `<p class="small">${Object.entries(byP).map(([p, ms]) => `${esc(pn(p))} ${hrsTxt(ms / 36e5)}`).join(' · ')}</p>` : ''}
+    ${list.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>WO / unit</th><th>Day</th><th>Start – stop</th><th>Hrs</th></tr></thead><tbody>${list.slice(0, 80).map(t => { const f = timeFlag(t);
+      return `<tr><td>${esc(pn(t.pid))}</td><td><button class="link" data-wo="${t.woId}" type="button">${esc(t.woNo)}</button> · ${esc(t.unit)}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}</td><td>${hrsTxt(tMs(t) / 36e5)}</td></tr>`; }).join('')}</tbody></table></div>
+      <p class="small muted">Open the work order to fix a time.</p>` : '<p class="small muted">No shop time in the last 14 days. Mechanics tap ▶ Start on a work order in the crew app.</p>'}</details>`;
+}

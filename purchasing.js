@@ -64,7 +64,7 @@ export function stopPO() { X.unsubs.forEach(u => { try { u(); } catch (e) {} });
 function dlg(title, body, buttons) {
   let d = $('#poDlg');
   if (!d) { d = document.createElement('dialog'); d.id = 'poDlg'; d.innerHTML = '<div class="dh"></div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); d.addEventListener('close', () => { X.view = null; }); }
-  X.view = null; $('.dh', d).textContent = title; $('.db', d).innerHTML = body; const f = $('.df', d); f.innerHTML = '';
+  X.view = null; const dh = $('.dh', d); if (CX.app === 'crew') { dh.innerHTML = `<button type="button" class="dback">‹ Back</button><span>${esc(title)}</span>`; $('.dback', dh).onclick = () => d.close(); } else dh.textContent = title; $('.db', d).innerHTML = body; const f = $('.df', d); f.innerHTML = '';
   for (const b of buttons) {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
     if (b.two) twoTap(el, b.two, () => b.run(d)); else el.onclick = () => b.run ? b.run(d) : d.close();

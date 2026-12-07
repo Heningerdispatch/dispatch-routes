@@ -1,10 +1,10 @@
 // Offline support: keeps the app's own files and the Firebase library on the phone.
 // Own files: network first (so updates arrive), cached copy when there's no signal. Firebase library: cache first.
-const CACHE = 'dispatch-routes-v66';
+const CACHE = 'dispatch-routes-v67';
 const FB = 'https://www.gstatic.com/firebasejs/10.14.1/';
 const FACE = 'https://cdn.jsdelivr.net/npm/@vladmandic/face-api@1.7.15/', FCACHE = 'face-check-1.7.15';   // face check library and models: own cache, kept across updates
 const SHELL = ['./', './index.html', './admin.html', './app.css', './backend.js', './backend-firebase.js', './firebase-config.js',
-  './common.js', './timeclock.js', './safetyforms.js', './safetydocs.js', './filestore.js', './quiz.js', './quizdata.js', './crewincident.js', './printkit.js', './coraudit.js', './coraudit-data.js', './auditview.js', './onboarding.js', './improve.js', './internal.js', './accounting.js', './myday.js', './applock.js', './ticketedit.js', './groups.js', './purchasing.js', './assets.js', './checklists.js', './workorders.js', './nektar.js', './contracts.js', './crew.js', './admin.js', './manifest.webmanifest', './admin.webmanifest', './setup.html', './icon-192.png', './icon-512.png',
+  './common.js', './timeclock.js', './safetyforms.js', './safetydocs.js', './filestore.js', './quiz.js', './quizdata.js', './crewincident.js', './crewhome.js', './drawings.js', './printkit.js', './coraudit.js', './coraudit-data.js', './auditview.js', './onboarding.js', './improve.js', './internal.js', './accounting.js', './myday.js', './applock.js', './ticketedit.js', './groups.js', './purchasing.js', './assets.js', './checklists.js', './workorders.js', './nektar.js', './contracts.js', './crew.js', './admin.js', './manifest.webmanifest', './admin.webmanifest', './setup.html', './icon-192.png', './icon-512.png',
   FB + 'firebase-app.js', FB + 'firebase-auth.js', FB + 'firebase-firestore.js'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => Promise.all(SHELL.map(u => c.add(new Request(u, { cache: 'reload' })).catch(() => {})))).then(() => self.skipWaiting()));
