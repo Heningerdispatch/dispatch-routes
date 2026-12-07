@@ -429,6 +429,7 @@ export function docWin(title = '') {
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const ov = document.createElement('div'); ov.className = 'docov';
   ov.innerHTML = `<div class="docbar"><button type="button" data-dx>‹ Back</button><b class="docttl"></b><button type="button" data-ds>📤 Share / Save</button>${ios ? '' : '<button type="button" data-dp>🖨 Print</button>'}</div>
+    <div class="docname" hidden><label>File name <input type="text" data-dn autocomplete="off"></label><span>.pdf</span><button type="button" data-dgo>📤 Share</button></div>
     <div class="docmsg" hidden></div><div class="docwrap"><div class="docsz"><iframe title="Report" scrolling="no"></iframe></div></div>`;
   document.body.appendChild(ov); const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
   const fr = ov.querySelector('iframe'), sz = ov.querySelector('.docsz'), wrap = ov.querySelector('.docwrap'), msg = ov.querySelector('.docmsg'), w = fr.contentWindow, d = w.document, realPrint = w.print.bind(w), ow = d.write.bind(d);
@@ -441,14 +442,18 @@ export function docWin(title = '') {
   const onPop = () => close();
   try { history.pushState({ docov: 1 }, ''); window.addEventListener('popstate', onPop); } catch (e) {}
   window.addEventListener('resize', fit); fitT = setInterval(fit, 700);
-  w.print = () => { const b = ov.querySelector('[data-ds]'); if (b) b.click(); };   // the page’s own “Print / Save as PDF” buttons make the PDF and open sharing
+  w.print = () => { const r = ov.querySelector('.docname'), b = ov.querySelector('[data-ds]'); if (r && r.hidden && b) b.click(); };   // the page’s own “Print / Save as PDF” buttons make the PDF and open sharing
   w.close = () => { try { history.back(); } catch (e) { close(); } };
   // Any change to the page (photos arriving, a new write) means the PDF has to be made again; when it settles, make it ahead so Share is instant.
   let calm = 0, hooked = null;
   const changed = () => { if (busy || Date.now() < calm) return; pdf = null; gen = null; clearTimeout(quiet); quiet = setTimeout(() => { fit(); if (!busy && d.body && d.body.scrollHeight < 30000) prep().catch(() => {}); }, 2500); };
   const hook = () => { try { if (hooked === d.documentElement) return; hooked = d.documentElement; new MutationObserver(ms => { if (ms.every(m => [...m.addedNodes, ...m.removedNodes].every(n => n.nodeName === 'SCRIPT' || /html2pdf/.test(n.className || '')))) return; changed(); }).observe(d.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {} };
   d.write = h => { ow(noAutoPrint(h)); setTimeout(() => { hook(); fit(); }, 0); changed(); }; d.writeln = h => d.write(h + '\n');
-  const name = () => ((d.title || title || 'Report').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Report') + '.pdf';
+  // File name: starts as the report's title and today's date; you can change it before sharing.
+  const clean = s => String(s || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const defName = () => { const t = clean(d.title || title || 'Report').replace(/^Both, (on one page|separate pages)/, 'Field tickets and FLHAs').replace(/^Client copy \(no start times\)/, 'Field tickets'), n = new Date(), k = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}-${String(n.getDate()).padStart(2, '0')}`; return /\d{4}-\d{2}-\d{2}/.test(t) ? t : `${t} ${k}`; };
+  let custom = '';
+  const name = () => (clean(custom) || defName()).replace(/\.pdf$/i, '') + '.pdf';
   const setT = () => { if (!shut) ov.querySelector('.docttl').textContent = d.title || title || ''; };
   setTimeout(setT, 300); setTimeout(setT, 1500);
   ov.querySelector('[data-dx]').onclick = () => { try { history.back(); } catch (e) { close(); } setTimeout(close, 300); };
@@ -468,14 +473,18 @@ export function docWin(title = '') {
   const share = async () => { const f = new File([pdf], name(), { type: 'application/pdf' });
     if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); };
-  const sb = ov.querySelector('[data-ds]');
-  sb.onclick = async () => {
+  const sb = ov.querySelector('[data-ds]'), row = ov.querySelector('.docname'), ni = ov.querySelector('[data-dn]'), go = ov.querySelector('[data-dgo]');
+  const asWeb = async () => { const f = new File(['<!doctype html>' + d.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/gi, '')], name().replace(/\.pdf$/, '.html'), { type: 'text/html' });
+    try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } say(''); } catch (er) { if (!(er && er.name === 'AbortError')) say('Couldn’t open sharing: ' + (er && er.message || er)); } };
+  let failed = false;
+  sb.onclick = () => { if (row.hidden) { row.hidden = false; if (!ni.value) ni.value = name().replace(/\.pdf$/, ''); say(''); if (!pdf && !failed) { say('Making the PDF… a few seconds for a long report.'); prep().then(() => say(''), e => { failed = true; say((e && e.message ? e.message : 'Couldn’t make the PDF') + ' Share will send it as a web page instead.'); }); } setTimeout(() => { try { ni.focus(); ni.select(); } catch (e) {} }, 50); } else row.hidden = true; };
+  ni.oninput = () => { custom = ni.value; };
+  ni.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ni.blur(); go.click(); } };
+  go.onclick = async () => { custom = ni.value; if (failed) return asWeb();
     if (pdf) { say(ios ? 'In the share sheet: Mail, Messages, Save to Files or Print.' : ''); try { await share(); say(''); } catch (e) { if (!(e && e.name === 'AbortError')) say('Couldn’t open sharing: ' + (e && e.message || e)); } return; }
-    sb.disabled = true; say('Making the PDF… a few seconds for a long report.');
-    try { await prep(); sb.disabled = false; sb.textContent = '📤 PDF ready: tap to share'; sb.classList.add('ready');
-      try { await share(); sb.textContent = '📤 Share / Save'; sb.classList.remove('ready'); say(''); } catch (e) { if (e && e.name === 'AbortError') { say(''); return; } say('PDF ready. Tap “PDF ready” to share, save or print it.'); } }
-    catch (e) { sb.disabled = false; say((e && e.message ? e.message : 'Couldn’t make the PDF') + ' Tap again to share it as a web page instead.');
-      sb.onclick = async () => { const f = new File(['<!doctype html>' + d.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/gi, '')], name().replace(/\.pdf$/, '.html'), { type: 'text/html' });
-        try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } say(''); } catch (er) { if (!(er && er.name === 'AbortError')) say('Couldn’t open sharing: ' + (er && er.message || er)); } }; } };
+    go.disabled = true; say('Making the PDF… a few seconds for a long report.');
+    try { await prep(); go.disabled = false; go.textContent = '📤 Ready: tap to share'; go.classList.add('ready');
+      try { await share(); say(''); go.textContent = '📤 Share'; go.classList.remove('ready'); } catch (e) { if (e && e.name === 'AbortError') { say(''); return; } say('PDF ready. Tap “Ready: tap to share”.'); } }
+    catch (e) { go.disabled = false; failed = true; say((e && e.message ? e.message : 'Couldn’t make the PDF') + ' Tap Share to send it as a web page instead.'); } };
   return w;
 }

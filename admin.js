@@ -214,7 +214,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time', Safety: 'sforms' };
 // Reports that also show under another module's Reports tab (Safety gets field tickets and FLHAs without the Reports module).
 const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Safety'] };
@@ -242,6 +242,7 @@ const NAV = [
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['porep', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
+  { k: 'addr', icon: '📍', label: 'Addresses', tabs: [['addrs', 'Addresses']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports'], ['emprep', 'Employee list']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
@@ -270,7 +271,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -1114,15 +1115,15 @@ function adRowsHTML() {
     return `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto">
       <div><button class="link" data-adsite="${esc(s.id)}" type="button" style="font-weight:800;font-size:1rem;color:inherit;text-decoration:none;padding:0;text-align:left">${esc(s.name)}</button>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}${s.billTo ? ` <span class="flag amber">Bill to ${esc(s.billTo)}</span>` : ''}${s.lat == null ? ' <span class="flag red">No map pin</span>' : ''}${onQuick.has(s.id) ? ' <span class="flag green">On a quick job now</span>' : ''}
         <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.jobCode ? ` <span class="flag">${esc(s.jobCode)}</span>` : ''}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
-        <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
-      <div class="row"><button class="btn sm" data-admap="${esc(s.id)}" type="button">Map</button><button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button></div></div>`;
+        <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" ${modOk('dispatch') ? '' : 'disabled'} title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
+      <div class="row"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener" title="Open in Google Maps">📍 Maps</a><button class="btn sm" data-admap="${esc(s.id)}" type="button">Details</button>${lvl('dispatch') === 'edit' ? `<button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button>` : ''}</div></div>`;
   }).join('') + (list.length > shown.length ? `<p style="padding:10px 12px;margin:0"><button class="btn sm" id="adMore" type="button">Show more</button></p>` : '');
 }
 // Clicking a tab always starts at that tab's main page: all routes, the full address list, the running jobs, a fresh report.
 function tabHome(tab) {
   if (tab === 'routes') { rsRoute = null; lsSet('dr-rs-route', null); rsFind = ''; }
   else if (tab === 'dash') { S.viewEventId = null; dashFind = ''; }
-  else if (tab === 'sites') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
+  else if (tab === 'sites' || tab === 'addrs') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
   else if (tab === 'reports') { RP.out = null; }
 }
 function openRoute(rid) { rsRoute = rid; lsSet('dr-rs-route', rid); S.tab = 'routes'; lsSet('dr-admin-tab', 'routes'); window.scrollTo(0, 0); drawNow(); }
@@ -1146,6 +1147,7 @@ function sitesTab(p) {
   $('#adPinChk', p).onclick = pinCheckList;
   $$('[data-adplan]', p).forEach(b => b.onclick = () => { adPlan = b.dataset.adplan; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); });
   $('#adNew').onclick = () => newSite();
+  if (viewLvl(tabMod(S.tab))) ['#adNew', '#adPinChk'].forEach(q => { const e = $(q, p); if (e) e.hidden = true; });
   if ($('#adLoose')) $('#adLoose').onclick = () => { adPlan = 'none'; adFind = ''; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); };
   $('#adSort').onchange = e => { adSort = e.target.value; lsSet('dr-ad-sort', adSort); e.target.blur(); drawNow(); };
   wireAdRows(p);
@@ -1590,10 +1592,10 @@ function ticketHTML(vs) {
       <tr><th>Address</th><td>${addrList(site.addresses).map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(site.billTo || site.owner || '')}</td></tr>
       ${site.jobCode ? `<tr><th>Job code</th><td><b>${esc(site.jobCode)}</b></td><th></th><td></td></tr>` : ''}</table>
     <h2>Services</h2>
-    <table class="svc"><thead><tr><th style="width:27%">Service</th><th style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
+    <table class="svc"><thead><tr><th style="width:27%">Service</th><th class="cst" style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
         return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
-          <td>${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
+          <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
     ${vs.some(v => tkCh(v, 'startMs') || tkCh(v, 'endMs') || tkCh(v, 'melt')) ? '<p class="m">* Adjusted by the office.</p>' : ''}
@@ -1605,7 +1607,7 @@ function ticketHTML(vs) {
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
 // "What do you want to print?" before opening the tickets window (the window can still switch).
-const TK_MODES = [['tickets', 'Field tickets', 'For clients and invoices. Says an FLHA was done, without the details.'], ['flha', 'FLHAs', 'Safety records: one page per site visit, with hazards and signatures.'],
+const TK_MODES = [['tickets', 'Field tickets', 'For clients and invoices. Says an FLHA was done, without the details.'], ['client', 'Client copy (no start times)', 'Field tickets for clients without the Start column: shows when each service was completed.'], ['flha', 'FLHAs', 'Safety records: one page per site visit, with hazards and signatures.'],
   ['combined', 'Both, on one page', 'The field ticket with the FLHA on it, for insurance claims or disputes.'], ['separate', 'Both, separate pages', 'Each field ticket followed by its FLHA page.']];
 function printChooser(src, title, mode) {
   let m = mode || lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === m)) m = 'tickets';
@@ -1635,7 +1637,7 @@ async function openTickets(src, title) {
     for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
     const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
     const two = lsGet('dr-tk-two', false), photos = lsGet('dr-tk-photos', true) !== false;
-    let mode = lsGet('dr-tk-mode', 'tickets'); if (!['tickets', 'flha', 'combined', 'separate'].includes(mode)) mode = 'tickets';
+    let mode = lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === mode)) mode = 'tickets';
     w.document.open();
     w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(title || 'Field tickets')}</title><style>
       @page { size: letter portrait; margin: 0.5in }
@@ -1666,12 +1668,13 @@ async function openTickets(src, title) {
       .tasks { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; margin: 10px 0 2px } .tasks .lb { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: #4a5866; font-weight: 700; margin-right: 4px } .pill { border: 1.5px solid #2f5a1f; border-radius: 999px; padding: 2px 10px; font-weight: 600 }
       .gen { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px } .gen div { border: 1px solid #c9d1d9; padding: 6px 8px } .gen span { display: block; font-size: 10px; color: #4a5866 } .gen b { font-size: 13px }
       .bar select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px }
+      body.m-client .cst, body.m-client .flpage, body.m-client .flhasec,
       body.m-tickets .flpage, body.m-tickets .flhasec, body.m-separate .flhasec, body.m-combined .flpage, body.m-combined .flnote { display: none }
       body.m-flha .tk:not(.flpage) { display: none } body.nophotos .pho { display: none }
       @media print { body { background: #fff } .bar { display: none } .tk { margin: 0; border: 0; width: auto; min-height: 10in; padding: 0 } body.two .tk { min-height: 4.75in; padding: 0 } body.two .tk:nth-of-type(odd) { margin-bottom: 0.5in } }
     </style></head><body class="${two ? 'two' : ''} m-${mode}${photos ? '' : ' nophotos'}"><div class="bar"><b>${list.length} site visit${list.length > 1 ? 's' : ''}</b>
       <select id="mode" aria-label="What to print" onchange="document.body.className = document.body.className.replace(/\\bm-\\w+/, 'm-' + this.value); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-mode', JSON.stringify(this.value)) } catch (e) {}">
-        ${[['tickets', 'Field tickets'], ['flha', 'FLHAs'], ['combined', 'Field ticket + FLHA on one page'], ['separate', 'Field ticket, then its FLHA page']].map(([k, l]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        ${[['tickets', 'Field tickets'], ['client', 'Client copy (no start times)'], ['flha', 'FLHAs'], ['combined', 'Field ticket + FLHA on one page'], ['separate', 'Field ticket, then its FLHA page']].map(([k, l]) => `<option value="${k}" ${mode === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label><input type="checkbox" id="pho" ${photos ? 'checked' : ''} onchange="document.body.classList.toggle('nophotos', !this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-photos', this.checked) } catch (e) {}"> Photos</label>
       <button class="p" onclick="print()">Print / Save as PDF</button><span id="phNote">Loading photos…</span>
       <label><input type="checkbox" id="two" ${two ? 'checked' : ''} onchange="document.body.classList.toggle('two', this.checked); try { localStorage.setItem('${window.__TEST_COPY ? 'test:' : ''}dr-tk-two', this.checked) } catch (e) {}"> Two per page</label></div>
@@ -2734,7 +2737,7 @@ function newSite(copyOf) {
       let id = slug(v.site.name) || 'site'; while (S.sites[id]) id += '-2';
       const ops = [{ op: 'set', path: 'sites/' + id, data: v.site }], rid = $('#nsRoute').value, r = S.routes.find(x => x.id === rid);
       if (r) ops.push({ op: 'update', path: 'routes/' + r.id, data: { stops: [...(r.stops || []), { siteId: id, lo: v.lo, hi: v.hi ?? v.lo }] } });
-      try { await backend.batch(ops); d.close(); toast(r ? `Added to ${r.label}` : 'Address added'); adFind = v.site.name; if (S.tab === 'sites') drawNow(); } catch (e) { toast(errText(e), 'bad'); }
+      try { await backend.batch(ops); d.close(); toast(r ? `Added to ${r.label}` : 'Address added'); adFind = v.site.name; if (S.tab === 'sites' || S.tab === 'addrs') drawNow(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   $('#nsRoute').onchange = () => { $('#nsHrs').hidden = !$('#nsRoute').value; };
   wirePinTools(d);
