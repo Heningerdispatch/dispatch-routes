@@ -3022,9 +3022,10 @@ function empProfile(x) {
 function people(p) {
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
-      <td>${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td>${x.emailUid ? esc(x.email || 'Yes') : ''}</td><td>${x.active === false ? 'Turned off' : 'Active'}</td>
+    ${S.people.length > 6 ? '<input id="pplQ" type="search" placeholder="🔍 Find a person" style="margin:6px 0" autocomplete="off">' : ''}
+    <div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
+    ${S.people.map(x => `<tr data-pq="${esc((x.name + ' ' + groupOf(S.gcfg, x).name).toLowerCase())}" style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
+      <td data-l="Crew PIN">${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td data-l="Office login">${x.emailUid ? esc(x.email || 'Yes') : '<span class="muted">none</span>'}</td><td data-l="Status">${x.active === false ? 'Turned off' : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
@@ -3033,6 +3034,7 @@ function people(p) {
   p.insertAdjacentHTML('beforeend', groupsCard());
   wireGroups(p);
   $('#addP').onclick = () => personForm(null);
+  const pq = $('#pplQ', p); if (pq) pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); $$('[data-pq]', p).forEach(tr => { tr.hidden = !w.every(t => tr.dataset.pq.includes(t)); }); };
   $$('[data-pe]').forEach(b => b.onclick = () => personForm(S.people.find(x => x.id === b.dataset.pe)));
   $$('[data-prf]').forEach(b => b.onclick = () => empProfile(S.people.find(x => x.id === b.dataset.prf)));
   $$('[data-send]').forEach(b => b.onclick = () => sendWelcome(S.people.find(x => x.id === b.dataset.send)));
@@ -3222,11 +3224,17 @@ async function setActive(x) {
 /* ---------- User groups: what each group can do (Owner edits) ---------- */
 function groupsCard() {
   const meP = S.people.find(p => p.id === S.me), can = groupOf(S.gcfg, meP).manage || !S.people.some(p => p.group === 'owner');
+  const gfCell = (g, k) => `${LEVEL_MODS.includes(k) ? `<select data-gf="${g.id}|${k}" ${can && g.id !== 'owner' ? '' : 'disabled'} style="width:auto;padding:4px 6px;font-size:.85rem${g[k] === 'view' ? ';border-color:#c78a00' : ''}"><option value="" ${!g[k] ? 'selected' : ''}>Off</option><option value="view" ${g[k] === 'view' ? 'selected' : ''}>View</option>${k === 'time' ? `<option value="approve" ${g[k] === 'approve' ? 'selected' : ''}>Approve</option>` : ''}<option value="edit" ${g[k] && g[k] !== 'view' && g[k] !== 'approve' ? 'selected' : ''}>Edit</option></select>` : `<input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office' || k === 'crew' || k === 'admin')) ? '' : 'disabled'} style="width:auto">`}`;
+  const lim = g => can ? `<input data-glim="${g.id}" type="number" min="0" step="50" value="${g.limit == null ? '' : g.limit}" placeholder="No limit" style="width:110px">` : esc(limitTxt(g.limit));
+  // Phones: one fold-out card per group, each setting on its own line (same inputs, so Save works the same).
+  const phoneGroups = () => S.gcfg.map(g => { const ppl = S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]);
+    return `<details class="gcard"><summary><b>${esc(g.name)}</b> <span class="small muted">${ppl.length ? esc(ppl.join(', ')) : 'nobody'}</span></summary>
+      <div class="grow"><span>PO approval limit ($)</span>${lim(g)}</div>${GROUP_FLAGS.map(([k, l]) => `<div class="grow"><span>${esc(l)}</span>${gfCell(g, k)}</div>`).join('')}</details>`; }).join('');
   return `<div class="card"><h2>Groups</h2><p class="small muted">What each group can do. Purchase orders at or under the requester’s own limit are approved straight away; bigger ones go to someone whose limit covers them. ${can ? '' : 'Only the Owner can change these.'}</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Group</th><th>PO approval limit ($)</th>${GROUP_FLAGS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>People</th></tr></thead><tbody>
+    ${isPhone() ? `<div class="gcards">${phoneGroups()}</div>` : `<div class="tscroll"><table class="t"><thead><tr><th>Group</th><th>PO approval limit ($)</th>${GROUP_FLAGS.map(([, l]) => `<th>${esc(l)}</th>`).join('')}<th>People</th></tr></thead><tbody>
     ${S.gcfg.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${can ? `<input data-glim="${g.id}" type="number" min="0" step="50" value="${g.limit == null ? '' : g.limit}" placeholder="No limit" style="width:110px">` : esc(limitTxt(g.limit))}</td>
-      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center">${LEVEL_MODS.includes(k) ? `<select data-gf="${g.id}|${k}" ${can && g.id !== 'owner' ? '' : 'disabled'} style="width:auto;padding:4px 6px;font-size:.85rem${g[k] === 'view' ? ';border-color:#c78a00' : ''}"><option value="" ${!g[k] ? 'selected' : ''}>Off</option><option value="view" ${g[k] === 'view' ? 'selected' : ''}>View</option>${k === 'time' ? `<option value="approve" ${g[k] === 'approve' ? 'selected' : ''}>Approve</option>` : ''}<option value="edit" ${g[k] && g[k] !== 'view' && g[k] !== 'approve' ? 'selected' : ''}>Edit</option></select>` : `<input type="checkbox" data-gf="${g.id}|${k}" ${g[k] ? 'checked' : ''} ${can && !(g.id === 'owner' && (k === 'manage' || k === 'office' || k === 'crew' || k === 'admin')) ? '' : 'disabled'} style="width:auto">`}</td>`).join('')}
-      <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>
+      ${GROUP_FLAGS.map(([k]) => `<td style="text-align:center">${gfCell(g, k)}</td>`).join('')}
+      <td class="small">${esc(S.people.filter(p => p.active !== false && groupId(p) === g.id).map(p => p.name.split(' ')[0]).join(', '))}</td></tr>`).join('')}</tbody></table></div>`}
     <p class="small muted"><b>Off / View / Edit</b> for a module: View shows everything in it but nothing can be changed or saved there (a “view only” banner shows). The Time tab also has <b>Approve</b>: see everything and give the first-level OK on timesheets (pick who in Time Clock → Settings), but not change hours. Limit: blank = no limit, 0 = can’t approve. Changing “Office app” for a group takes effect when you next save each person in it.</p>
     ${can ? '<button class="btn primary" id="gSave" type="button">Save groups</button>' : ''}</div>
     <div class="card"><h2>Modules turned on for staff</h2><p class="small muted">A module that’s off is only visible to the Owner, so you can try it on real data first. Turn it on and each group’s settings above decide who sees it.</p>

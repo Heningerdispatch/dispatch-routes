@@ -603,3 +603,13 @@ header.top .hdswitch[hidden] { display: none }
 @media (max-width: 600px) { body.app-office header.top #outBtn { display: none } }
 .atcm { display: grid; gap: 6px; max-height: 260px; overflow: auto; margin-bottom: 8px } .atc { padding: 7px 10px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent); max-width: 85% }
 .atc.me { justify-self: end; background: color-mix(in srgb, var(--accent) 15%, transparent) }
+/* Admin on phones: people as cards, groups as fold-out cards */
+@media (max-width: 700px) {
+  .pplw { overflow: visible } table.pplt, table.pplt tbody { display: block } table.pplt thead { display: none }
+  table.pplt tr { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 10px; padding: 10px 2px; border-bottom: 1px solid var(--line) } table.pplt tr[hidden] { display: none }
+  table.pplt td { border: 0; padding: 2px 0; font-size: .9rem } table.pplt td[data-l]::before { content: attr(data-l); display: block; font-size: .72rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em }
+  table.pplt td:last-child { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px }
+  .gcards { display: grid; gap: 8px; margin: 8px 0 }
+}
+.gcard { border: 1px solid var(--line); border-radius: 10px; background: var(--panel) } .gcard summary { padding: 12px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap }
+.gcard .grow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line) } .gcard .grow span { font-size: .92rem }
