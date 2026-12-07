@@ -2,9 +2,9 @@
 // The office app is open to groups with `office`; the crew app (routes, FLHAs, clock) to groups with `crew` (on for all by default), as long as the person has a PIN.
 export const GROUPS = [
   { id: 'owner', name: 'Owner', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: true, manage: true, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
-  { id: 'cfo', name: 'CFO', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: false, sforms: false },
+  { id: 'cfo', name: 'CFO', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: true, sforms: false },
   { id: 'office', name: 'Office Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
-  { id: 'ops', name: 'Operations Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: true, sforms: true },
+  { id: 'ops', name: 'Operations Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: 'approve', sforms: true },
   { id: 'shop', name: 'Shop Foreman', crew: true, dispatch: false, reports: false, admin: false, office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
   { id: 'crew', name: 'Crew', crew: true, dispatch: false, reports: false, admin: false, office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
 ];
@@ -31,9 +31,10 @@ export const PREVIEW_DEFAULT = /^(ryan|dianna|art)\b/i;
 export const isPreview = (m, p) => !!p && !isOwner(p) && (m && Array.isArray(m.preview) ? m.preview.includes(p.id) : PREVIEW_DEFAULT.test((p.name || '').trim()));
 let PV = false; export const setPv = v => { PV = !!v; }; export const pvMe = () => PV;
 // Modules a group can have Off, View (look but not change) or Edit. Stored in the group as false / 'view' / true.
+// The Time tab also has Approve: see everything, give the first-level (Operations) OK on timesheets, change nothing else.
 export const LEVEL_MODS = ['dispatch', 'po', 'contracts', 'time', 'assets', 'sforms'];
 // Office-app areas that are always on (no launch step); each group decides who sees them.
 export const OFFICE_MODS = ['dispatch', 'reports', 'admin'];
-export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !(OFFICE_MODS.includes(mod) || launchedOf(m)[mod]) ? '' : (v => v === 'view' ? 'view' : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
+export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !(OFFICE_MODS.includes(mod) || launchedOf(m)[mod]) ? '' : (v => v === 'view' || v === 'approve' ? v : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
 // The crew app and field-ticket editing need Edit; the office app shows a module for View too (viewAlso) and blocks saving there.
 export const canUse = (m, cfg, p, mod, viewAlso = false) => viewAlso ? !!levelOf(m, cfg, p, mod) : levelOf(m, cfg, p, mod) === 'edit';
