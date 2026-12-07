@@ -732,7 +732,7 @@ function manualTicket() {
   const run = running(), loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, t0 = Date.now() - 36e5;
   let svc = [], crew = [];
   const d = dialog('🧾 Manual field ticket', `<p class="small muted" style="margin-top:0">For a one-off job, or a visit the crew forgot to record. It prints like any other field ticket and shows in reports, marked as entered by the office.</p>
-    <label>Site<input id="mtQ" type="search" placeholder="🔍 Type to find the site" autocomplete="off"></label><select id="mtS" size="5" style="height:auto">${sites.map(x => `<option value="${esc(x.id)}">${esc(x.name)}${addrList(x.addresses)[0] ? ' · ' + esc(addrList(x.addresses)[0]) : ''}</option>`).join('')}<option value="__new">Not in the Address Book (type the name)</option></select>
+    <label>Site</label><input type="hidden" id="mtS" value=""><div id="mtPick"></div>
     <input id="mtN" placeholder="Site name and address" hidden style="margin-top:6px">
     ${run.length ? `<label>Part of a snow event?<select id="mtE"><option value="">No: a one-off job</option>${run.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select></label>` : ''}
     <div class="two"><label>Start<input type="datetime-local" id="mtA" value="${loc(t0)}"></label><label>Complete<input type="datetime-local" id="mtB" value="${loc(t0 + 30 * 6e4)}"></label></div>
@@ -752,7 +752,19 @@ function manualTicket() {
         svc: svcs.join(' + '), ...(wx.at === a && wx.w ? { weather: wx.w } : {}), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: $('#mtT').value.trim(), oneoff: !ev, manual: { by: S.me, at: Date.now(), why }, editedBy: S.me, editedMs: Date.now(), edits: [{ by: S.me, at: Date.now(), why, what: ['field ticket entered by the office'] }] };
       try { await backend.set('visits/' + id, v); dd.close(); toast('Field ticket saved'); openTickets([{ id, ...v }], 'Field ticket'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  const q = $('#mtQ', d), sel = $('#mtS', d);
+  const sel = $('#mtS', d), pick = $('#mtPick', d); let sq = '';
+  // Site: type part of the name or address, tap it in the list (works the same on phones and computers).
+  const pickPaint = () => {
+    const cur = S.sites[sel.value];
+    if (cur || sel.value === '__new') { pick.innerHTML = `<div class="upsel"><div><b>${esc(cur ? cur.name : 'Not in the Address Book')}</b><div class="small">${esc(cur ? addrList(cur.addresses).join(' / ') : 'Type the name and address below')}</div></div><button type="button" class="btn sm" data-mtx>Change</button></div>`;
+      $('[data-mtx]', pick).onclick = () => { sel.value = ''; $('#mtN', d).hidden = true; pickPaint(); }; return; }
+    const w = sq.toLowerCase().split(/\s+/).filter(Boolean), hits = w.length ? sites.filter(x => w.every(t => [x.name, x.owner || '', x.jobCode || '', ...addrList(x.addresses)].join(' ').toLowerCase().includes(t))) : [];
+    pick.innerHTML = `<input type="search" id="mtQ" placeholder="🔍 Type part of the site name or address" value="${esc(sq)}" autocomplete="off">
+      <div class="uplist" style="margin-top:6px">${hits.slice(0, 25).map(x => `<button type="button" class="uprow" data-mts="${esc(x.id)}"><b style="min-width:0">${esc(x.name)}</b><span>${esc(addrList(x.addresses)[0] || '')}</span></button>`).join('')}
+      ${w.length && !hits.length ? '<p class="small muted">No site matches.</p>' : ''}<button type="button" class="uprow" data-mts="__new"><b style="min-width:0">＋ Not in the Address Book</b><span>type the name and address</span></button></div>`;
+    const qi = $('#mtQ', pick); qi.oninput = () => { sq = qi.value; pickPaint(); const n = $('#mtQ', pick); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    $$('[data-mts]', pick).forEach(b => b.onclick = () => { sel.value = b.dataset.mts; $('#mtN', d).hidden = sel.value !== '__new'; if (sel.value === '__new') setTimeout(() => $('#mtN', d).focus(), 50); pickPaint(); wxSoon(); });
+  };
   // Weather: looked up from Environment Canada's history for the site and start time, again whenever either changes.
   let wx = {}, wxT = null;
   const wxGo = async () => { const a = new Date($('#mtA', d).value).getTime(), st = S.sites[sel.value] || {}, box = $('#mtWx', d); if (!a || !sel.value) return;
@@ -760,9 +772,8 @@ function manualTicket() {
     const r = await getPastWeather(st.lat, st.lon, a); if (wx.key !== key) return;
     wx = { key, at: a, w: r.wx || null }; box.innerHTML = r.wx ? `🌨 <b>${esc(wxText(r.wx))}</b><div class="muted">${esc(r.wx.place || '')} · ${esc(r.wx.src)}</div>` : `<span style="color:var(--warn)">${esc(r.why)}</span>`; };
   const wxSoon = () => { clearTimeout(wxT); wxT = setTimeout(wxGo, 700); };
-  $('#mtWxB', d).onclick = wxGo; $('#mtA', d).onchange = wxSoon; sel.addEventListener('change', wxSoon);
-  q.oninput = () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); let first = null; $$('#mtS option', d).forEach(o => { const hit = o.value === '__new' || w.every(x => o.textContent.toLowerCase().includes(x)); o.hidden = !hit; if (hit && !first && o.value !== '__new') first = o; }); if (first && sel.value !== first.value) { sel.value = first.value; wxSoon(); } };
-  sel.onchange = () => { $('#mtN', d).hidden = sel.value !== '__new'; };
+  $('#mtWxB', d).onclick = wxGo; $('#mtA', d).onchange = wxSoon;
+  pickPaint();
   $$('[data-sv]', d).forEach(b => b.onclick = () => { const x = b.dataset.sv; svc = svc.includes(x) ? svc.filter(y => y !== x) : [...svc, x]; b.classList.toggle('on', svc.includes(x)); b.setAttribute('aria-pressed', svc.includes(x)); });
   $$('[data-cw]', d).forEach(b => b.onclick = () => { const x = b.dataset.cw; crew = crew.includes(x) ? crew.filter(y => y !== x) : [...crew, x]; b.classList.toggle('on', crew.includes(x)); b.setAttribute('aria-pressed', crew.includes(x)); });
 }
@@ -1666,7 +1677,8 @@ function coHeaderHTML() {
   return `<header><div class="logo"><img src="${esc(logo)}" alt=""></div><div class="co"><b>${esc(c.name || CO_DEFAULT.name)}</b>${contact.map(x => `<div>${esc(x)}</div>`).join('')}</div></header>`;
 }
 // Was this field changed by the office? Visits edited before `orig` was kept count as changed times.
-const tkCh = (v, k) => { if (!v.editedBy) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
+// Tickets entered by the office (manual / missed visits) print exactly like the crew's: no “adjusted” marks.
+const tkCh = (v, k) => { if (!v.editedBy || v.manual) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
 function ticketHTML(vs) {
   const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteName || v0.siteId || '' }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);

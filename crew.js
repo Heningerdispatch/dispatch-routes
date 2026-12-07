@@ -512,17 +512,16 @@ function homeAct(k) {
   if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }
-// Opening My Route: a reminder to do the pre-use inspection, tapped once a day so they know they did it.
-// Skipped if they already did one in the app today. The tap is kept on the phone and in preack/{person}_{day} for the office.
+// Opening My Route: every time, a reminder to do the pre-use inspection; they tap Done or do it now (no skipping). The tap is kept on the phone and in preack/{person}_{day} for the office.
 function preReminder() {
   const d = new Date(), day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, key = 'hl-preack-' + myId() + '-' + day;
-  if (lsGet(key, null) || myPreToday().length || $('#preRem')) return;
+  if ($('#preRem')) return;   // every time My Route opens: they confirm, or do it now
   const ov = document.createElement('div'); ov.id = 'preRem'; ov.className = 'remov';
   ov.innerHTML = `<div class="remcard"><div style="font-size:2.2rem">✅</div><h2 style="margin:4px 0 6px">Pre-use inspection</h2>
     <p>Before you head out, do a walk-around and pre-use inspection on your truck, trailer and equipment.</p>
     ${CAN.eq ? '<button class="btn primary full" type="button" data-pr="do">Do my pre-use inspection now</button>' : ''}
     <button class="btn ${CAN.eq ? '' : 'primary'} full" type="button" data-pr="ok" style="margin-top:8px">✓ Done, I did my pre-use inspection</button>
-    <button class="link" type="button" data-pr="later" style="margin-top:10px">Remind me next time</button></div>`;
+</div>`;
   document.body.appendChild(ov);
   ov.onclick = e => { const b = e.target.closest('[data-pr]'); if (!b) return; const k = b.dataset.pr; ov.remove();
     if (k === 'ok') { lsSet(key, Date.now()); backend.set(`preack/${myId()}_${day}`, { pid: myId(), day, at: Date.now(), route: routeInfo().label || '' }).catch(() => {}); toast('Thanks: pre-use inspection checked off for today'); }
