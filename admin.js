@@ -136,7 +136,9 @@ function start() {
   sctx.putFile = async f => { const fid = backend.newId('sfiles'), r = await putFile(backend, fid, f); return { fileId: fid, parts: r.parts, name: f.name || 'scan', ftype: f.type || 'application/pdf', at: Date.now() }; };
   sctx.delFile = f => delFile(backend, f.fileId, f.parts);
   sctx.openFile = f => openDoc({ title: f.name, fileId: f.fileId, ftype: f.ftype });
-  sctx.facts = onbFacts; sctx.onb = { viewing: onbViewing, render: onbRender, count: onbCount, dash: onbDash, start: x => startOnboard(x).catch(e => toast(errText(e), 'bad')) };
+  sctx.facts = onbFacts; const onbApi = { viewing: onbViewing, render: onbRender, count: onbCount, dash: onbDash, start: x => startOnboard(x).catch(e => toast(errText(e), 'bad')) };
+  // Onboarding holds HR items (contacts, property, payroll deductions): only people with Admin access see it inside Safety.
+  Object.defineProperty(sctx, 'onb', { get: () => modOk('admin') ? onbApi : null, configurable: true });
   sctx.planNote = planNote; sctx.planStats = planStats; sctx.planCopies = auditCopies;
   initSafety(sctx); initDocs(sctx); initAudit(sctx); initOnboard(sctx); initPlan(sctx);
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);

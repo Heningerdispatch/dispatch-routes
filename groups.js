@@ -6,6 +6,7 @@ export const GROUPS = [
   { id: 'office', name: 'Office Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
   { id: 'ops', name: 'Operations Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: 'approve', sforms: true },
   { id: 'shop', name: 'Shop Foreman', crew: true, dispatch: false, reports: false, admin: false, office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
+  { id: 'safety', name: 'Safety', crew: true, dispatch: false, reports: false, admin: false, office: true, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: true },
   { id: 'crew', name: 'Crew', crew: true, dispatch: false, reports: false, admin: false, office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
 ];
 // What each setting means (shown in the Groups card).

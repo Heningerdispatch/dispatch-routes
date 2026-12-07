@@ -42,7 +42,11 @@ function kindOf(h) {
   if (h.includes('Unit #') && !h.includes('Task Summary')) return 'assets';
   return null;
 }
-const mdy = s => { const m = String(s || '').match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? `${m[3]}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}` : ''; };
+// Nektar dates: 11/3/2025 (month first) or 2025-11-03, with or without a time after.
+const mdy = s => { const t = String(s || '').trim(), m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/), i = t.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (m) { const y = m[3].length === 2 ? '20' + m[3] : m[3]; return `${y}-${m[1].padStart(2, '0')}-${m[2].padStart(2, '0')}`; } return i ? `${i[1]}-${i[2].padStart(2, '0')}-${i[3].padStart(2, '0')}` : ''; };
+// The database refuses empty (undefined) fields; a column missing from an export would otherwise stop the whole import.
+const clean = o => JSON.parse(JSON.stringify(o, (k, v) => v === undefined || (typeof v === 'number' && !isFinite(v)) ? null : v));
 const noonOf = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12).getTime(); };
 const num = s => { const n = parseFloat(String(s || '').replace(/,/g, '')); return isFinite(n) ? n : null; };
 const yes = s => /^(true|yes)$/i.test(String(s || '').trim());
@@ -148,10 +152,12 @@ export async function importNektar(files) {
     if (k === 'assets') assetFiles.push(f); else if (k) (byKind[k] = byKind[k] || []).push(...rows); else skipped.push(f.name);
   }
   if (assetFiles.length && !Object.keys(byKind).length) return importAssets(assetFiles);
-  if (!assetList().length) return toast('Import the asset lists first (Assets tab), so history can be matched to each unit', 'bad');
+  const unitKinds = ['row', 'rfr', 'preuse', 'fuel'].filter(k => byKind[k]);
+  if (unitKinds.length && !assetList().length) toast('Unit history (work orders, pre-trips, fuel) needs the asset lists imported first (Assets tab); daily logs, FLHAs and toolbox meetings come in now', 'bad');
   const { docs, miss, note } = build(byKind), cnt = p => docs.filter(([path]) => path.startsWith(p)).length;
   const wos = docs.filter(([p]) => p.startsWith('wos/')), openW = wos.filter(([, d]) => d.status !== 'closed');
   CX.dialog('Import Nektar history', `<table class="t">${Object.entries(byKind).map(([k, r]) => `<tr><td>${esc(KIND[k])}</td><td style="text-align:right">${r.length}</td></tr>`).join('')}</table>
+    ${(n => n ? `<div class="banner warn small">${n} daily log / FLHA / toolbox row${n > 1 ? 's' : ''} had no date HL could read and will be skipped.</div>` : '')(['daily', 'flha', 'toolbox'].reduce((a, k) => a + (byKind[k] || []).filter(r => !mdy(r['Task Date'])).length, 0))}
     <p>This adds: <b>${wos.length} work orders</b> (${openW.length} still open), <b>${cnt('preuse/')} pre-use inspections</b>, <b>${cnt('fuel/')} fuel fills</b>, <b>${cnt('nlog/')}</b> daily logs, FLHAs and toolbox meetings.</p>
     ${note.length ? `<p class="small"><b>Repair requests with no record of work yet</b> (added as open work orders):<br>${note.map(esc).join('<br>')}</p>` : ''}
     ${Object.keys(miss).length ? `<div class="banner warn small">Units not in the asset list (skipped): ${Object.entries(miss).map(([k, s]) => `${esc(KIND[k])}: ${esc([...s].join(', '))}`).join('; ')}</div>` : ''}
@@ -159,9 +165,10 @@ export async function importNektar(files) {
     <p class="small muted">Photos, receipts and signatures stay in Nektar; the export only lists them. Importing the same files again updates these records rather than doubling them.</p>`,
     [{ label: 'Cancel' }, { label: 'Import', cls: 'primary', run: async d => {
       try {
-        for (let i = 0; i < docs.length; i += 400) await CX.backend.batch(docs.slice(i, i + 400).map(([path, data]) => ({ op: 'set', path, data })));
-        d.close(); toast(`Imported ${docs.length} records from Nektar`);
-      } catch (e) { toast(errText(e), 'bad'); }
+        for (let i = 0; i < docs.length; i += 400) await CX.backend.batch(docs.slice(i, i + 400).map(([path, data]) => ({ op: 'set', path, data: clean(data) })));
+        H.list = null; const nl = docs.filter(([p]) => p.startsWith('nlog/')).map(([, x]) => x.kind);
+        d.close(); toast(`Imported ${docs.length} records from Nektar${nl.length ? ` (${nl.filter(k => k === 'daily').length} daily logs, ${nl.filter(k => k === 'flha').length} FLHAs, ${nl.filter(k => k === 'toolbox').length} toolbox meetings)` : ''}. See them under Browse.`);
+      } catch (e) { toast(/quota/i.test(String(e && (e.name || e.message))) ? 'The test app’s browser storage is full: this import is too big for the test copy (the live app has no such limit)' : errText(e), 'bad'); }
     } }]);
 }
 
@@ -173,10 +180,10 @@ export function historyCard() {
 }
 export function wireHistory(p) {
   const i = $('#nkImp', p); if (i) i.onchange = () => { const fs = [...i.files]; i.value = ''; if (fs.length) importNektar(fs).catch(e => toast(errText(e), 'bad')); };
-  const v = $('#nkView', p); if (v) v.onclick = () => browse();
+  const v = $('#nkView', p); if (v) v.onclick = () => { H.list = null; browse(); };
 }
 export async function browse(kind) {
-  if (kind) H.kind = kind;
+  if (kind) { H.kind = kind; H.list = null; }   // opened from Safety: always fresh
   if (!H.list) { H.list = await CX.backend.list('nlog'); H.list.sort((a, b) => b.at - a.at); }
   const q = H.q.toLowerCase(), rows = H.list.filter(x => x.kind === H.kind).filter(x => (!H.from || x.day >= H.from) && (!H.to || x.day <= H.to))
     .filter(x => !q || [x.job, x.jobNo, x.by, JSON.stringify(x.d)].join(' ').toLowerCase().includes(q));
