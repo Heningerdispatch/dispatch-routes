@@ -5,8 +5,8 @@ export const GROUPS = [
   { id: 'cfo', name: 'CFO', crew: true, addresses: true, dispatch: true, reports: true, admin: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: true, sforms: false },
   { id: 'office', name: 'Office Manager', crew: true, addresses: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
   { id: 'ops', name: 'Operations Manager', crew: true, addresses: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: 'approve', sforms: true },
-  { id: 'shop', name: 'Shop Foreman', crew: true, addresses: 'view', dispatch: false, reports: false, admin: false, office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
-  { id: 'safety', name: 'Safety', crew: true, addresses: 'view', dispatch: false, reports: false, admin: false, office: true, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: true },
+  { id: 'shop', name: 'Shop Foreman', crew: true, addresses: true, dispatch: false, reports: false, admin: false, office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
+  { id: 'safety', name: 'Safety', crew: true, addresses: true, dispatch: false, reports: false, admin: false, office: true, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: true },
   { id: 'crew', name: 'Crew', crew: true, addresses: false, dispatch: false, reports: false, admin: false, office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
 ];
 // What each setting means (shown in the Groups card).
@@ -33,9 +33,9 @@ export const isPreview = (m, p) => !!p && !isOwner(p) && (m && Array.isArray(m.p
 let PV = false; export const setPv = v => { PV = !!v; }; export const pvMe = () => PV;
 // Modules a group can have Off, View (look but not change) or Edit. Stored in the group as false / 'view' / true.
 // The Time tab also has Approve: see everything, give the first-level (Operations) OK on timesheets, change nothing else.
-export const LEVEL_MODS = ['addresses', 'dispatch', 'po', 'contracts', 'time', 'assets', 'sforms'];
+export const LEVEL_MODS = ['dispatch', 'po', 'contracts', 'time', 'assets', 'sforms'];
 // Office-app areas that are always on (no launch step); each group decides who sees them.
 export const OFFICE_MODS = ['addresses', 'dispatch', 'reports', 'admin'];
-export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !(OFFICE_MODS.includes(mod) || launchedOf(m)[mod]) ? '' : (v => v === 'view' || v === 'approve' ? v : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
+export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !(OFFICE_MODS.includes(mod) || launchedOf(m)[mod]) ? '' : (v => (v === 'view' || v === 'approve') && mod !== 'addresses' ? v : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
 // The crew app and field-ticket editing need Edit; the office app shows a module for View too (viewAlso) and blocks saving there.
 export const canUse = (m, cfg, p, mod, viewAlso = false) => viewAlso ? !!levelOf(m, cfg, p, mod) : levelOf(m, cfg, p, mod) === 'edit';

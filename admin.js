@@ -271,7 +271,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -1123,7 +1123,8 @@ function adRowsHTML() {
 function tabHome(tab) {
   if (tab === 'routes') { rsRoute = null; lsSet('dr-rs-route', null); rsFind = ''; }
   else if (tab === 'dash') { S.viewEventId = null; dashFind = ''; }
-  else if (tab === 'sites' || tab === 'addrs') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
+  else if (tab === 'addrs') abFind = '';
+  else if (tab === 'sites') { adFind = ''; adPlan = ''; lsSet('dr-ad-plan', ''); adMax = 100; }
   else if (tab === 'reports') { RP.out = null; }
 }
 function openRoute(rid) { rsRoute = rid; lsSet('dr-rs-route', rid); S.tab = 'routes'; lsSet('dr-admin-tab', 'routes'); window.scrollTo(0, 0); drawNow(); }
@@ -1132,6 +1133,17 @@ function wireAdRows(p) {
   $$('[data-adsite], [data-admap]', p).forEach(b => b.onclick = () => siteDetail(b.dataset.adsite || b.dataset.admap));
   $$('[data-adqj]', p).forEach(b => b.onclick = () => adQuickJob(b.dataset.adqj));
   const more = $('#adMore', p); if (more) more.onclick = () => { adMax += 100; $('#adRows').innerHTML = adRowsHTML(); wireAdRows(p); };
+}
+// Addresses module: just an address book. Search, then each site's address with a Google Maps link (no routes, no dispatching).
+let abFind = '';
+function addrBook(p) {
+  const rows = () => { const w = abFind.toLowerCase().split(/\s+/).filter(Boolean), list = Object.values(S.sites).filter(s => !s.archived && w.every(x => [s.name, s.owner || '', s.jobCode || '', ...addrList(s.addresses)].join(' ').toLowerCase().includes(x))).sort((a, b) => a.name.localeCompare(b.name));
+    return `<p class="small muted" style="padding:8px 12px 0;margin:0">${list.length} address${list.length === 1 ? '' : 'es'}</p>` + (list.slice(0, 300).map(s => `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto;align-items:center">
+      <div><b>${esc(s.name)}</b>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}<div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}</div></div>
+      <a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener">📍 Map</a></div>`).join('') || '<p class="muted" style="padding:12px">No addresses match.</p>'); };
+  p.innerHTML = `<div class="card"><h2 style="margin:0 0 4px">Addresses</h2><p class="muted small" style="margin:0 0 8px">Search by site name, client or address. 📍 Map opens it in Google Maps for directions.</p>
+    <input id="abFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(abFind)}" autocomplete="off"></div><div class="card" style="padding:0" id="abRows">${rows()}</div>`;
+  const f = $('#abFind', p); f.oninput = () => { abFind = f.value; $('#abRows', p).innerHTML = rows(); };
 }
 function sitesTab(p) {
   const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].filter(pl => S.routes.some(r => r.plan === pl && !r.archived));
