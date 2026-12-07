@@ -8,6 +8,7 @@ import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
+import { catIcon } from './caticons.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -65,6 +66,33 @@ const unitSelect = (id, val) => { const all = assetList().filter(a => a.active !
   const opt = a => `<option value="${esc(a.unit)}" ${a.unit === val ? 'selected' : ''}>${esc([a.unit, ...new Set([assetLabel(a), a.desc].filter(x => x && x !== a.unit))].join(' · '))}</option>`;
   const rec = recentUnits().map(u => all.find(a => a.unit === u)).filter(Boolean), cats = [...new Set(all.map(a => a.cat || 'Other'))].sort();
   return `<select id="${id}"><option value="">Pick the unit…</option>${rec.length ? `<optgroup label="Used lately">${rec.map(opt).join('')}</optgroup>` : ''}${cats.map(c => `<optgroup label="${esc(c)}">${all.filter(a => (a.cat || 'Other') === c).map(opt).join('')}</optgroup>`).join('')}</select><div class="small muted" id="${id}Lb"></div>`; };
+// Pick a unit with taps: units used lately on this phone, then the categories (Trucks, Trailers…) each opening its own list, or search.
+// The chosen unit # goes in a hidden input #id, so wireUnit and the forms read it the same way as before.
+const CAT_IC = { Trucks: '🛻', Trailers: '🚚', 'Heavy equipment': '🚜', Tractors: '🚜', Sweepers: '🧹', Mowers: '🌱', Attachments: '🔩', 'Small equipment': '🧰' };
+const unitPick = (id, val) => `<input type="hidden" id="${id}" value="${esc(val || '')}"><div class="upick" data-up="${id}"></div><div class="small muted" id="${id}Lb"></div>`;
+function wirePick(id) {
+  const host = $(`[data-up="${id}"]`), inp = $('#' + id); if (!host) return;
+  const all = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  const cats = [...new Set(all.map(a => a.cat || 'Other'))].sort((a, b) => (CATS.indexOf(a) + 1 || 99) - (CATS.indexOf(b) + 1 || 99));
+  let cat = '', q = '';
+  const lbl = a => [...new Set([assetLabel(a), a.desc].filter(x => x && x !== a.unit))].join(' · ');
+  const row = a => `<button type="button" class="uprow" data-upu="${esc(a.unit)}"><b>${esc(a.unit)}</b><span>${esc(lbl(a))}</span>${a.status && a.status !== 'Operational' ? `<small class="tag amber">${esc(a.status)}</small>` : ''}</button>`;
+  const paint = () => {
+    const a = assetByUnit(inp.value);
+    if (a) { host.innerHTML = `<div class="upsel"><span class="upic">${catIcon(a.cat || '', 34)}</span><div><b>${esc(a.unit)}</b><div class="small">${esc(lbl(a))}</div></div><button type="button" class="btn sm" data-upx>Change</button></div>`;
+      $('[data-upx]', host).onclick = () => { inp.value = ''; cat = a.cat || ''; inp.dispatchEvent(new Event('input')); paint(); }; return; }
+    const rec = recentUnits().map(u => all.find(x => x.unit === u)).filter(Boolean), w = q.toLowerCase().split(/\s+/).filter(Boolean);
+    const list = w.length ? all.filter(x => w.every(t => [x.unit, assetLabel(x), x.desc, x.cat].join(' ').toLowerCase().includes(t))) : cat ? all.filter(x => (x.cat || 'Other') === cat) : [];
+    host.innerHTML = `<input type="search" class="upq" placeholder="🔍 Unit # or name" value="${esc(q)}" autocomplete="off">
+      ${!w.length && rec.length ? `<div class="small muted" style="margin:8px 0 4px">Used lately on this phone</div><div class="row" style="gap:6px;flex-wrap:wrap">${rec.map(x => `<button type="button" class="btn sm" data-upu="${esc(x.unit)}">${esc(x.unit)}</button>`).join('')}</div>` : ''}
+      ${w.length ? '' : `<div class="upcats">${cats.map(c => `<button type="button" class="upcat ${c === cat ? 'on' : ''}" data-uc="${esc(c)}"><span>${catIcon(c, 34)}</span><b>${esc(c)}</b><small>${all.filter(x => (x.cat || 'Other') === c).length}</small></button>`).join('')}</div>`}
+      <div class="uplist">${list.map(row).join('') || (w.length ? '<p class="small muted">No unit matches.</p>' : '')}</div>`;
+    const qi = $('.upq', host); qi.oninput = () => { q = qi.value; paint(); const n = $('.upq', host); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+    $$('[data-uc]', host).forEach(b => b.onclick = () => { cat = cat === b.dataset.uc ? '' : b.dataset.uc; paint(); });
+    $$('[data-upu]', host).forEach(b => b.onclick = () => { inp.value = b.dataset.upu; q = ''; rememberUnit(b.dataset.upu); inp.dispatchEvent(new Event('input')); paint(); });
+  };
+  paint();
+}
 function wireUnit(id, onPick) {
   const el = $('#' + id), show = () => { const a = assetByUnit(el.value); $('#' + id + 'Lb').innerHTML = a ? `<b>${esc(assetLabel(a))}</b>${a.status && a.status !== 'Operational' ? ' · ' + esc(a.status) : ''}` : el.value ? 'Not in the asset list' : ''; onPick && onPick(a); };
   el.oninput = show; show();
@@ -97,8 +125,7 @@ export function equipMenu() {
 /* ---------- Pre-use inspection ---------- */
 export function preuseForm(unit) {
   const rec = recentUnits();
-  dlg('Pre-use inspection', `<label class="f" for="puU">Unit</label>${unitInput('puU', unit)}
-    ${rec.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${rec.map(u => `<button class="btn sm" data-ru="${esc(u)}" type="button">${esc(u)}</button>`).join('')}</div>` : ''}
+  dlg('Pre-use inspection', `<label class="f">Which unit?</label>${unitPick('puU', unit)}
     <div id="puBody"></div>`, [{ label: 'Cancel', run: () => equipBack() }, { label: 'Submit', cls: 'primary', run: () => submit() }]);
   let asset = null, kind = null, ans = {};
   const draw = () => {
@@ -120,6 +147,7 @@ export function preuseForm(unit) {
     $$('[data-bad]', b).forEach(x => x.onclick = () => { ans[x.dataset.bad] = false; mark(); });
     $('#puAll').onclick = () => { items.forEach((_, i) => { if (ans[i] !== false) ans[i] = true; }); mark(); };
   };
+  wirePick('puU');
   wireUnit('puU', a => { if ((a && a.id) !== (asset && asset.id)) { asset = a; ans = {}; draw(); } });
   $$('[data-ru]').forEach(x => x.onclick = () => { $('#puU').value = x.dataset.ru; $('#puU').dispatchEvent(new Event('input')); });
   async function submit() {
@@ -161,7 +189,7 @@ export const mapUrl = l => l ? `https://www.google.com/maps/search/?api=1&query=
 export function reportForm(unit) {
   let last = []; try { last = JSON.parse(localStorage.getItem(RR_WHO) || '[]'); } catch (e) {}
   const ppl = rrPeople(); let loc = null, locBusy = false;
-  dlg('Repair request', `<label class="f" for="rpU">Unit</label>${unitSelect('rpU', unit)}
+  dlg('Repair request', `<label class="f">Which unit?</label>${unitPick('rpU', unit)}
     <label class="f">Where will it be fixed?</label>
     <div class="seg2" id="rpW"><button type="button" data-rw="field" aria-pressed="false">🚧 Field repair<br><span class="small">fix it where it is, now</span></button><button type="button" data-rw="shop" aria-pressed="false">🏭 Shop repair<br><span class="small">bring it in to the shop</span></button></div>
     <div id="rpLoc" class="small" hidden style="margin-top:6px"></div>
@@ -190,7 +218,7 @@ export function reportForm(unit) {
         $('#rpTxt').addEventListener('click', () => setTimeout(() => equipBack(), 800));
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  wireUnit('rpU');
+  wirePick('rpU'); wireUnit('rpU');
   const box = $('#rpLoc');
   $$('[data-rw]').forEach(b => b.onclick = async () => { $$('[data-rw]').forEach(x => x.setAttribute('aria-pressed', x === b)); const field = b.dataset.rw === 'field'; box.hidden = !field;
     if (field && !loc && !locBusy) { locBusy = true; box.innerHTML = '📍 Finding where you are…'; loc = await getGeo(); locBusy = false;
@@ -312,7 +340,36 @@ function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
   dlg(`Pre-use: ${x.unit}`, `<p>${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.job ? ' · ' + esc(x.job) : ''}${x.meter != null ? ' · ' + esc(x.meter + ' ' + x.meterKind) : ''}</p>
     <table class="t">${x.items.map(i => `<tr><td>${esc(i.t)}</td><td>${i.ok ? '✓' : i.ok === false ? '<b style="color:#b8323a">✗ defect</b>' : '<span class="muted">not ticked</span>'}</td></tr>`).join('')}</table>${x.imported ? `<p class="small muted">From Nektar${x.nPhotos ? ` · ${x.nPhotos} defect photo${x.nPhotos > 1 ? 's' : ''} in Nektar` : ''}</p>` : ''}
-    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, ...(isOwner(mePerson()) ? [{ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this inspection for good. ' + retainNote('preuse', x.day), run: async d => { try { await CX.backend.del('preuse/' + x.id); d.close(); toast('Inspection deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []), { label: 'Close' }]);
+    ${x.defects ? `<p><b>Defects:</b> ${esc(x.defects)}</p>` : ''}<p>Status: <b>${esc(x.status)}</b>${x.woNo ? ' · ' + esc(x.woNo) : ''}</p>`, [{ label: '🖨 Print', run: () => printInspection(x) }, ...(canCheck() || isOwner(mePerson()) ? [{ label: '✎ Edit', run: () => editPreuse(x) }] : []), ...(canCheck() || isOwner(mePerson()) ? [{ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this inspection for good. ' + retainNote('preuse', x.day), run: async d => { try { await CX.backend.del('preuse/' + x.id); d.close(); toast('Inspection deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []), { label: 'Close' }]);
+}
+
+// Office: fix a pre-use inspection (wrong unit, time, person, a tick, the defects). Every change is kept in edits.
+function editPreuse(x) {
+  const ppl = CX.people().filter(p => p.active !== false || p.id === x.by).sort((a, b) => a.name.localeCompare(b.name)), items = x.items.map(i => ({ ...i }));
+  const loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); };
+  const d = dlg(`Edit pre-use: ${x.unit}`, `<label class="f">Unit</label>${unitPick('peU', x.unit)}
+    <div class="two"><div><label class="f" for="peT">Date and time</label><input id="peT" type="datetime-local" value="${loc(x.at)}"></div>
+      <div><label class="f" for="peB">Done by</label><select id="peB">${ppl.map(p => `<option value="${p.id}" ${p.id === x.by ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
+      <div><label class="f" for="peM">${esc(x.meterKind === 'km' ? 'Odometer (km)' : 'Hours')}</label><input id="peM" type="number" inputmode="decimal" step="any" value="${x.meter ?? ''}"></div>
+      <div><label class="f" for="peJ">Job / location</label><input id="peJ" value="${esc(x.job || '')}"></div></div>
+    <h3>Checklist</h3><div class="pulist">${items.map((it, i) => `<div class="puitem"><span>${esc(it.t)}</span><button type="button" data-eok="${i}" class="${it.ok === true ? 'on ok' : ''}">✓</button><button type="button" data-ebad="${i}" class="${it.ok === false ? 'on bad' : ''}">✗</button></div>`).join('')}</div>
+    <label class="f" for="peD">Defects</label><textarea id="peD" rows="2">${esc(x.defects || '')}</textarea>
+    <label class="f" for="peS">Status</label><select id="peS">${ASTAT.map(s => `<option ${s === x.status ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+    <label class="f" for="peW">Reason for the change</label><input id="peW" placeholder="e.g. Crew picked the wrong unit">
+    ${(x.edits || []).length ? `<details><summary class="small">Changes</summary>${x.edits.map(e => `<div class="small">${esc(day(e.at))} · ${esc(pn(e.by))}: ${esc(e.why)}</div>`).join('')}</details>` : ''}
+    <p class="small muted">This doesn’t change any work order already made from it.</p>`,
+    [{ label: 'Back', run: () => viewPreuse(x.id) }, { label: 'Save', cls: 'primary', run: async () => {
+      const a = assetByUnit($('#peU').value), at = new Date($('#peT').value).getTime(), why = $('#peW').value.trim(), mv = $('#peM').value;
+      if (!a) return toast('Pick the unit', 'bad'); if (!at) return toast('Check the date and time', 'bad'); if (!why) return toast('Add a reason for the change', 'bad');
+      const fails = items.filter(i => i.ok === false).map(i => i.t);
+      const data = { assetId: a.id, unit: a.unit, at, day: ymd(new Date(at)), by: $('#peB').value, meter: mv === '' ? null : +mv, job: $('#peJ').value.trim(), items, fails, defects: $('#peD').value.trim(), status: $('#peS').value,
+        edits: [...(x.edits || []), { by: me(), at: Date.now(), why, was: { unit: x.unit, at: x.at, by: x.by, status: x.status } }] };
+      try { await CX.backend.update('preuse/' + x.id, data); toast('Inspection updated'); W.pre = W.pre.map(p => p.id === x.id ? { ...p, ...data } : p); viewPreuse(x.id); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  wirePick('peU'); wireUnit('peU');
+  const mark = () => { $$('[data-eok]', d).forEach(b => b.className = items[b.dataset.eok].ok === true ? 'on ok' : ''); $$('[data-ebad]', d).forEach(b => b.className = items[b.dataset.ebad].ok === false ? 'on bad' : ''); };
+  $$('[data-eok]', d).forEach(b => b.onclick = () => { items[b.dataset.eok].ok = true; mark(); });
+  $$('[data-ebad]', d).forEach(b => b.onclick = () => { items[b.dataset.ebad].ok = false; mark(); });
 }
 
 /* ---------- One work order ---------- */

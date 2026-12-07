@@ -1,7 +1,7 @@
 /* Field ticket editing: only groups with "Edits field tickets" (Owner, Office Manager, Operations Manager and Shop Foreman by default).
    Every change needs a reason and is kept on the visit: edits: [{ by, at, why, what: [..] }]. The crew's original numbers are
    saved once in `orig`, so the printed ticket can mark what the office changed. Used by the office app and the crew app. */
-import { $, $$, esc, t12, day, toast, errText } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, getPastWeather, wxText } from './common.js';
 import { groupsCfg, canUse } from './groups.js';
 
 const K = { gcfg: groupsCfg(null), meta: null, ctx: null };
@@ -38,6 +38,7 @@ export function editTicket(v, done) {
     <input type="hidden" id="teM" value="${bags}">
     <label class="f">Crew</label><div class="tecrew">${ppl.map(p => `<label class="chk"><input type="checkbox" value="${esc(p.id)}" ${crew.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>
     <label class="f" for="teN">Note on the ticket <span class="muted small">(the client sees this)</span></label><input id="teN" value="${esc(v.tkNote || '')}" placeholder="e.g. Extra ice melt at the north entrance, as requested">
+    <label class="f">Weather at start</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><div id="teWx" class="small" style="flex:1">${v.weather ? esc(wxText(v.weather)) + `<div class="muted">${esc(v.weather.place || '')} · ${esc(v.weather.src || 'Environment Canada')}</div>` : '<span class="muted">None stamped</span>'}</div><button type="button" class="btn sm" id="teWxB">🌨 ${v.weather ? 'Look up again' : 'Look up'} (Environment Canada)</button></div>
     <label class="f" for="teW">Reason for the change <span class="muted small">(kept with the record, not printed)</span></label><input id="teW" placeholder="e.g. Crew entered 1 bag, used 2 (confirmed with Mike)">
     ${(v.edits || []).length ? `<h4 style="margin:12px 0 4px">Changes</h4>${v.edits.map(e => `<div class="small">${esc(c.pname(e.by).split(' ')[0])} ${esc(day(e.at))} ${esc(t12(e.at))}: ${esc(e.what.join('; '))}. <i>${esc(e.why)}</i></div>`).join('')}` : ''}
     ${v.orig ? `<p class="small muted">Crew entered: ${esc(t12(v.orig.startMs))}–${esc(v.orig.endMs ? t12(v.orig.endMs) : '…')}, ice melt ${esc(bagsTxt(meltBags(v.orig.melt)))}.</p>` : ''}`,
@@ -53,17 +54,56 @@ export function editTicket(v, done) {
       if (Math.abs(nb - bags) > 1e-9) what.push(`ice melt ${bagsTxt(bags)} → ${bagsTxt(nb)}`);
       if (ncrew.slice().sort().join() !== crew.slice().sort().join()) what.push(`crew ${crew.map(id => c.pname(id).split(' ')[0]).join(', ')} → ${ncrew.map(id => c.pname(id).split(' ')[0]).join(', ')}`);
       if (note !== (v.tkNote || '')) what.push(note ? `ticket note “${note}”` : 'ticket note removed');
+      const nwx = wx.at === s && wx.w ? wx.w : null; if (nwx) what.push('weather from Environment Canada history');
       if (!what.length) { dd.close(); return done && done(false); }
       if (!why) return toast('Add a reason for the change', 'bad');
-      const data = { startMs: S0, endMs: E0, status: 'done', melt: nb ? { amt: nb, unit: 'bags' } : null, crew: ncrew, tkNote: note,
+      const data = { ...(nwx ? { weather: nwx } : {}), startMs: S0, endMs: E0, status: 'done', melt: nb ? { amt: nb, unit: 'bags' } : null, crew: ncrew, tkNote: note,
         editedBy: c.me(), editedMs: Date.now(), edits: [...(v.edits || []), { by: c.me(), at: Date.now(), why, what }] };
       if (!v.orig) data.orig = { startMs: v.startMs, endMs: v.endMs || null, melt: v.melt || null, crew };
       try { await c.backend.update('visits/' + v.id, data); dd.close(); toast('Field ticket updated'); done && done(true); } catch (err) { toast(errText(err), 'bad'); }
     } }]);
+  let wx = {}; const stE = c.sites()[v.siteId] || {};
+  $('#teWxB').onclick = async () => { const a = new Date($('#teS').value).getTime(), box = $('#teWx'); if (!a) return; box.textContent = '⏳ Looking up Environment Canada…'; wx = { key: a };
+    const r = await getPastWeather(stE.lat, stE.lon, a); if (wx.key !== a) return; wx = { key: a, at: a, w: r.wx || null };
+    box.innerHTML = r.wx ? `🌨 <b>${esc(wxText(r.wx))}</b><div class="muted">${esc(r.wx.place || '')} · ${esc(r.wx.src)} · saved when you press Save</div>` : `<span style="color:var(--warn)">${esc(r.why)}</span>`; };
   $$('[data-tq]', d).forEach(b => b.onclick = () => {
     const q = +b.dataset.tq, cur = +$('#teM').value || 0, nv = q === 0 ? 0 : Math.max(0, Math.round((cur + q) * 4) / 4);
     $('#teM').value = nv; $('#teMt').textContent = bagsTxt(nv);
   });
+}
+
+// A visit the crew did but never recorded in the app (missed field ticket): the office enters it so the ticket prints.
+// It's saved like any finished visit, with manual: { by, at, why } so reports and the ticket show it was entered by the office.
+export function addMissedVisit(o, done) {
+  const c = K.ctx;
+  if (!canEditTickets()) return toast('Only people who can edit field tickets can add a missed visit', 'bad');
+  const ppl = c.people().filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
+  const d0 = new Date(o.dayMs || Date.now()); d0.setHours(6, 0, 0, 0); const s0 = d0.getTime(), e0 = s0 + 20 * 60000;
+  const d = dlg('Add a missed visit', `<p class="small muted"><b>${esc(o.siteName || '')}</b>${o.routeLabel ? ' · ' + esc(o.routeLabel) : ''}${o.eventName ? ' · ' + esc(o.eventName) : ''}. For a site the crew did but didn’t record in the app. It prints a normal field ticket.</p>
+    <div class="two"><div><label class="f" for="mvS">Start</label><input type="datetime-local" id="mvS" value="${toLocal(s0)}"></div>
+      <div><label class="f" for="mvE">Complete</label><input type="datetime-local" id="mvE" value="${toLocal(e0)}"></div></div>
+    <label class="f">Ice melt (bags)</label>
+    <div class="mstep" style="display:flex;gap:8px;align-items:center"><button class="btn sm" type="button" data-tq="-0.25">− ¼</button><b id="teMt" style="min-width:90px;text-align:center">none</b><button class="btn sm" type="button" data-tq="0.25">+ ¼</button><button class="btn sm" type="button" data-tq="1">+ 1</button></div>
+    <input type="hidden" id="teM" value="0">
+    <label class="f">Crew</label><div class="tecrew">${ppl.map(p => `<label class="chk"><input type="checkbox" value="${esc(p.id)}" ${(o.crew || []).includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>
+    <label class="f" for="teN">Note on the ticket <span class="muted small">(the client sees this)</span></label><input id="teN" placeholder="Optional">
+    <label class="f">Weather at start</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><div id="mvWx" class="small" style="flex:1">⏳</div><button type="button" class="btn sm" id="mvWxB">🌨 Look up (Environment Canada)</button></div>
+    <label class="f" for="teW">Why it’s being added <span class="muted small">(kept with the record, not printed)</span></label><input id="teW" placeholder="e.g. Crew forgot to tap Start; confirmed with Mike">`,
+    [{ label: 'Cancel', run: dd => { dd.close(); done && done(false); } }, { label: 'Save visit', cls: 'primary', run: async dd => {
+      const s = new Date($('#mvS').value).getTime(), e = new Date($('#mvE').value).getTime(), nb = +$('#teM').value || 0, crew = $$('.tecrew input', dd).filter(x => x.checked).map(x => x.value), why = $('#teW').value.trim(), note = $('#teN').value.trim();
+      if (!s || !e || e <= s) return toast('Check the start and complete times', 'bad'); if (e > Date.now()) return toast('The complete time is in the future', 'bad');
+      if (!crew.length) return toast('Pick who did it', 'bad'); if (!why) return toast('Say why it’s being added', 'bad');
+      const data = { eventId: o.eventId, routeId: o.routeId, siteId: o.siteId, n: 1, status: 'done', crew, startMs: s, endMs: e, startBy: crew[0], endBy: crew[0], addrTicks: [], nfMs: null,
+        ...(wx.at === s && wx.w ? { weather: wx.w } : {}), melt: nb ? { amt: nb, unit: 'bags' } : null, tkNote: note, manual: { by: c.me(), at: Date.now(), why }, editedBy: c.me(), editedMs: Date.now(), edits: [{ by: c.me(), at: Date.now(), why, what: ['visit added by the office'] }] };
+      try { await c.backend.set('visits/' + c.backend.newId('visits'), data); dd.close(); toast('Visit added: the field ticket is ready'); done && done(true); } catch (err) { toast(errText(err), 'bad'); }
+    } }]);
+  $$('[data-tq]', d).forEach(b => b.onclick = () => { const cur = +$('#teM').value || 0, nv = Math.max(0, Math.round((cur + +b.dataset.tq) * 4) / 4); $('#teM').value = nv; $('#teMt').textContent = bagsTxt(nv); });
+  // Weather from Environment Canada's history at the start time; looked up again when the start time changes.
+  let wx = {}, wxT = null; const st = c.sites()[o.siteId] || {};
+  const wxGo = async () => { const a = new Date($('#mvS').value).getTime(), box = $('#mvWx'); if (!a) return; box.textContent = '⏳ Looking up Environment Canada…'; wx = { key: a };
+    const r = await getPastWeather(st.lat, st.lon, a); if (wx.key !== a) return; wx = { key: a, at: a, w: r.wx || null };
+    box.innerHTML = r.wx ? `🌨 <b>${esc(wxText(r.wx))}</b><div class="muted">${esc(r.wx.place || '')} · ${esc(r.wx.src)}</div>` : `<span style="color:var(--warn)">${esc(r.why)}</span>`; };
+  $('#mvWxB').onclick = wxGo; $('#mvS').onchange = () => { clearTimeout(wxT); wxT = setTimeout(wxGo, 700); }; wxGo();
 }
 
 // For the crew app (Shop Foreman): recent completed visits to pick from.

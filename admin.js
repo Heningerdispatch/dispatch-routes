@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
 import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
@@ -16,8 +16,8 @@ import { onbFirstDays, onbOf } from './onboarding.js';
 import { safetySummaryHTML, safetyFacts, openSafetyProfile } from './safetyforms.js';
 import { header as pkHeader, printDoc as pkPrint, formTable } from './printkit.js';
 const pkTable = pairs => formTable(pairs.map(([l, v]) => [l, esc(v)]));
-import { fmtPhone, registerSW } from './common.js';
-registerSW();
+import { fmtPhone, registerSW, appLook } from './common.js';
+registerSW(); appLook('office');
 import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
@@ -32,7 +32,7 @@ import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { startContracts, contractsTab } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
-import { startTickets, canEditTickets, editTicket, meltBags } from './ticketedit.js';
+import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: lsGet('dr-admin-tab', 'dash'), unsubs: [] };
@@ -724,6 +724,48 @@ function callForm(siteId, after) {
   sendBox();
   return d;
 }
+/* Manual field ticket: a one-off job or a visit someone forgot to record, without dispatching a route.
+   Saved as a finished visit (no route), with svc (the services, as words) and manual: { by, at, why }. It prints like any field ticket. */
+const MT_SVC = ['Snow plowing', 'Sidewalk snow clearing', 'Sanding / ice control', 'Ice melt application', 'Snow removal (haul away)', 'Site inspection'];
+function manualTicket() {
+  const sites = Object.values(S.sites).filter(x => x.name && !x.archived).sort((a, b) => a.name.localeCompare(b.name)), ppl = S.people.filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
+  const run = running(), loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, t0 = Date.now() - 36e5;
+  let svc = [], crew = [];
+  const d = dialog('🧾 Manual field ticket', `<p class="small muted" style="margin-top:0">For a one-off job, or a visit the crew forgot to record. It prints like any other field ticket and shows in reports, marked as entered by the office.</p>
+    <label>Site<input id="mtQ" type="search" placeholder="🔍 Type to find the site" autocomplete="off"></label><select id="mtS" size="5" style="height:auto">${sites.map(x => `<option value="${esc(x.id)}">${esc(x.name)}${addrList(x.addresses)[0] ? ' · ' + esc(addrList(x.addresses)[0]) : ''}</option>`).join('')}<option value="__new">Not in the Address Book (type the name)</option></select>
+    <input id="mtN" placeholder="Site name and address" hidden style="margin-top:6px">
+    ${run.length ? `<label>Part of a snow event?<select id="mtE"><option value="">No: a one-off job</option>${run.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select></label>` : ''}
+    <div class="two"><label>Start<input type="datetime-local" id="mtA" value="${loc(t0)}"></label><label>Complete<input type="datetime-local" id="mtB" value="${loc(t0 + 30 * 6e4)}"></label></div>
+    <label>Services done</label><div class="chips" id="mtSv">${MT_SVC.map(x => `<button type="button" class="chip" data-sv="${esc(x)}">${esc(x)}</button>`).join('')}</div><input id="mtO" placeholder="Something else (optional)" style="margin-top:6px">
+    <label>Crew</label><div class="chips" id="mtC">${ppl.map(x => `<button type="button" class="chip" data-cw="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
+    <div class="two"><label>Ice melt (bags)<input id="mtM" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0"></label><label>Note on the ticket<input id="mtT" placeholder="The client sees this"></label></div>
+    <label>Weather at start</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><div id="mtWx" class="small" style="flex:1">Pick the site and start time.</div><button type="button" class="btn sm" id="mtWxB">🌨 Look up (Environment Canada)</button></div>
+    <label>Why it’s entered by hand<input id="mtW" placeholder="e.g. One-off call from the property manager"></label>`,
+    [{ label: 'Cancel' }, { label: 'Save and print', cls: 'primary', run: async dd => {
+      const sv = $('#mtS').value, nm = $('#mtN').value.trim(), a = new Date($('#mtA').value).getTime(), b = new Date($('#mtB').value).getTime(), other = $('#mtO').value.trim(), why = $('#mtW').value.trim(), m = +$('#mtM').value || 0;
+      const svcs = [...svc, ...(other ? [other] : [])];
+      if (!sv) return toast('Pick the site', 'bad'); if (sv === '__new' && !nm) return toast('Type the site name', 'bad');
+      if (!a || !b || b <= a) return toast('Check the start and complete times', 'bad'); if (b > Date.now() + 6e4) return toast('The complete time is in the future', 'bad');
+      if (!svcs.length) return toast('Pick the services done', 'bad'); if (!crew.length) return toast('Pick who did it', 'bad'); if (!why) return toast('Say why it’s entered by hand', 'bad');
+      const ev = $('#mtE') ? $('#mtE').value : '', id = backend.newId('visits');
+      const v = { eventId: ev || null, routeId: null, siteId: sv === '__new' ? '' : sv, ...(sv === '__new' ? { siteName: nm } : {}), n: 1, status: 'done', crew, startMs: a, endMs: b, startBy: crew[0], endBy: crew[0], addrTicks: [], nfMs: null,
+        svc: svcs.join(' + '), ...(wx.at === a && wx.w ? { weather: wx.w } : {}), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: $('#mtT').value.trim(), oneoff: !ev, manual: { by: S.me, at: Date.now(), why }, editedBy: S.me, editedMs: Date.now(), edits: [{ by: S.me, at: Date.now(), why, what: ['field ticket entered by the office'] }] };
+      try { await backend.set('visits/' + id, v); dd.close(); toast('Field ticket saved'); openTickets([{ id, ...v }], 'Field ticket'); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  const q = $('#mtQ', d), sel = $('#mtS', d);
+  // Weather: looked up from Environment Canada's history for the site and start time, again whenever either changes.
+  let wx = {}, wxT = null;
+  const wxGo = async () => { const a = new Date($('#mtA', d).value).getTime(), st = S.sites[sel.value] || {}, box = $('#mtWx', d); if (!a || !sel.value) return;
+    box.textContent = '⏳ Looking up Environment Canada…'; const key = sel.value + a; wx = { key };
+    const r = await getPastWeather(st.lat, st.lon, a); if (wx.key !== key) return;
+    wx = { key, at: a, w: r.wx || null }; box.innerHTML = r.wx ? `🌨 <b>${esc(wxText(r.wx))}</b><div class="muted">${esc(r.wx.place || '')} · ${esc(r.wx.src)}</div>` : `<span style="color:var(--warn)">${esc(r.why)}</span>`; };
+  const wxSoon = () => { clearTimeout(wxT); wxT = setTimeout(wxGo, 700); };
+  $('#mtWxB', d).onclick = wxGo; $('#mtA', d).onchange = wxSoon; sel.addEventListener('change', wxSoon);
+  q.oninput = () => { const w = q.value.toLowerCase().split(/\s+/).filter(Boolean); let first = null; $$('#mtS option', d).forEach(o => { const hit = o.value === '__new' || w.every(x => o.textContent.toLowerCase().includes(x)); o.hidden = !hit; if (hit && !first && o.value !== '__new') first = o; }); if (first && sel.value !== first.value) { sel.value = first.value; wxSoon(); } };
+  sel.onchange = () => { $('#mtN', d).hidden = sel.value !== '__new'; };
+  $$('[data-sv]', d).forEach(b => b.onclick = () => { const x = b.dataset.sv; svc = svc.includes(x) ? svc.filter(y => y !== x) : [...svc, x]; b.classList.toggle('on', svc.includes(x)); b.setAttribute('aria-pressed', svc.includes(x)); });
+  $$('[data-cw]', d).forEach(b => b.onclick = () => { const x = b.dataset.cw; crew = crew.includes(x) ? crew.filter(y => y !== x) : [...crew, x]; b.classList.toggle('on', crew.includes(x)); b.setAttribute('aria-pressed', crew.includes(x)); });
+}
 /* Details & fixes: every stop tonight, with visit fixes, skip / move / client calls, notes and the machine log. */
 function routeDetail(rid, eid) {
   const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
@@ -743,7 +785,7 @@ function routeDetail(rid, eid) {
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
         <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}${v.status === 'done' ? (canEditTickets() ? `<button class="link" data-tke="${v.id}" type="button">✏️ Edit ticket</button>` : '') : `<button class="link" data-edit="${v.id}" type="button">Edit times</button>`} · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
-        : `<div class="small muted">${s.skip ? 'Not needed tonight' : 'Not visited'}</div>`}
+        : `<div class="small muted">${s.skip ? 'Not needed tonight' : `Not visited${canEditTickets() ? ` · <button class="link noprint" data-addv="${esc(s.siteId)}" type="button">+ Add a missed visit</button>` : ''}`}</div>`}
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
   const again = () => routeDetail(rid, eid);
@@ -751,6 +793,7 @@ function routeDetail(rid, eid) {
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
+  $$('[data-addv]', d).forEach(b => b.onclick = () => { d.close(); const st = S.sites[b.dataset.addv] || {}; addMissedVisit({ eventId: eid, routeId: rid, siteId: b.dataset.addv, siteName: st.name, routeLabel: r.label, eventName: ev.name, dayMs: ev.startMs, crew: ((S.crewsBy[eid] || {})[rid] || {}).crew || crewOf(ev, r) }, () => routeDetail(rid, eid)); });
   $$('[data-tke]', d).forEach(b => b.onclick = () => { d.close(); editTicket(visitsOf(eid).find(v => v.id === b.dataset.tke), () => routeDetail(rid, eid)); });
   $$('[data-tk]', d).forEach(b => b.onclick = () => openTickets(visitsOf(eid).filter(v => v.id === b.dataset.tk)));
   $$('[data-smv]', d).forEach(b => b.onclick = () => openSiteMap(b.dataset.smv));
@@ -870,7 +913,7 @@ function events(p) {
   const def = 'Snow event – ' + day(Date.now()) + ' ' + t12(Date.now());
   const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day'].map(pl => [pl, S.routes.filter(r => r.plan === pl && !r.archived && !r.hidden)]).filter(x => x[1].length);
   const hiddenN = S.routes.filter(r => !r.archived && r.hidden).length;
-  p.innerHTML = `<div class="djump noprint">${Object.entries({ evCard: 'routes', ckCard: 'checks', qjCard: 'quick' }).map(([id, k]) => `<button type="button" data-jump="${id}" style="--dc:${DKIND[k][2]}">${DKIND[k][0]} ${DKIND[k][1]}</button>`).join('')}</div>
+  p.innerHTML = `<div class="djump noprint">${Object.entries({ evCard: 'routes', ckCard: 'checks', qjCard: 'quick' }).map(([id, k]) => `<button type="button" data-jump="${id}" style="--dc:${DKIND[k][2]}">${DKIND[k][0]} ${DKIND[k][1]}</button>`).join('')}${canEditTickets() ? '<button type="button" id="mtNew" style="--dc:#6b4fa8">🧾 Manual field ticket</button>' : ''}</div>
     ${run.length ? `<h2>Running now</h2>${run.map(e => `<div class="card dcard" style="--dc:${DKIND[kindOf(e)][2]}"><div class="row" style="justify-content:space-between"><div>${kindTag(kindOf(e))}<br><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">Started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).map(r => esc(r.label)).join(', ')}</div></div>
         <div class="row"><button class="btn" data-evd="${e.id}" type="button">Event details</button><button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these site checks' : 'End this snow event'}</button></div></div></div>`).join('')}
@@ -915,6 +958,7 @@ function events(p) {
     try { await backend.batch([{ op: 'update', path: 'events/' + b.dataset.end, data: { active: false, endMs: Date.now(), endedBy: S.me } }, ...temp]); toast(ev.quick ? 'Quick job ended' : ev.checks ? 'Site checks ended' : 'Snow event ended'); } catch (e) { toast(errText(e), 'bad'); }
   }));
   wireQuickJob(p); wireChecks(p); wireWhen(p); wireTrig(p); wireRouteTimes(p);
+  if ($('#mtNew', p)) $('#mtNew', p).onclick = () => manualTicket();
   $$('[data-jump]', p).forEach(b => b.onclick = () => { const el = document.getElementById(b.dataset.jump); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-editev]', p).forEach(b => b.onclick = () => editEvent(b.dataset.editev));
@@ -1624,7 +1668,7 @@ function coHeaderHTML() {
 // Was this field changed by the office? Visits edited before `orig` was kept count as changed times.
 const tkCh = (v, k) => { if (!v.editedBy) return false; if (!v.orig) return k !== 'melt'; return k === 'melt' ? meltBags(v.orig.melt) !== meltBags(v.melt) : (v.orig[k] || null) !== (v[k] || null); };
 function ticketHTML(vs) {
-  const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteId }, c = S.company || {}, logo = c.logo || LOGO_URL();
+  const v0 = vs[0], site = S.sites[v0.siteId] || { name: v0.siteName || v0.siteId || '' }, c = S.company || {}, logo = c.logo || LOGO_URL();
   const contact = [c.address || CO_DEFAULT.address, c.phone || CO_DEFAULT.phone, c.email || CO_DEFAULT.email, c.web].filter(Boolean);
   const edited = vs.some(v => v.editedBy), fnos = flhaNos(vs, ticketNo(v0));
   return `<section class="tk">
@@ -1636,7 +1680,7 @@ function ticketHTML(vs) {
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th class="cst" style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
-        return `<tr><td><b>${svcLines(r).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+        return `<tr><td><b>${(r ? svcLines(r) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>

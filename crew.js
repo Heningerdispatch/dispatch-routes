@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, appLook, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
 import { startCrewSign } from './safetyforms.js';
@@ -25,7 +25,7 @@ const HOME = 'dr-home';   // {eventId, routeId} of their own route while they he
 const crewKey = () => 'dr-crew-' + (S.event && S.event.id) + '-' + (S.route && S.route.id);
 let tick = null, installEvt = null, gotoSite = null, query = '', preview = null, view = null;   // view: 'home' | 'route' | 'addr' | 'profile' (null = decide on sign-in)   // preview: a route id being looked at read-only
 
-registerSW();
+registerSW(); appLook('crew');
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 window.addEventListener('online', netBadge); window.addEventListener('offline', netBadge);
 

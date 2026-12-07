@@ -581,3 +581,13 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 .libcat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 6px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer }
 .libcat span { font-size: 1.6rem; line-height: 1 } .libcat small { color: var(--muted) } .libcat.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent) }
 .libdoc { justify-content: space-between !important; text-align: left; margin: 4px 0; gap: 8px } .libdoc small { color: var(--muted); font-weight: 400 }
+.upcats { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin: 8px 0 }
+.upcat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; text-align: center }
+.upcat span { line-height: 0; display: block; margin-bottom: 4px } .upic { line-height: 0 } .upcat b { font-size: .85rem } .upcat small { color: var(--muted) } .upcat.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent) }
+.uplist { display: grid; gap: 5px } .uprow { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--fg); font: inherit; text-align: left; cursor: pointer }
+.uprow b { min-width: 64px } .uprow span { flex: 1; font-size: .9rem; color: var(--muted) }
+.upsel { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel) } .upsel > div { flex: 1 } .upic { font-size: 1.6rem }
+body.app-office header.top { background: #173a63 } body.app-crew header.top { background: #1f4d2c }
+.appk { font-size: .78rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; white-space: nowrap; flex: none }
+body.app-office .appk { background: #dbe8f7; color: #173a63 } body.app-crew .appk { background: #d7efdc; color: #1f4d2c }
+.upcat span, .upic { background: #fff; border-radius: 8px; padding: 2px 4px }

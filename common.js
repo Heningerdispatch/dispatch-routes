@@ -97,6 +97,37 @@ export async function getWeather(lat, lon) {
   } catch (e) { return null; } finally { clearTimeout(t); }
 }
 /* "-8°C · Light Snow · wind chill -15 · wind NW 20 km/h (gusts 35)". short: just temperature and condition. */
+/* Weather for a past date and time, from Environment Canada's historical hourly climate data (the National Climate Archive),
+   at the nearest station with hourly records. Resolves { wx } or { why } (why: a plain sentence when nothing is posted yet). */
+const GEO = 'https://api.weather.gc.ca/collections/';
+const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
+export async function getPastWeather(lat, lon, ms) {
+  if (lat == null || lon == null) { lat = YARD.lat; lon = YARD.lon; }
+  if (!navigator.onLine) return { why: 'No internet connection.' };
+  const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 15000), get = async u => { const r = await fetch(u, { signal: ctl.signal }); if (!r.ok) throw new Error('Environment Canada didn’t answer (' + r.status + ')'); return r.json(); };
+  try {
+    const bbox = [lon - 0.7, lat - 0.45, lon + 0.7, lat + 0.45].map(n => n.toFixed(3)).join(',');
+    const st = ((await get(`${GEO}climate-stations/items?f=json&lang=en&limit=60&HAS_HOURLY_DATA=Y&bbox=${bbox}`)).features || [])
+      .filter(f => f.properties && f.properties.CLIMATE_IDENTIFIER && (!f.properties.HLY_FIRST_DATE || new Date(String(f.properties.HLY_FIRST_DATE).replace(' ', 'T')).getTime() <= ms))
+      .map(f => { const c = (f.geometry || {}).coordinates || [999, 999]; return { id: f.properties.CLIMATE_IDENTIFIER, name: f.properties.STATION_NAME, last: f.properties.HLY_LAST_DATE, d: (c[0] - lon) ** 2 + (c[1] - lat) ** 2 }; })
+      .sort((a, b) => a.d - b.d);
+    if (!st.length) st.push({ id: '3031093', name: 'CALGARY INTL A' });
+    const d = new Date(ms), days = [d]; const h = d.getUTCHours(); if (h < 2) days.push(new Date(ms - 864e5)); if (h > 21) days.push(new Date(ms + 864e5));
+    for (const s of st.slice(0, 3)) {
+      let rows = [];
+      for (const x of days) rows = rows.concat(((await get(`${GEO}climate-hourly/items?f=json&lang=en&limit=30&CLIMATE_IDENTIFIER=${encodeURIComponent(s.id)}&UTC_YEAR=${x.getUTCFullYear()}&UTC_MONTH=${x.getUTCMonth() + 1}&UTC_DAY=${x.getUTCDate()}`)).features || []).map(f => f.properties));
+      rows = rows.filter(r => r && r.UTC_DATE && r.TEMP != null).map(r => ({ r, dt: Math.abs(new Date(String(r.UTC_DATE).replace(' ', 'T').replace(/Z?$/, 'Z')).getTime() - ms) })).sort((a, b) => a.dt - b.dt);
+      if (!rows.length || rows[0].dt > 90 * 60e3) continue;
+      const r = rows[0].r, place = String(s.name || r.STATION_NAME || '').toLowerCase().replace(/\b\w/g, c => c.toUpperCase()).replace(/\bIntl\b/, 'Int’l').replace(/\bA\b$/, '').trim();
+      const wx = { t: +r.TEMP, cond: r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC) ? String(r.WEATHER_ENG_DESC) : '', chill: r.WINDCHILL != null ? +r.WINDCHILL : null, hum: r.RELATIVE_HUMIDITY != null ? +r.RELATIVE_HUMIDITY : null,
+        wind: r.WIND_SPEED != null ? +r.WIND_SPEED : null, dir: r.WIND_DIRECTION != null && +r.WIND_SPEED ? DIRS[Math.round((+r.WIND_DIRECTION * 10) / 22.5) % 16] : '', precip: r.PRECIP_AMOUNT != null ? +r.PRECIP_AMOUNT : null,
+        place, obs: String(r.LOCAL_DATE || r.UTC_DATE), src: 'Environment Canada (historical)' };
+      Object.keys(wx).forEach(k => { if (wx[k] == null || wx[k] === '') delete wx[k]; });
+      return { wx };
+    }
+    return { why: Date.now() - ms < 3 * 864e5 ? 'Environment Canada hasn’t posted that hour yet (it can take a day or two). Try again later.' : 'No Environment Canada record near that site for that hour.' };
+  } catch (e) { return { why: e.name === 'AbortError' ? 'Environment Canada took too long to answer.' : (e.message || 'Couldn’t reach Environment Canada.') }; } finally { clearTimeout(timer); }
+}
 export function wxText(w, short) {
   if (!w || w.t == null) return '';
   const parts = [`${Math.round(w.t)}°C`]; if (w.cond) parts.push(w.cond);
@@ -172,6 +203,12 @@ export function visitIndex(visits) {
   }
   for (const k in by) by[k].sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
   return by;
+}
+// Office app and crew app look different (header colour and a label), so someone with both always knows where they are.
+export function appLook(kind) {
+  document.body.classList.add('app-' + kind);
+  const lg = document.querySelector('header.top .hdlogo'); if (lg && !document.querySelector('.appk')) lg.insertAdjacentHTML('afterend', `<span class="appk">${kind === 'office' ? '🏢 Office' : '🚜 Crew'}</span>`);
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#173a63' : '#1f4d2c';
 }
 export function registerSW() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
