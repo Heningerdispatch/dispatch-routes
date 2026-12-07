@@ -300,6 +300,13 @@ service cloud.firestore {
     match /audforms/{id} { allow read: if isAdmin() || isAuditor(); allow write: if isAdmin(); }
     // My day: each office person's own tasks and shortcuts; the shared office calendar.
     match /mytasks/{pid} { allow read, write: if isAdmin() && me() == pid; }
+    // Tasks one office person gives another (My day): only the giver and the person it's for can see or change it.
+    match /atasks/{id} {
+      allow read: if isAdmin() && (resource.data.to == me() || resource.data.by == me());
+      allow create: if isAdmin() && request.resource.data.by == me();
+      allow update: if isAdmin() && (resource.data.to == me() || resource.data.by == me());
+      allow delete: if isAdmin() && resource.data.by == me();
+    }
     match /calev/{id} { allow read, write: if isAdmin(); }
     // Accounting (Purchasing → Accounting): GL list, card statement coding. Office admins only.
     match /acct/{id} { allow read, write: if isAdmin(); }

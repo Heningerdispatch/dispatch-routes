@@ -41,7 +41,7 @@ $('#outBtn').onclick = () => backend.signOut();
 $('#acctBtn').onclick = () => accountDialog();
 
 backend.onAuth(async user => {
-  clear(); S.user = user; $('#outBtn').hidden = $('#acctBtn').hidden = !user; $('#who').textContent = user ? user.email || '' : '';
+  clear(); S.user = user; $('#outBtn').hidden = $('#acctBtn').hidden = $('#crewBtn').hidden = !user; $('#who').textContent = user ? user.email || '' : '';
   if (!user) return loginView();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (S.ident && S.ident.role === 'admin' && S.ident.active !== false) return start();
@@ -75,7 +75,7 @@ function loginView() {
     <label class="f" for="pw">Password</label><input id="pw" type="password" autocomplete="current-password">
     <div class="err" id="err"></div><button class="btn primary full" id="go" type="button">Sign in</button>
     <p><button class="link" id="forgot" type="button">Forgot password?</button></p>
-    <p class="small muted">Crews sign in on the <a href="index.html">crew app</a> with their name and PIN.</p></div>`;
+    <a class="btn full" href="index.html" style="margin-top:14px;font-size:1.05rem;padding:14px">🚜 Go to the crew app</a><p class="small muted" style="text-align:center">Crews sign in there with their name and PIN.</p></div>`;
   const go = async () => { try { await backend.signIn($('#em').value.trim(), $('#pw').value); } catch (e) { $('#err').textContent = errText(e).replace('name and PIN', 'email and password'); } };
   $('#forgot').onclick = async () => {
     const em = $('#em').value.trim();
@@ -109,7 +109,7 @@ function start() {
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog });
-  initMyDay({ backend, unsubs: S.unsubs, me: () => S.me, person: meP, tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
+  initMyDay({ backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
@@ -242,7 +242,7 @@ const NAV = [
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['porep', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
-  { k: 'addr', icon: '📍', label: 'Addresses', tabs: [['addrs', 'Addresses']] },
+  { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
   { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports'], ['emprep', 'Employee list']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
@@ -1141,7 +1141,7 @@ function addrBook(p) {
     return `<p class="small muted" style="padding:8px 12px 0;margin:0">${list.length} address${list.length === 1 ? '' : 'es'}</p>` + (list.slice(0, 300).map(s => `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto;align-items:center">
       <div><b>${esc(s.name)}</b>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}<div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}</div></div>
       <a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener">📍 Map</a></div>`).join('') || '<p class="muted" style="padding:12px">No addresses match.</p>'); };
-  p.innerHTML = `<div class="card"><h2 style="margin:0 0 4px">Addresses</h2><p class="muted small" style="margin:0 0 8px">Search by site name, client or address. 📍 Map opens it in Google Maps for directions.</p>
+  p.innerHTML = `<div class="card"><h2 style="margin:0 0 4px">Address Book</h2><p class="muted small" style="margin:0 0 8px">Search by site name, client or address. 📍 Map opens it in Google Maps for directions.</p>
     <input id="abFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(abFind)}" autocomplete="off"></div><div class="card" style="padding:0" id="abRows">${rows()}</div>`;
   const f = $('#abFind', p); f.oninput = () => { abFind = f.value; $('#abRows', p).innerHTML = rows(); };
 }

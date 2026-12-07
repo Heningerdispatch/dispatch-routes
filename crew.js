@@ -11,7 +11,7 @@ import { startCrewQuiz } from './quiz.js';
 import { startCrewOnboard } from './onboarding.js';
 import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
-import { groupsCfg, canUse, groupOf, isOwner } from './groups.js';
+import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -461,7 +461,8 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
-  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !ok('assets');
+  // Equipment (pre-use inspections, repair requests): everyone in the crew app once Fleet & Shop is turned on; the shop tools inside need the group setting.
+  $('#poBtn').hidden = !ok('po'); $('#eqBtn').hidden = !(ok('assets') || (!!S.user && launchedOf(S.gmeta).assets));
   const sf = ok('sforms'); $('#incBtn').hidden = $('#docBtn').hidden = !sf; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
 function render() {
@@ -796,7 +797,7 @@ $('#menuBtn').onclick = () => {
       <button class="btn full danger" data-m="out" type="button">Sign out</button>
     </div>
     ${ios ? '<p class="small muted">To install on iPhone: tap the Share button in Safari, then “Add to Home Screen”.</p>' : ''}
-    ${S.ident && S.ident.role === 'admin' ? '<p><a href="admin.html">Open office dashboard</a></p>' : ''}`;
+    ${S.ident && S.ident.role === 'admin' ? '<a class="btn full primary" href="admin.html" style="margin-top:10px;font-size:1.05rem;padding:14px">🏢 Go to the office app</a>' : ''}`;
   $$('[data-m]', b).forEach(x => x.onclick = async () => {
     const m = x.dataset.m; $('#menu').close();
     if (m === 'route') { preview = null; lsSet(PICK, null); lsSet(HOME, null); render(); }

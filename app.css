@@ -548,3 +548,7 @@ dialog.wide { max-width: 760px }
 .docsz iframe { position: absolute; top: 0; left: 0; width: 816px; border: 0; display: block; background: #fff; transform-origin: 0 0 }
 .docmsg { background: #fff8e1; color: #5a4300; padding: 6px 10px; font-size: .85rem } .docbar button.ready { background: #2f9e44; color: #fff }
 .docname { display: flex; gap: 6px; align-items: center; padding: 6px 8px; background: #f1f4f6; border-bottom: 1px solid #d4dde5 } .docname label { flex: 1; display: flex; align-items: center; gap: 6px; font-size: .8rem; color: #5b6a77; min-width: 0 } .docname input { flex: 1; min-width: 0; padding: 7px 8px; font-size: 16px } .docname button { background: #1f2a36; color: #fff; border: 0; border-radius: 8px; padding: 8px 10px; font-weight: 700; white-space: nowrap } .docname button.ready { background: #2f9e44 }
+/* Office ↔ crew app switch in the header: a big, easy target on phones */
+header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; font-weight: 800; border-radius: 9px; padding: 8px 14px; font-size: .95rem; min-height: 40px; display: inline-flex; align-items: center; white-space: nowrap }
+@media (max-width: 600px) { header.top .hdswitch { padding: 10px 14px; font-size: 1rem; min-height: 44px } }
+@media (max-width: 600px) { header.top:has(.hdswitch:not([hidden])) h1 { display: none } header.top .row { gap: 8px } }
