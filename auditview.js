@@ -1,6 +1,6 @@
 // What an external COR auditor sees after signing in on the office page: a read-only copy of the audit binder (audpack/main),
 // the documents and files attached to it, and copies of the attached safety forms (audforms/*). Nothing else in the app.
-import { $, $$, esc, toast, errText } from './common.js';
+import { $, $$, esc, toast, errText, docWin } from './common.js';
 import { openViewer } from './safetydocs.js';
 import { header, printDoc } from './printkit.js';
 
@@ -47,7 +47,7 @@ function draw() {
   $('#avPrint', app).onclick = printBinder;
 }
 async function showForm(id) {
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to open records', 'bad');
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to open records', 'bad');
   w.document.write('<p style="font:14px system-ui;padding:20px">Loading…</p>');
   try { const f = await V.be.get('audforms/' + id); w.document.open(); w.document.write(f ? f.html : '<p style="font:14px system-ui;padding:20px">That record isn’t in the binder any more.</p>'); w.document.close(); }
   catch (e) { w.document.body.textContent = 'Couldn’t open it: ' + errText(e); }

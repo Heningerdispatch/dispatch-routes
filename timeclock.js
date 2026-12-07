@@ -1,6 +1,6 @@
 // Time clock and timesheets. Payroll is shift start to finish (not site times): paid from clock-in to clock-out, travel and breaks included.
 // Crew app: a Clock in / Clock out bar (GPS + time checked). Office app: the Time tab (pay periods, overtime, banked time, leave, approval, QuickBooks export).
-import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp, docWin } from './common.js';
 
 /* ---------- Settings and dates ---------- */
 export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
@@ -1278,7 +1278,7 @@ const coHead = (title, sub) => { const co = OX.company ? OX.company() : {}; retu
   <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>`; };
 function printSummary(rows) {
   if (!rows.length) return toast('No hours to print for this pay period', 'bad');
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   const P = T.P, cols = [['reg', 'Regular'], ['statWorked', 'Stat worked 1.5×'], ['otPaid', 'OT paid 1.5×'], ['banked', 'OT banked'], ['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Stat pay'], ['bankUsed', 'Day off in lieu'], ['payout', 'Bank paid out'], ['paid', 'Total paid']];
   const tot = k => rows.reduce((a, r) => a + (+r.s[k] || 0), 0), ok = rows.filter(r => r.ts && r.ts.fin).length;
   const body = `<section class="pg">${coHead('Payroll summary', `${esc(periodTxt(P))} · biweekly pay period`)}
@@ -1295,7 +1295,7 @@ function printSummary(rows) {
 }
 function printSheets(rows) {
   if (!rows.length) return toast('No hours to print for this pay period', 'bad');
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print timesheets', 'bad');
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print timesheets', 'bad');
   const P = T.P, logo = new URL('logo.png', location.href).href, co = OX.company ? OX.company() : {};
   const page = ({ x, s, days, ts }) => `<section class="pg">${coHead('Timesheet', `<b>${esc(x.name)}</b> · ${esc(periodTxt(P))}`)}
     <table><thead><tr><th>Day</th><th>Clock in</th><th>Clock out</th><th>Notes</th><th class="n">Regular</th><th class="n">OT</th><th class="n">Hours</th></tr></thead><tbody>

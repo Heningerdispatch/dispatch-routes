@@ -416,3 +416,43 @@ export const fmtPhone = v => { const s = String(v || ''), d = s.replace(/\D/g, '
   const f = n.length > 6 ? `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}` : n.length > 3 ? `${n.slice(0, 3)}-${n.slice(3)}` : n; return (one ? '1-' : '') + f + (rest ? ' x' + rest : ''); };
 if (typeof document !== 'undefined') document.addEventListener('input', e => { const t = e.target; if (!t || t.tagName !== 'INPUT' || t.type !== 'tel' || (e.inputType || '').startsWith('delete')) return;
   const atEnd = t.selectionStart === t.value.length, nv = fmtPhone(t.value); if (nv !== t.value) { t.value = nv; if (atEnd) t.setSelectionRange(nv.length, nv.length); } }, true);
+
+/* ---------- Reports and printouts on a phone ----------
+   A new browser window has no way back on a phone (and none at all in the installed app), so on phones a printout opens inside
+   the app instead, with ‹ Back, Print and Share PDF (email, text, save to Files). On a computer it still opens in a new tab.
+   docWin() is a drop-in for window.open('', '_blank'): write into its document the same way. */
+export const phoneDocs = () => { try { return (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, screen.width) < 1000) || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; } };
+const PDF_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
+const noAutoPrint = h => String(h).replace(/<script>([\s\S]*?)<\/script>/gi, (m, js) => '<script>' + js.replace(/\b(window\.)?print\(\)/g, '0') + '</script>');
+export function docWin(title = '') {
+  if (!phoneDocs()) return window.open('', '_blank');
+  const ov = document.createElement('div'); ov.className = 'docov';
+  ov.innerHTML = `<div class="docbar"><button type="button" data-dx>‹ Back</button><b class="docttl"></b><button type="button" data-dp>🖨 Print</button><button type="button" data-ds>📤 Share PDF</button></div><div class="docwrap"><iframe title="Report"></iframe></div>`;
+  document.body.appendChild(ov); const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
+  const fr = ov.querySelector('iframe'), w = fr.contentWindow, d = w.document, realPrint = w.print.bind(w), ow = d.write.bind(d);
+  let shut = false, pdf = null, busy = false;
+  const close = () => { if (shut) return; shut = true; ov.remove(); document.body.style.overflow = ovf; window.removeEventListener('popstate', onPop); };
+  const onPop = () => close();
+  try { history.pushState({ docov: 1 }, ''); window.addEventListener('popstate', onPop); } catch (e) {}
+  w.print = () => {}; w.close = () => { try { history.back(); } catch (e) { close(); } };
+  d.write = h => ow(noAutoPrint(h)); d.writeln = h => ow(noAutoPrint(h) + '\n');
+  const name = () => ((d.title || title || 'Report').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Report') + '.pdf';
+  const setT = () => { ov.querySelector('.docttl').textContent = d.title || title || ''; };
+  setTimeout(setT, 300); setTimeout(setT, 1500);
+  ov.querySelector('[data-dx]').onclick = () => { try { history.back(); } catch (e) { close(); } setTimeout(close, 300); };
+  ov.querySelector('[data-dp]').onclick = () => { try { realPrint(); } catch (e) { (fr.contentWindow.print || realPrint)(); } };
+  const shareBtn = ov.querySelector('[data-ds]');
+  const make = async () => { const doc = fr.contentDocument, cw = fr.contentWindow;
+    if (!cw.html2pdf) await new Promise((res, rej) => { const s = doc.createElement('script'); s.src = PDF_LIB; s.onload = res; s.onerror = () => rej(new Error('Couldn’t load the PDF maker. Are you online?')); doc.head.appendChild(s); });
+    const land = /letter\s+landscape|size:\s*landscape/i.test(doc.documentElement.innerHTML);
+    return cw.html2pdf().set({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+      jsPDF: { unit: 'in', format: 'letter', orientation: land ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', '.poc', '.cksec', '.sig'] } }).from(doc.body).outputPdf('blob'); };
+  const share = async () => { const f = new File([pdf], name(), { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); };
+  shareBtn.onclick = async () => { if (busy) return; if (pdf) return share();
+    busy = true; shareBtn.textContent = 'Making PDF…';
+    try { pdf = await make(); shareBtn.textContent = '📤 Share PDF'; busy = false; await share(); }
+    catch (e) { busy = false; shareBtn.textContent = '📤 Share PDF'; if (e && e.name === 'NotAllowedError') { shareBtn.textContent = '📤 Tap to share'; return; } toast(e && e.message ? e.message : 'Couldn’t make the PDF', 'bad'); } };
+  return w;
+}

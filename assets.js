@@ -1,7 +1,7 @@
 // Fixed assets: trucks, trailers, heavy equipment, mowers, sweepers, attachments and small equipment.
 // Office: the Assets tab (register, status, hours/km, service and registration dates, linked POs). Imports Nektar's AssetsList CSV exports.
 // Crew app: the asset list feeds the unit picker on purchase orders (and work orders, next).
-import { $, $$, esc, day, toast, errText, slug, twoTap } from './common.js';
+import { $, $$, esc, day, toast, errText, slug, twoTap, docWin } from './common.js';
 import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { putFile, getFileBlob, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
@@ -329,7 +329,7 @@ function printList(list) {
   printDoc('Asset list', `<section class="pg">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `${list.length} assets${A.st ? ' · ' + esc(A.st) : ''}`, co)}${body}</section>`, { landscape: true });
 }
 async function printCards(list, hist, docs, pkg = false) {
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.write('<p style="font:14px system-ui;padding:20px">Getting the report ready…</p>');
   const co = CX.company ? CX.company() : {}, pages = [];
   for (const a of list) {

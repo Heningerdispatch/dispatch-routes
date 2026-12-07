@@ -3,7 +3,7 @@
 // incident & investigation report, formal hazard assessment. Office only for now.
 // Each completed form is one doc in `sforms`: { type, data, title, date, by, at, upd, updBy }.
 // Signatures and sketches are small PNGs kept in the record; photos are shrunk JPEGs (a record must stay under ~900 KB).
-import { $, $$, esc, toast, errText, twoTap, retainNote } from './common.js';
+import { $, $$, esc, toast, errText, twoTap, retainNote, docWin } from './common.js';
 import { docTodo, certsDue, hscRole, loadPdfjs } from './safetydocs.js';
 import { watchQuiz, quizPending, lastPass, sendQuiz, quizState } from './quiz.js';
 import { QUIZ } from './quizdata.js';
@@ -421,7 +421,7 @@ const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#1420
   .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}.opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px}.opts.c2{display:grid;grid-template-columns:1fr 1fr}
   .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;   // margin 0 hides the browser's own date/time and web address on the printout
 function printRec(r, blank = false) {
-  const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.write(recDoc(r, blank)); w.document.close();
 }
 // The whole printable page for one form (also saved as a copy for the COR auditor).
@@ -473,7 +473,7 @@ export function recDoc(r, blank = false) {
 
 // Safety meetings over the last 12 months: one row per month (red if none was held), attendance by person, open action items.
 function printMeetingReport() {
-  const co = X.company() || {}, w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const co = X.company() || {}, w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   const now = new Date(), months = Array.from({ length: 12 }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; }).reverse();
   const mtgs = SF.list.filter(r => r.type === 'meeting' && months.includes(recDate(r).slice(0, 7))).sort((a, b) => recDate(a).localeCompare(recDate(b)));
   const moName = m => new Date(m + '-15T12:00').toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
@@ -725,7 +725,7 @@ export function corTab(p) {
   const csvRows = () => all.map(([k, l]) => k ? [l, tot[k] || 0, ...(multi ? byM.map(o => o[k] || 0) : [])] : [l]);
   $('#corCsv', p).onclick = () => { const h = ['', 'Total', ...(multi ? ms.map(moShort) : [])], csv = [h, ...csvRows()].map(r => r.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',')).join('\n');
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `COR stats ${from} to ${to}.csv`; a.click(); };
-  $('#corPrint', p).onclick = () => { const co = X.company() || {}, w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  $('#corPrint', p).onclick = () => { const co = X.company() || {}, w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
     const tbl = list => `<table><thead><tr><th></th><th class="n">Total</th>${multi ? ms.map(m => `<th class="n">${esc(moShort(m))}</th>`).join('') : ''}</tr></thead><tbody>${list.flatMap(([k, l, sub]) => [[k, l, 0], ...(sub || []).map(([k2, l2]) => [k2, l2, 1])]).map(([k, l, sb]) => `<tr${sb ? ' style="color:#4a5a68"' : ''}><td${sb ? ' style="padding-left:18px"' : ''}>${esc(l)}</td><td class="n">${sb ? (tot[k] || '') : `<b>${(tot[k] || 0).toLocaleString()}</b>`}</td>${multi ? byM.map(o => `<td class="n">${o[k] ? o[k].toLocaleString() : ''}</td>`).join('') : ''}</tr>`).join('')}</tbody></table>`;
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Safety statistics</title><style>${PCSS}td.n,th.n{text-align:right}@page{size:letter ${ms.length > 4 ? 'landscape' : 'portrait'};margin:0}</style></head><body><section class="pg">
       <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>SAFETY STATISTICS</h1><div class="sub">${esc(dLong(from))} to ${esc(dLong(to))}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
@@ -865,7 +865,7 @@ function certForm(x, c) {
   void d;
 }
 function printProfile(x, m) {
-  const co = X.company() || {}, t = x.time || {}, w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const co = X.company() || {}, t = x.time || {}, w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   const tbl = (head, rows) => rows.length ? `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p style="color:#9aa">None on file</p>';
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Safety profile – ${esc(x.name)}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>EMPLOYEE SAFETY PROFILE</h1><div class="sub">${esc(x.name)}${x.position ? ' · ' + esc(x.position) : ''}${t.hired ? ' · hired ' + esc(dLong(t.hired)) : ''}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
@@ -949,7 +949,7 @@ function matrixView(p) {
       ${sup.map(x => `<tr><td><button class="link" type="button" data-prof="${x.id}"><b>${esc(x.name)}</b></button>${x.position ? `<div class="small muted">${esc(x.position)}</div>` : ''}</td>${SUP_COLS.map(([, re]) => { const c = mxCell(x, re); return `<td>${c.n ? `<span class="tag green">✓</span> ${esc(dS(c.ref || c.ini))}` : '<span class="tag amber">Not on file</span>'}</td>`; }).join('')}</tr>`).join('') || '<tr><td colspan="4" class="muted">No supervisors found. Set each person’s position in People.</td></tr>'}</tbody></table></div></div>`;
   wireCommon(p);
   $('#mxBack', p).onclick = () => { SF.matrix = false; X.draw(); };
-  $('#mxPrint', p).onclick = () => { const w = window.open('', '_blank'); if (!w) return toast('Allow pop-ups for this page to print', 'bad'); w.document.write(matrixDoc() + '<script>window.onload=()=>setTimeout(()=>print(),400)<\/script>'); w.document.close(); };
+  $('#mxPrint', p).onclick = () => { const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad'); w.document.write(matrixDoc() + '<script>window.onload=()=>setTimeout(()=>print(),400)<\/script>'); w.document.close(); };
 }
 // Printable matrix (also the auditor's copy of the training records).
 export function matrixDoc() {

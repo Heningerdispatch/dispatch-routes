@@ -2,8 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag
-} from './common.js';
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
 import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
@@ -1622,7 +1621,7 @@ function printChooser(src, title, mode) {
   return d;
 }
 async function openTickets(src, title) {
-  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to open the tickets', 'bad'); return; }
+  const w = docWin(); if (!w) { toast('Allow pop-ups for this page to open the tickets', 'bad'); return; }
   w.document.write('<p style="font:16px system-ui;padding:20px">Making field tickets…</p>');
   try {
     const want = (await src).filter(v => v && v.status === 'done');
@@ -1709,7 +1708,7 @@ async function openTickets(src, title) {
 }
 /* Crew hours timesheets: one page per person, with the logo, their shifts, sites worked (with job codes), totals and sign-off lines. */
 function openTimesheets(o) {
-  const w = window.open('', '_blank'); if (!w) { toast('Allow pop-ups for this page to open the timesheets', 'bad'); return; }
+  const w = docWin(); if (!w) { toast('Allow pop-ups for this page to open the timesheets', 'bad'); return; }
   const fmt = ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }), period = `${fmt(o.period[0])} – ${fmt(o.period[1])}`;
   const page = sh => `<section class="tk">${coHeaderHTML()}
     <div class="ttl"><h1>Crew hours</h1><div><b style="font-size:15px">${esc(sh.name)}</b><br>${esc(period)}</div></div>

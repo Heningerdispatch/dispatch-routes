@@ -539,3 +539,9 @@ table.cc td { vertical-align: top } table.cc input, table.cc select { padding: 4
 .spline { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--line) } .spline [data-sf=desc] { flex: 2 1 170px; width: auto } .spline [data-sf=cat] { flex: 2 1 170px; width: auto } .spline [data-sf=amt] { flex: 0 1 110px; width: auto; text-align: right } .spline .btn { flex: none }
 .kvx { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 18px } .kvx > div { border-bottom: 1px solid var(--line); padding: 4px 0 } .kvx span:first-child { display: block; font-size: .75rem; color: var(--muted) }
 dialog.wide { max-width: 760px }
+/* Printouts on a phone: shown inside the app with Back / Print / Share PDF */
+.docov { position: fixed; inset: 0; z-index: 10000; background: #fff; display: flex; flex-direction: column }
+.docbar { display: flex; gap: 6px; align-items: center; padding: 8px; padding-top: max(8px, env(safe-area-inset-top)); background: var(--ink, #1f2a36); color: #fff }
+.docbar button { background: #fff; color: #1f2a36; border: 0; border-radius: 8px; padding: 8px 10px; font-weight: 700; font-size: .9rem; white-space: nowrap } .docbar [data-dx] { background: transparent; color: #fff; border: 1.5px solid #fff }
+.docttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem }
+.docwrap { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch } .docwrap iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff }
