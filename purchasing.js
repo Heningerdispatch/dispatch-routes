@@ -310,14 +310,22 @@ export function books(po) {
 
 /* ---------- Vendors (office) ---------- */
 function vendorsCard() {
-  return `<details class="card" data-vend><summary><b>Vendors (${X.vendors.length})</b> <span class="muted small">added automatically the first time someone uses one</span></summary>
-    <table class="t">${X.vendors.map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.phone || '')}</td><td>${esc(v.acct ? 'Acct ' + v.acct : '')}</td><td><button class="btn sm" data-ve="${v.id}" type="button">Edit</button></td></tr>`).join('')}</table></details>`;
+  return `<details class="card" data-vend><summary><b>Vendors (${X.vendors.length})</b> <span class="muted small">added automatically the first time someone uses one. Tap Edit to fix a name: its POs change too.</span></summary>
+    <table class="t">${[...X.vendors].sort((a, b) => a.name.localeCompare(b.name)).map(v => `<tr><td>${esc(v.name)}</td><td>${esc(v.phone || '')}</td><td>${esc(v.acct ? 'Acct ' + v.acct : '')}</td><td><button class="btn sm" data-ve="${v.id}" type="button">Edit</button></td></tr>`).join('')}</table></details>`;
 }
 function wireVendors(p) {
   $$('[data-ve]', p).forEach(b => b.onclick = () => { const v = X.vendors.find(x => x.id === b.dataset.ve);
     dlg('Vendor', `<label class="f" for="vN">Name</label><input id="vN" value="${esc(v.name)}"><label class="f" for="vP">Phone</label><input id="vP" value="${esc(v.phone || '')}"><label class="f" for="vA">Our account #</label><input id="vA" value="${esc(v.acct || '')}">`,
       [{ label: 'Delete', cls: 'danger', two: 'Tap again', run: async d => { await CX.backend.del('vendors/' + v.id); d.close(); } }, { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
-        try { await CX.backend.update('vendors/' + v.id, { name: $('#vN').value.trim() || v.name, phone: $('#vP').value.trim(), acct: $('#vA').value.trim() }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } } }]); });
+        const nm = $('#vN').value.trim() || v.name, lc = s => String(s || '').trim().toLowerCase(), same = X.vendors.find(x => x.id !== v.id && lc(x.name) === lc(nm)), pos = X.pos.filter(x => lc(x.vendor) === lc(v.name));
+        try {
+          // Renaming fixes the vendor on its POs too; renaming to a vendor that already exists merges the two.
+          if (nm !== v.name) for (const x of pos) await CX.backend.update('pos/' + x.id, { vendor: same ? same.name : nm, log: [...(x.log || []), { by: me(), at: Date.now(), what: `Vendor renamed from “${v.name}”` }] });
+          if (same) { await CX.backend.update('vendors/' + same.id, { phone: same.phone || $('#vP').value.trim(), acct: same.acct || $('#vA').value.trim() }); await CX.backend.del('vendors/' + v.id); }
+          else await CX.backend.update('vendors/' + v.id, { name: nm, phone: $('#vP').value.trim(), acct: $('#vA').value.trim() });
+          d.close(); toast(same ? `Merged into ${same.name}${pos.length ? `: ${pos.length} PO${pos.length > 1 ? 's' : ''} updated` : ''}` : nm !== v.name && pos.length ? `Saved: ${pos.length} PO${pos.length > 1 ? 's' : ''} now say ${nm}` : 'Saved');
+        } catch (e) { toast(errText(e), 'bad'); } } }]);
+    $('#vN').insertAdjacentHTML('afterend', `<div class="small muted">${X.pos.filter(x => String(x.vendor || '').trim().toLowerCase() === v.name.trim().toLowerCase()).length} PO(s) use this name. Typing the name of another vendor merges them.</div>`); });
 }
 
 /* ---------- Print and export ---------- */

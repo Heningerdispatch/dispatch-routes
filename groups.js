@@ -1,15 +1,15 @@
 // User groups: who can do what. Each person has one group (people/{id}.group). Settings live in meta/groups and are edited by the Owner.
 // The office app is open to groups with `office`; the crew app (routes, FLHAs, clock) to groups with `crew` (on for all by default), as long as the person has a PIN.
 export const GROUPS = [
-  { id: 'owner', name: 'Owner', crew: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: true, manage: true, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
-  { id: 'cfo', name: 'CFO', crew: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: false, sforms: false },
-  { id: 'office', name: 'Office Manager', crew: true, office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
-  { id: 'ops', name: 'Operations Manager', crew: true, office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: true, sforms: true },
-  { id: 'shop', name: 'Shop Foreman', crew: true, office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
-  { id: 'crew', name: 'Crew', crew: true, office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
+  { id: 'owner', name: 'Owner', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: true, manage: true, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
+  { id: 'cfo', name: 'CFO', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: null, poAll: true, poBooks: true, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: true, time: false, sforms: false },
+  { id: 'office', name: 'Office Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: true, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: true, time: true, sforms: true },
+  { id: 'ops', name: 'Operations Manager', crew: true, dispatch: true, reports: true, admin: true, office: true, limit: 5000, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: true, sforms: true },
+  { id: 'shop', name: 'Shop Foreman', crew: true, dispatch: false, reports: false, admin: false, office: false, limit: 500, poAll: true, poBooks: false, poReceive: true, manage: false, assets: true, tickets: true, po: true, contracts: false, time: false, sforms: false },
+  { id: 'crew', name: 'Crew', crew: true, dispatch: false, reports: false, admin: false, office: false, limit: 0, poAll: false, poBooks: false, poReceive: false, manage: false, assets: false, tickets: false, po: true, contracts: false, time: false, sforms: false }
 ];
 // What each setting means (shown in the Groups card).
-export const GROUP_FLAGS = [['crew', 'Crew app'], ['office', 'Office app'], ['po', 'Purchasing'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['poAll', 'Sees all POs'], ['poReceive', 'PO Orders Received'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['tickets', 'Edits field tickets'], ['sforms', 'Safety forms'], ['manage', 'Changes groups']];
+export const GROUP_FLAGS = [['crew', 'Crew app'], ['office', 'Office app'], ['dispatch', 'Dispatch'], ['reports', 'Reports'], ['admin', 'Admin (employees, import & backup)'], ['po', 'Purchasing'], ['contracts', 'Contracts & billing'], ['time', 'Time tab (timesheets)'], ['poAll', 'Sees all POs'], ['poReceive', 'PO Orders Received'], ['poBooks', 'Marks POs entered in QuickBooks'], ['assets', 'Assets & work orders'], ['tickets', 'Edits field tickets'], ['sforms', 'Safety forms'], ['manage', 'Changes groups']];
 export function groupsCfg(m) {
   return GROUPS.map(g => { const o = (m && m.groups && m.groups[g.id]) || {}; return { ...g, ...o, id: g.id }; });
 }
@@ -31,7 +31,9 @@ export const PREVIEW_DEFAULT = /^(ryan|dianna|art)\b/i;
 export const isPreview = (m, p) => !!p && !isOwner(p) && (m && Array.isArray(m.preview) ? m.preview.includes(p.id) : PREVIEW_DEFAULT.test((p.name || '').trim()));
 let PV = false; export const setPv = v => { PV = !!v; }; export const pvMe = () => PV;
 // Modules a group can have Off, View (look but not change) or Edit. Stored in the group as false / 'view' / true.
-export const LEVEL_MODS = ['po', 'contracts', 'time', 'assets', 'sforms'];
-export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !launchedOf(m)[mod] ? '' : (v => v === 'view' ? 'view' : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
+export const LEVEL_MODS = ['dispatch', 'po', 'contracts', 'time', 'assets', 'sforms'];
+// Office-app areas that are always on (no launch step); each group decides who sees them.
+export const OFFICE_MODS = ['dispatch', 'reports', 'admin'];
+export const levelOf = (m, cfg, p, mod) => !p ? '' : isOwner(p) ? 'edit' : !(OFFICE_MODS.includes(mod) || launchedOf(m)[mod]) ? '' : (v => v === 'view' ? 'view' : v ? 'edit' : '')(groupOf(cfg, p)[mod]);
 // The crew app and field-ticket editing need Edit; the office app shows a module for View too (viewAlso) and blocks saving there.
 export const canUse = (m, cfg, p, mod, viewAlso = false) => viewAlso ? !!levelOf(m, cfg, p, mod) : levelOf(m, cfg, p, mod) === 'edit';
