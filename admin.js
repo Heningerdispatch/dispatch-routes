@@ -8,13 +8,14 @@ import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initAcct, acctTab, codeTab, billsTab, acctCounts } from './accounting.js';
-import { initMyDay, myDayTab, calTab } from './myday.js';
+import { initMyDay, myDayTab, calTab, newTaskCount } from './myday.js';
 import { startLock } from './applock.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
 import { auditDates } from './coraudit.js';
 import { onbFirstDays, onbOf } from './onboarding.js';
 import { safetySummaryHTML, safetyFacts, openSafetyProfile } from './safetyforms.js';
-import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
+import { header as pkHeader, printDoc as pkPrint, formTable } from './printkit.js';
+const pkTable = pairs => formTable(pairs.map(([l, v]) => [l, esc(v)]));
 import { fmtPhone, registerSW } from './common.js';
 registerSW();
 import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
@@ -129,7 +130,8 @@ function start() {
     flhaEditor: el => flhaTab(el), nektarBrowse: k => nektarBrowse(k).catch(e => toast(errText(e), 'bad')),   // FLHA lists, shown inside Safety forms
     go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); },
     corData: async (from, to) => { const L = await loadVisits(dayMs(from), nextDay(to)), nl = await backend.list('nlog', [['day', '>=', from], ['day', '<=', to]]), pre = await backend.list('preuse', [['day', '>=', from], ['day', '<=', to]]), pun = await backend.list('punches', [['inMs', '>=', dayMs(from)], ['inMs', '<', nextDay(to)]]).catch(() => []);
-      return { visits: L.inRange.filter(v => v.status === 'done').map(v => ({ k: ymdOf(v.startMs), flha: flhaOk(v.flha) })), nlog: nl.map(x => ({ k: x.day, kind: x.kind })), preuse: pre.map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { k: x.day, def: (x.fails || []).length > 0, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }), punch: pun.filter(x => x.outMs && x.outMs > x.inMs).map(x => ({ k: ymdOf(x.inMs), pid: x.personId, h: Math.min(24, (x.outMs - x.inMs) / 36e5) })) }; } };
+      const solo = await backend.list('flhas', [['at', '>=', dayMs(from)], ['at', '<', nextDay(to)]]).catch(() => []);
+      return { solo: solo.map(x => ({ k: ymdOf(x.at) })), visits: L.inRange.filter(v => v.status === 'done').map(v => ({ k: ymdOf(v.startMs), flha: flhaOk(v.flha) })), nlog: nl.map(x => ({ k: x.day, kind: x.kind })), preuse: pre.map(x => { const w = x.woId && allWOs().find(y => y.id === x.woId); return { k: x.day, def: (x.fails || []).length > 0, fixed: !!(w && ['done', 'closed'].includes(w.status)) }; }), punch: pun.filter(x => x.outMs && x.outMs > x.inMs).map(x => ({ k: ymdOf(x.inMs), pid: x.personId, h: Math.min(24, (x.outMs - x.inMs) / 36e5) })) }; } };
   sctx.fleetStats = async (from, to) => { const lo = dayMs(from), hi = nextDay(to), act = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired'), ws = allWOs();
     const fin = ws.filter(w => w.work && w.work.at >= lo && w.work.at < hi);
     return { assets: act.length, withSvc: act.filter(a => a.svcNext || a.svcNextHrs || a.svcNextKm).length, done: fin.length, sched: fin.filter(w => w.kind === 'scheduled').length, open: ws.filter(w => !['done', 'closed', 'cancelled'].includes(w.status)).length }; };
@@ -251,7 +253,7 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
-const badge = k => (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="Back in service in the last 2 days">${fleetNews()} back</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
+const badge = k => k === 'my' && newTaskCount() ? ` <span class="tag red" title="New tasks from others">${newTaskCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="Back in service in the last 2 days">${fleetNews()} back</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
 const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
@@ -366,6 +368,17 @@ function flhaPageHTML(v, tno, fno) {
     <h2>Crew signatures</h2>${sigs}
     <footer><div class="m">Filled out and signed on the crew’s phones at the site. Times recorded automatically. Linked to field ticket ${esc(tno)}.</div></footer>
   </section>`;
+}
+// An FLHA done outside a route (flhas/{id}), printed on its own.
+function printSoloFlha(x) {
+  if (!x) return; const f = x.flha || {}, cfg = S.flha, no = 'FLHA-' + new Date(x.at).toISOString().slice(2, 10).replace(/-/g, '') + '-' + x.id.slice(-4).toUpperCase();
+  const html = `<section class="pg">${pkHeader('Field level hazard assessment', esc(no) + ' · ' + esc(new Date(x.at).toLocaleDateString(undefined, { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })) + ' ' + esc(t12(x.at)))}
+    ${pkTable([['Where', x.where || ''], ['Job code', x.jobCode || ''], ['Route', 'Not on a route'], ['Crew', (x.crew || [x.by]).map(pname).join(', ')], ['Tasks', (f.tasks && f.tasks.length ? f.tasks : [f.task]).join(' + ')], ['Working alone?', f.alone || ''],
+      ['PPE', f.ppeOk !== false ? '✓ Confirmed (' + (cfg.ppe || []).join(', ') + ')' : 'Not confirmed'], ['Muster point', f.muster || ''], ['Emergency plan discussed?', f.erp || '']])}
+    <h2>Hazards and controls</h2><table class="t"><thead><tr><th>#</th><th>Hazard</th><th>Control</th><th>Severity</th><th>Likelihood</th></tr></thead><tbody>${(f.rows || []).filter(flhaRowOk).map((r, i) => `<tr><td>${i + 1}</td><td>${esc(r.h)}</td><td>${esc(r.c)}</td><td>${esc(r.s)}</td><td>${esc(r.l)}</td></tr>`).join('')}</tbody></table>
+    <h2>Crew signatures</h2><div style="display:flex;flex-wrap:wrap;gap:18px">${(x.sigs || []).map(g => `<div><img src="${g.img}" alt="" style="height:50px;display:block"><div style="border-top:1px solid #999;font-size:11px">${esc(g.name)} · ${esc(t12(g.at))}</div></div>`).join('') || '<p>No signatures recorded.</p>'}</div>
+    <p style="color:#666;font-size:10.5px;margin-top:14px">Filled out and signed on the crew’s phones. Not on a dispatched route. Times recorded automatically.</p></section>`;
+  pkPrint(no, html);
 }
 // FLHA as text for reports, and as a block for field tickets.
 const flhaText = f => !f ? '' : `${f.task}: ` + (f.rows || []).filter(flhaRowOk).map(r => `${r.h} (${r.c}, ${r.s}, ${r.l})`).join('; ');
@@ -1933,9 +1946,17 @@ async function rpFlha() {
       ok ? (f.rows || []).filter(flhaRowOk).map(x => `${x.h} → ${x.c} (${x.s}, ${x.l})`).join('; ') : '',
       ok ? `${f.alone === 'Yes' ? 'Working alone · ' : ''}PPE ${f.ppeOk !== false ? '✓' : '✗'} · Muster: ${f.muster || ''} · ERP ${f.erp}` : '',
       ok ? (f.signed || []).map(pname).join(', ') : '', ok ? { t: 'FLHA', vid: v.id, csv: 'Yes' } : ''] }; });
-  const people = new Set(vs.flatMap(v => v.crew || [v.startBy]));
+ // FLHAs done outside a route (crew app → Safety → Fill out an FLHA).
+  let solo = RP.missOnly ? [] : await backend.list('flhas', [['at', '>=', from], ['at', '<', to]]).catch(() => []);
+  if (RP.person) solo = solo.filter(x => (x.crew || [x.by]).includes(RP.person));
+  S.soloFlha = Object.fromEntries(solo.map(x => [x.id, x]));
+  solo.sort((a, b) => a.at - b.at).forEach(x => { const f = x.flha || {};
+    rows.push({ c: [day(x.at), t12(x.at), { t: x.where || '', b: true }, x.jobCode || '', 'Not on a route', (x.crew || [x.by]).map(pname).join(', '), (f.tasks && f.tasks.length ? f.tasks : [f.task]).join(' + '),
+      (f.rows || []).filter(flhaRowOk).map(r => `${r.h} → ${r.c} (${r.s}, ${r.l})`).join('; '), `${f.alone === 'Yes' ? 'Working alone · ' : ''}PPE ${f.ppeOk !== false ? '✓' : '✗'} · Muster: ${f.muster || ''} · ERP ${f.erp}`,
+      (x.sigs || []).map(g => g.name).join(', '), { t: 'FLHA', solo: x.id, csv: 'Yes' }] }); });
+  const people = new Set([...vs.flatMap(v => v.crew || [v.startBy]), ...solo.flatMap(x => x.crew || [x.by])]);
   return { title: `FLHAs · ${day(from)}${RP.dTo !== RP.dFrom ? ' to ' + day(to - 1) : ''}${RP.person ? ' · ' + pname(RP.person) : ''}`, file: `FLHAs ${RP.dFrom} to ${RP.dTo}`, flhaPrint: true,
-    notes: [`${vs.length - (RP.missOnly ? vs.length : missing.length)} of ${RP.missOnly ? missing.length + ' missing' : vs.length} visits have an FLHA${missing.length && !RP.missOnly ? ` · ${missing.length} missing (marked)` : ''} · ${people.size} crew member${people.size === 1 ? '' : 's'}`,
+    notes: [`${solo.length ? `${solo.length} FLHA${solo.length === 1 ? '' : 's'} not on a route (at the bottom) · ` : ''}${vs.length - (RP.missOnly ? vs.length : missing.length)} of ${RP.missOnly ? missing.length + ' missing' : vs.length} visits have an FLHA${missing.length && !RP.missOnly ? ` · ${missing.length} missing (marked)` : ''} · ${people.size} crew member${people.size === 1 ? '' : 's'}`,
       'Visits from before the FLHA was added to the app won’t have one.'],
     cols: ['Date', 'Time', 'Site', 'Job code', 'Route', 'Crew', 'Tasks', 'Hazards → controls (severity, likelihood)', 'General', 'Signed by', 'Print'], rows, visits: vs.filter(v => flhaOk(v.flha)) };
 }
@@ -2274,7 +2295,7 @@ function rpFilters() {
   if (t === 'po') return range + `<div class="row" style="margin-top:6px"><label class="grow">Group by<select id="rpPog">${[['vendor', 'Vendor'], ['category', 'Category'], ['unit', 'Unit'], ['person', 'Requested by'], ['job', 'Job / site'], ['month', 'Month'], ['list', 'No grouping: every PO']].map(([k, l]) => `<option value="${k}" ${(RP.pogroup || 'vendor') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   return range;
 }
-const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
+const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.solo ? `<button class="link" type="button" data-soloflha="${esc(x.solo)}">${esc(x.t)}</button>` : x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
 function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
   const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
@@ -2311,6 +2332,7 @@ function reports(p, grp) {
   if ($('#rprint')) $('#rprint').onclick = () => window.print();
   if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
+  $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
   $$('[data-tk]', p).forEach(b => b.onclick = () => { if (RP.out && RP.out.flhaPrint) lsSet('dr-tk-mode', 'flha'); openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), RP.out && RP.out.flhaPrint ? 'FLHA' : 'Field ticket'); });
   const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });

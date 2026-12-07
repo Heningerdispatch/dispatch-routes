@@ -675,7 +675,7 @@ function corLocal(from, to, ext) {
   quizState.results.forEach(q => { if (q.passed && inR(new Date(q.at).toISOString().slice(0, 10))) add('quiz'); });
   Object.entries((SF.paper && SF.paper.m) || {}).forEach(([m, x]) => { if (!(m >= from.slice(0, 7) && m <= to.slice(0, 7))) return;
     Object.entries(PKEY).forEach(([pk, k]) => { if (+x[pk]) add(k, +x[pk]); }); Object.values(x.x || {}).forEach(n => { if (+n) add('pOther', +n); }); });
-  if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } });
+  if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); (ext.solo || []).forEach(x => { if (inR(x.k)) add('hlFlha'); }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } });
     const w = new Set(); (ext.punch || []).forEach(x => { if (inR(x.k)) { w.add(x.pid); add('hours', x.h); } }); if (w.size) o.workers = w.size; if (o.hours) o.hours = Math.round(o.hours); }
   o.meetAll = (o.meet || 0) + (o.nTool || 0) + (o.pTool || 0); o.train = (o.orient || 0) + (o.pTrain || 0); o.inspAll = (o.siteInsp || 0) + (o.pInsp || 0); o.preAll = (o.hlPre || 0) + (o.pPre || 0); o.flhaAll = (o.hlFlha || 0) + (o.nFlha || 0) + (o.pFlha || 0);
   return o;

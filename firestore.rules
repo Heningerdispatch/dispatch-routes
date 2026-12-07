@@ -243,6 +243,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (isCrew() && (resource.data.pid == me() || grp() in ['owner', 'office', 'ops', 'shop']));
       allow delete: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']);
     }
+    // FLHAs for work that isn't on a route (crew app → Safety). Crew make their own; the office reads them all.
+    match /flhas/{id} {
+      allow read: if isAdmin() || (isCrew() && resource.data.by == me());
+      allow create: if isCrew() && request.resource.data.by == me();
+      allow update, delete: if isAdmin();
+    }
     // "I did my pre-use inspection" tap when opening My Route.
     match /preack/{id} {
       allow read: if isAdmin() || (isCrew() && resource.data.pid == me());

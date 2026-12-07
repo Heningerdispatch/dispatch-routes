@@ -573,3 +573,7 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 .ohomebar { display: flex; align-items: center; gap: 10px; margin: 2px 0 8px } .ohomebar b { font-size: 1.05rem }
 .oshell.ophone .oside { display: none }
 .ohome { margin-top: 4px }
+.mdfrom { margin-top: 12px; padding: 8px 10px 2px; border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 0 8px 8px 0 }
+.mdsub { font-weight: 700; font-size: .95rem } .mdfrom .mdtasks li:first-child { border-top: 0 }
+.mdtasks li.unseen > label span { font-weight: 700 }
+.mdnew { display: grid; gap: 8px } .mdgiven { margin-top: 10px }

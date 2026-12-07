@@ -7,7 +7,9 @@
 import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
-const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [] };
+const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [], known: null };
+// New tasks from others nobody has tapped "Got it" on yet: a red count on My day, a banner, and a pop-up note when one arrives.
+export const newTaskCount = () => M.inbox.filter(a => !a.done && !a.seenAt).length;
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => ymd(new Date());
@@ -20,11 +22,15 @@ const FREQ = [['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'],
 export const SRC = { ev: ['Office events', '#1d5fa8'], off: ['Time off', '#7a4cc2'], sick: ['Sick days', '#b8323a'], hol: ['Stat holidays', '#c96a12'], safety: ['Safety due', '#2f6b3a'], audit: ['COR audit', '#2f6b3a'], tickets: ['Tickets & certificates', '#8a6d1d'], fleet: ['Fleet papers & service', '#4a5a68'], hire: ['New hires', '#0f7d7d'] };
 
 export function initMyDay(ctx) {
-  X = ctx;
+  X = ctx; M.known = null; M.inbox = []; M.given = [];
   try { M.off = JSON.parse(localStorage.getItem('hl-cal-off') || '{}'); } catch (e) { M.off = {}; }
   ctx.unsubs.push(ctx.backend.watch('mytasks/' + ctx.me(), d => { M.mine = d || { tasks: [], done: {}, pins: [] }; if (['my'].includes(ctx.tab()) && !M.typing) ctx.draw(); }, () => { M.mine = { tasks: [], done: {}, pins: [] }; }));
   const re = () => { if (ctx.tab() === 'my' && !M.typing) ctx.draw(); };
-  ctx.unsubs.push(ctx.backend.watchList('atasks', [['to', '==', ctx.me()]], l => { M.inbox = l; M.tErr = ''; re(); }, e => { M.tErr = errText(e); re(); }));
+  ctx.unsubs.push(ctx.backend.watchList('atasks', [['to', '==', ctx.me()]], l => { const before = newTaskCount();
+    const fresh = M.known ? l.filter(a => !a.done && !a.seenAt && !M.known.has(a.id)) : [];
+    M.inbox = l; M.known = new Set(l.map(a => a.id)); M.tErr = '';
+    fresh.forEach(a => toast(`📌 New task from ${X.pname(a.by).split(' ')[0]}: ${a.t}`));
+    if (newTaskCount() !== before || fresh.length) { if (!M.typing) ctx.draw(); } else re(); }, e => { M.tErr = errText(e); re(); }));
   ctx.unsubs.push(ctx.backend.watchList('atasks', [['by', '==', ctx.me()]], l => { M.given = l; re(); }, e => { M.tErr = errText(e); re(); }));
   ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));
 }
@@ -54,7 +60,7 @@ function todays() {
 function taskForm(t) {
   const tabs = X.tabs();
   const who = X.officePeople ? X.officePeople().filter(p => p.id !== X.me()) : [];
-  X.dialog(t ? 'Task' : 'Add a task', `${!t && who.length ? `<label>For<select id="tkWho"><option value="">Me</option>${who.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></label>` : ''}
+  X.dialog(t ? 'Task' : 'Add a task', `${!t && who.length ? `<label>For <span class="small muted">(tap everyone it’s for)</span></label><div class="chips" id="tkWho"><button type="button" class="chip on" data-who="">✓ Me</button>${who.map(p => `<button type="button" class="chip" data-who="${esc(p.id)}">${esc(p.name)}</button>`).join('')}</div>` : ''}
     <label>Task<input id="tkT" value="${esc((t && t.t) || '')}" placeholder="e.g. Approve timesheets"></label>
     <label id="tkNl" hidden>Note for them (optional)<textarea id="tkN" rows="2" placeholder="Anything they need to know"></textarea></label>
     <div class="two"><label>How often<select id="tkF">${FREQ.map(([v, l]) => `<option value="${v}" ${((t && t.freq) || 'daily') === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
@@ -63,13 +69,19 @@ function taskForm(t) {
     <label>Opens (optional)<select id="tkL"><option value="">–</option>${tabs.map(([k, l]) => `<option value="${esc(k)}" ${(t && t.link) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`,
     [...(t ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: dd => { saveMine({ tasks: mine().tasks.filter(x => x.id !== t.id) }); dd.close(); } }] : []), { label: 'Cancel' },
      { label: 'Save', cls: 'primary', run: async dd => { const v = $('#tkT').value.trim(); if (!v) return toast('Say what the task is', 'bad');
-       const to = $('#tkWho') ? $('#tkWho').value : '';
-       if (to) { try { await X.backend.set('atasks/' + nid() + nid(), { to, by: X.me(), at: Date.now(), t: v, due: $('#tkD').value, link: $('#tkL').value, note: $('#tkN').value.trim(), done: false }); toast(`Sent to ${X.pname(to).split(' ')[0]}’s My day`); dd.close(); } catch (e) { toast(errText(e), 'bad'); } return; }
-       const r = { id: (t && t.id) || nid(), t: v, freq: $('#tkF').value, wd: +$('#tkW').value, md: +$('#tkM').value || 1, due: $('#tkD').value, link: $('#tkL').value };
+       const picked = $('#tkWho') ? $$('#tkWho [data-who].on').map(b => b.dataset.who) : [''], to = picked.filter(Boolean), meToo = picked.includes('');
+       if (!picked.length) return toast('Pick who it’s for', 'bad');
+       if (to.length) { const grp = nid() + nid(), now = Date.now();
+         try { for (const id of to) await X.backend.set('atasks/' + nid() + nid(), { to: id, by: X.me(), at: now, grp, n: to.length, t: v, due: $('#tkD').value, link: $('#tkL').value, note: $('#tkN').value.trim(), done: false, seenAt: null });
+           toast(`Sent to ${to.map(id => X.pname(id).split(' ')[0]).join(', ')}`); } catch (e) { return toast(errText(e), 'bad'); }
+         if (!meToo) return dd.close(); }
+       const r = { id: (t && t.id) || nid(), t: v, freq: picked.some(Boolean) ? 'once' : $('#tkF').value, wd: +$('#tkW').value, md: +$('#tkM').value || 1, due: $('#tkD').value, link: $('#tkL').value };
        saveMine({ tasks: t ? mine().tasks.map(x => x.id === t.id ? r : x) : [...(mine().tasks || []), r] }); dd.close(); } }]);
   // Someone else's task is one-off (with an optional date): their own repeating list stays theirs.
-  const sh = () => { const other = $('#tkWho') && $('#tkWho').value; $('#tkF').closest('label').hidden = !!other; $('#tkNl').hidden = !other; const f = other ? 'once' : $('#tkF').value; $('#tkWl').hidden = f !== 'weekly'; $('#tkMl').hidden = f !== 'monthly'; $('#tkDl').hidden = f !== 'once'; };
-  $('#tkF').onchange = sh; if ($('#tkWho')) $('#tkWho').onchange = sh; sh();
+  const sh = () => { const other = $('#tkWho') && $$('#tkWho [data-who].on').some(b => b.dataset.who); $('#tkF').closest('label').hidden = !!other; $('#tkNl').hidden = !other; const f = other ? 'once' : $('#tkF').value; $('#tkWl').hidden = f !== 'weekly'; $('#tkMl').hidden = f !== 'monthly'; $('#tkDl').hidden = f !== 'once'; };
+  $('#tkF').onchange = sh;
+  $$('#tkWho [data-who]').forEach(b => b.onclick = () => { b.classList.toggle('on'); b.textContent = (b.classList.contains('on') ? '✓ ' : '') + (b.dataset.who ? X.pname(b.dataset.who) : 'Me'); sh(); });
+  sh();
 }
 
 /* ---------- My day ---------- */
@@ -81,22 +93,27 @@ export function myDayTab(p) {
   ${disp}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
   <div class="card"><h3 style="margin-top:0">Needs you</h3>${flags.length ? `<div class="sdtiles">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:0">Nothing waiting on you right now. 👍</p>'}</div>
+  ${(() => { const nw = M.inbox.filter(a => !a.done && !a.seenAt); return nw.length ? `<div class="banner warn mdnew">${nw.map(a => `<div class="row" style="gap:8px;justify-content:space-between;flex-wrap:nowrap"><div>📌 <b>New task from ${esc(X.pname(a.by).split(' ')[0])}:</b> ${esc(a.t)}${a.due ? ` <span class="small">· by ${esc(dLong(a.due))}</span>` : ''}${a.note ? `<div class="small">${esc(a.note)}</div>` : ''}</div><button class="btn sm primary" type="button" data-seen="${a.id}">Got it</button></div>`).join('')}</div>` : ''; })()}
   <div class="mdgrid"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">My tasks</h3><button class="btn sm" type="button" id="tkAdd">+ Task</button></div>
       ${td.length ? `<ul class="mdtasks">${td.map(x => `<li class="${x.done ? 'done' : ''}"><label class="chk"><input type="checkbox" data-tk="${x.t.id}" ${x.done ? 'checked' : ''}> <span>${esc(x.t.t)}</span></label>
         <span class="small muted">${x.t.freq === 'daily' || x.t.freq === 'weekdays' ? '' : x.t.freq === 'weekly' ? 'this week' : x.t.freq === 'monthly' ? 'this month' : x.t.due ? (x.late ? '<b style="color:#b8323a">was due ' + esc(dLong(x.t.due)) + '</b>' : 'by ' + esc(dLong(x.t.due))) : ''}</span>
-        ${x.t.link ? `<button class="link small" type="button" data-go="${esc(x.t.link)}">open ›</button>` : ''}<button class="link small" type="button" data-tke="${x.t.id}" aria-label="Edit">✎</button></li>`).join('')}</ul>` : '<p class="muted small">No tasks for today. Add the daily, weekly and monthly things you do so they remind you.</p>'}
-      ${(mine().tasks || []).length > td.length ? `<details><summary class="small">All my tasks (${mine().tasks.length})</summary><ul class="tclist">${mine().tasks.map(t => `<li>${esc(t.t)} <span class="small muted">${esc((FREQ.find(f => f[0] === t.freq) || [])[1] || '')}${t.freq === 'weekly' ? ', ' + WD[t.wd || 0] : t.freq === 'monthly' ? ', day ' + (t.md || 1) : ''}</span> <button class="link small" type="button" data-tke="${t.id}">edit</button></li>`).join('')}</ul></details>` : ''}</div>
-    ${(() => { const k = today(), inb = M.inbox.filter(a => !a.done || (a.doneAt && ymdMs(a.doneAt) === k)).sort((a, b) => (a.done - b.done) || String(a.due || '9').localeCompare(String(b.due || '9')));
-      return inb.length ? `<div class="card"><h3 style="margin:0 0 6px">From others (${inb.filter(a => !a.done).length})</h3><ul class="mdtasks">${inb.map(a => `<li class="${a.done ? 'done' : ''}"><label class="chk"><input type="checkbox" data-at="${a.id}" ${a.done ? 'checked' : ''}> <span>${esc(a.t)}</span></label>
-        <span class="small muted">from ${esc(X.pname(a.by).split(' ')[0])}${a.due ? (a.due < k && !a.done ? ' · <b style="color:#b8323a">was due ' + esc(dLong(a.due)) + '</b>' : ' · by ' + esc(dLong(a.due))) : ''}</span>${a.link ? `<button class="link small" type="button" data-go="${esc(a.link)}">open ›</button>` : ''}${a.note ? `<div class="small" style="width:100%;margin-left:28px">${esc(a.note)}</div>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
-    ${M.given.length ? `<div class="card"><details><summary><b>Tasks I’ve given</b> <span class="small muted">${M.given.filter(a => !a.done).length} open · ${M.given.filter(a => a.done).length} done</span></summary><ul class="tclist">${[...M.given].sort((a, b) => (a.done - b.done) || b.at - a.at).slice(0, 40).map(a => `<li>${a.done ? '✅' : a.due && a.due < today() ? '⚠️' : '⏳'} <b>${esc(X.pname(a.to).split(' ')[0])}</b>: ${esc(a.t)} <span class="small muted">${a.done ? 'done ' + esc(new Date(a.doneAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) : a.due ? 'by ' + esc(dLong(a.due)) : ''}</span> <button class="link small" type="button" data-atx="${a.id}" style="color:#b8323a">remove</button></li>`).join('')}</ul></details></div>` : ''}
+        ${x.t.link ? `<button class="link small" type="button" data-go="${esc(x.t.link)}">open ›</button>` : ''}<button class="link small" type="button" data-tke="${x.t.id}" aria-label="Edit">✎</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:8px 0 0">No tasks of your own for today.</p>'}
+      ${(() => { const k = today(), inb = M.inbox.filter(a => !a.done || (a.doneAt && ymdMs(a.doneAt) === k)).sort((a, b) => (a.done - b.done) || String(a.due || '9').localeCompare(String(b.due || '9')));
+        return inb.length ? `<div class="mdfrom"><div class="mdsub">📥 From others <span class="small muted">(${inb.filter(a => !a.done).length} open)</span></div><ul class="mdtasks">${inb.map(a => `<li class="${a.done ? 'done' : ''}${!a.done && !a.seenAt ? ' unseen' : ''}"><label class="chk"><input type="checkbox" data-at="${a.id}" ${a.done ? 'checked' : ''}> <span>${esc(a.t)}</span></label>
+          <span class="small muted">from ${esc(X.pname(a.by).split(' ')[0])}${a.n > 1 ? ` (also ${a.n - 1} other${a.n > 2 ? 's' : ''})` : ''}${a.due ? (a.due < k && !a.done ? ' · <b style="color:#b8323a">was due ' + esc(dLong(a.due)) + '</b>' : ' · by ' + esc(dLong(a.due))) : ''}</span>${a.link ? `<button class="link small" type="button" data-go="${esc(a.link)}">open ›</button>` : ''}${a.note ? `<div class="small" style="width:100%;margin-left:28px">${esc(a.note)}</div>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
+      ${(mine().tasks || []).length > td.length ? `<details><summary class="small">All my tasks (${mine().tasks.length})</summary><ul class="tclist">${mine().tasks.map(t => `<li>${esc(t.t)} <span class="small muted">${esc((FREQ.find(f => f[0] === t.freq) || [])[1] || '')}${t.freq === 'weekly' ? ', ' + WD[t.wd || 0] : t.freq === 'monthly' ? ', day ' + (t.md || 1) : ''}</span> <button class="link small" type="button" data-tke="${t.id}">edit</button></li>`).join('')}</ul></details>` : ''}
+      ${M.given.length ? (() => { const groups = {}; M.given.forEach(a => { const g = a.grp || a.id; (groups[g] = groups[g] || []).push(a); });
+        const gl = Object.values(groups).sort((x, y) => (x.every(a => a.done) - y.every(a => a.done)) || y[0].at - x[0].at).slice(0, 30), open = gl.filter(g => !g.every(a => a.done)).length;
+        return `<details class="mdgiven"><summary class="small"><b>Tasks I’ve given</b> · ${open} open · ${gl.length - open} done</summary><ul class="tclist">${gl.map(g => `<li><b>${esc(g[0].t)}</b>${g[0].due ? ` <span class="small muted">by ${esc(dLong(g[0].due))}</span>` : ''}
+          <div class="small">${g.map(a => `<span style="white-space:nowrap;margin-right:10px">${a.done ? '✅' : a.seenAt ? '👀' : '🔔'} ${esc(X.pname(a.to).split(' ')[0])} <span class="muted">${a.done ? 'done ' + esc(new Date(a.doneAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) : a.seenAt ? 'seen' : 'not seen yet'}</span> <button class="link small" type="button" data-atx="${a.id}" style="color:#b8323a">remove</button></span>`).join('')}</div></li>`).join('')}</ul></details>`; })() : ''}</div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
       ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${(pins.length ? pins : X.defaultPins()).map(k => { const t = tabs.find(x => x[0] === k); return t ? `<button class="btn" type="button" data-go="${esc(k)}">${esc(t[1])}</button>` : ''; }).join('')}</div></div>`;
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   $('#tkAdd', p).onclick = () => taskForm(null);
-  $$('[data-at]', p).forEach(c => c.onchange = async () => { try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });
+  $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
+  $$('[data-at]', p).forEach(c => c.onchange = async () => { try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now(), seenAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });
   $$('[data-atx]', p).forEach(b => { let arm = false; b.onclick = async () => { if (!arm) { arm = true; b.textContent = 'tap again to remove'; return; } try { await X.backend.del('atasks/' + b.dataset.atx); } catch (e) { toast(errText(e), 'bad'); } }; });
   $$('[data-tke]', p).forEach(b => b.onclick = () => taskForm(mine().tasks.find(t => t.id === b.dataset.tke)));
   $$('[data-tk]', p).forEach(c => c.onchange = () => { const x = td.find(y => y.t.id === c.dataset.tk), dn = { ...(mine().done || {}) }; if (c.checked) { dn[x.t.id] = x.p; dn[x.t.id + '_at'] = today(); } else { delete dn[x.t.id]; delete dn[x.t.id + '_at']; } saveMine({ done: dn }); });

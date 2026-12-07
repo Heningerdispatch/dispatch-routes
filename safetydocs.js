@@ -231,21 +231,23 @@ export function startCrewDocs(ctx) {
 }
 function crewDocList() {
   const meP = C.ctx.people().find(p => p.id === C.ctx.me());
-  const byCat = DOC_CATS.map(c => [c, C.list.filter(d => (d.cat || 'Other') === c && canSee(d, meP)).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
+  // Crews don't get the paper forms (the only form they fill out is the FLHA, in the app).
+  const byCat = DOC_CATS.filter(c => !/forms/i.test(c)).map(c => [c, C.list.filter(d => (d.cat || 'Other') === c && canSee(d, meP)).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
   const ov = document.createElement('div'); ov.className = 'pdfv';
   const m = C.meta || {}, hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ p: C.ctx.people().find(x => x.id === pid), ...v })).filter(x => x.p);
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
+    ${C.ctx.flha ? '<button type="button" class="btn primary full" data-soloflha style="margin-top:12px;display:block;text-align:center">📋 Fill out an FLHA<div class="small" style="font-weight:400">for work that isn’t on your route</div></button>' : ''}
     <h3 style="margin:14px 0 6px">🚨 Emergency contacts</h3><div class="ecl">${contactsOf(m).filter(c => c.phone && crewContact(c)).map(c => `<a class="ec" href="tel:${esc(telOf(c.phone))}"><b>${esc(c.name)}</b><span>${esc(c.phone)}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</a>`).join('')}</div>
     ${hsc.length ? `<h3 style="margin:16px 0 6px">👷 Health & Safety ${hsc.some(x => /Committee/.test(x.role)) ? 'Committee' : 'Representative'}</h3><div class="ecl">${hsc.map(x => `<${x.p.phone ? `a href="tel:${esc(telOf(x.p.phone))}"` : 'div'} class="ec"><b>${esc(x.p.name)}</b><span>${esc(x.p.phone || '')}</span><small>${esc(x.role)}</small></${x.p.phone ? 'a' : 'div'}>`).join('')}</div>` : ''}
     <h3 style="margin:16px 0 6px">🔗 Links</h3>${linksOf(m).filter(crewLink).map(l => `<a class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a>`).join('')}
-    ${byCat.length ? byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" data-dopen="${d.id}">${esc(d.title)}${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}</button>`).join('')}`).join('') : '<p class="muted" style="margin-top:20px">No documents yet.</p>'}
+    ${byCat.length ? '' : '<p class="muted" style="margin:14px 0">The office hasn’t put the safety manual or SDS sheets in the app yet.</p>'}${byCat.length ? byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" data-dopen="${d.id}">${esc(d.title)}${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}</button>`).join('')}`).join('') : '<p class="muted" style="margin-top:20px">No documents yet.</p>'}
     ${(() => { const m = C.list.find(d => (d.toc || []).length); return m ? `<h3 style="margin:18px 0 6px">Quick links: ${esc(m.title)}</h3><input id="cdQ" placeholder="Find a policy, SOP or SWP (e.g. skid steer)" style="margin-bottom:6px"><div id="cdL">${quick(m, '')}</div>` : ''; })()}</div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   const close = () => { ov.remove(); document.body.style.overflow = ''; };
-  ov.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); const o = e.target.closest('[data-dopen]'); if (o) crewRead(C.list.find(d => d.id === o.dataset.dopen), false, +(o.dataset.pg || 1)); });
+  ov.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); if (e.target.closest('[data-soloflha]')) { close(); return C.ctx.flha(); } const o = e.target.closest('[data-dopen]'); if (o) crewRead(C.list.find(d => d.id === o.dataset.dopen), false, +(o.dataset.pg || 1)); });
   const qi = $('#cdQ', ov); if (qi) qi.oninput = () => { const m = C.list.find(d => (d.toc || []).length); $('#cdL', ov).innerHTML = quick(m, qi.value.trim().toLowerCase()); };
 }
-const quick = (m, s) => (m.toc || []).filter(([, t, sec]) => s ? (t + ' ' + sec).toLowerCase().includes(s) : /^(SOP|SWP) \d/.test(t) === false && !/list$/.test(t)).slice(0, s ? 40 : 14)
+const quick = (m, s) => (m.toc || []).filter(([, , sec]) => sec !== S10).filter(([, t, sec]) => s ? (t + ' ' + sec).toLowerCase().includes(s) : /^(SOP|SWP) \d/.test(t) === false && !/list$/.test(t)).slice(0, s ? 40 : 14)
   .map(([pg, t]) => `<button type="button" class="link" style="display:block;text-align:left;padding:6px 0" data-dopen="${m.id}" data-pg="${pg}">${esc(t)} <span class="small muted">p. ${pg}</span></button>`).join('') + (s ? '' : '<p class="small muted">Type above to find any SOP or SWP.</p>');
 function crewRead(d, signNow, page = 1) {
   if (!d) return; const ctx = C.ctx, me = ctx.people().find(p => p.id === ctx.me());

@@ -37,7 +37,7 @@ export function showHome() {
       ${c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : ''}
       ${c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : ''}
       ${c.sf ? tile('inc', '⚠️', 'Report an incident', 'Injury, damage, near miss') : ''}
-      ${c.sf ? tile('docs', '📘', 'Safety documents', 'Manual, policies, forms') : ''}
+      ${c.sf ? tile('docs', '📘', 'Safety', 'FLHA off-route, manual, SDS') : ''}
       ${c.po ? tile('po', '🧾', 'Purchase orders', '') : ''}
       ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : ''}
       ${tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care')}

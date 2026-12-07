@@ -119,7 +119,7 @@ function startWatches() {
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
   S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
   S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));
-  S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people }));
+  S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people, flha: () => soloFlha() }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
@@ -160,7 +160,8 @@ function watchVisits() {
    Everyone on tonight's crew signs with a finger; the pictures go in sigs/{visitId}, apart from the visit, so phones
    watching the route don't download them. */
 const FLHA_LAST = 'dr-flha-last';
-const flhaCrew = () => (S.crew && S.crew.length ? S.crew : [myId()]);
+const flhaCrewRoute = () => (S.crew && S.crew.length ? S.crew : [myId()]);
+const flhaCrew = flhaCrewRoute;
 const flhaSigned = f => !!f && flhaCrew().every(id => (f.signed || []).includes(id));
 const flhaDone = f => flhaOk(f) && flhaSigned(f);
 function prevFlha(v) {
@@ -215,6 +216,40 @@ function flhaStart(tasks) {
   while (rows.length < FLHA_MIN) rows.push({ h: '', c: '', s: '', l: '' });
   return { tasks, alone: last.alone || g.alone || '', ppeOk: false, muster: last.muster ?? g.muster ?? '', erp: last.erp || g.erp || '', rows, signed: [], sigFrom: null };
 }
+/* ---------- FLHA that isn't on a route (Safety → Fill out an FLHA) ----------
+   For work outside a dispatched route: a one-off job, yard work, a site visit. Saved in flhas/{id} with its own signatures;
+   the office sees them in Reports → FLHAs and they count on the COR stats. */
+function soloFlha() {
+  const sites = Object.values(S.sites || {}).filter(s => s.name && !s.archived).sort((a, b) => a.name.localeCompare(b.name));
+  const ppl = S.people.filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
+  let crew = [myId()];
+  let d = document.getElementById('flhaDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'flhaDlg'; d.innerHTML = '<div class="dh">FLHA</div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
+  const paint = () => {
+    d.querySelector('.db').innerHTML = `<p class="small muted" style="margin:6px 0">For work that isn’t on your route. On a route, do the FLHA at each site from My Route instead.</p>
+      <label class="f" for="sfS">Where?</label><select id="sfS"><option value="">Pick a site…</option><option value="__yard">Shop / yard</option><option value="__other">Somewhere else (type it)</option>${sites.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join('')}</select>
+      <input id="sfO" placeholder="Address or description" hidden style="margin-top:6px">
+      <label class="f">Who’s working with you?</label><div class="chips">${ppl.map(p => `<button type="button" class="chip ${crew.includes(p.id) ? 'on' : ''}" data-cw="${esc(p.id)}" ${p.id === myId() ? 'disabled' : ''}>${crew.includes(p.id) ? '✓ ' : ''}${esc(p.name)}</button>`).join('')}</div>`;
+    const sel = d.querySelector('#sfS'), o = d.querySelector('#sfO'); sel.onchange = () => { o.hidden = sel.value !== '__other'; };
+    d.querySelectorAll('[data-cw]').forEach(b => b.onclick = () => { const id = b.dataset.cw; const keep = [sel.value, o.value]; crew = crew.includes(id) ? crew.filter(x => x !== id) : [...crew, id]; paint(); d.querySelector('#sfS').value = keep[0]; d.querySelector('#sfO').value = keep[1]; d.querySelector('#sfO').hidden = keep[0] !== '__other'; });
+  };
+  d.querySelector('.dh').textContent = '📋 FLHA (not on a route)';
+  d.querySelector('.df').innerHTML = '<button type="button" class="btn" id="sfX">Cancel</button><button type="button" class="btn go" id="sfN">Next: hazards ›</button>';
+  paint(); if (!d.open) d.showModal();
+  d.querySelector('#sfX').onclick = () => d.close();
+  d.querySelector('#sfN').onclick = () => {
+    const sv = d.querySelector('#sfS').value, other = d.querySelector('#sfO').value.trim(), site = S.sites[sv];
+    if (!sv) return toast('Pick where you are', 'bad'); if (sv === '__other' && !other) return toast('Type where you are', 'bad');
+    const where = sv === '__yard' ? 'Shop / yard' : sv === '__other' ? other : site.name, id = backend.newId('flhas');
+    flhaForm({ id }, { crew, where, onSave: (F, sigImgs) => {
+      const sigs = Object.entries(sigImgs).map(([pid, x]) => ({ id: pid, name: personName(pid), img: x.img, at: x.at }));
+      const doc = JSON.parse(JSON.stringify({ by: myId(), at: Date.now(), crew, where, siteId: site ? site.id : '', jobCode: (site && site.jobCode) || '', flha: { ...F, at: Date.now(), by: myId() }, sigs }));
+      save(backend.set('flhas/' + id, doc));
+      const last = lsGet(FLHA_LAST, {}) || {}; last[F.task] = { rows: F.rows, alone: F.alone, muster: F.muster, erp: F.erp }; lsSet(FLHA_LAST, last);
+      toast('📋 FLHA saved and sent to the office');
+    } });
+  };
+}
 /* Finger signature: a full-width pad; returns a small PNG. */
 function signPad(name) {
   return new Promise(done => {
@@ -244,11 +279,13 @@ function signPad(name) {
     d.showModal();
   });
 }
-function flhaForm(v) {
-  const cfg = S.flha, r = S.routes.find(x => x.id === v.routeId), site = S.sites[v.siteId] || {};
+// opt (an FLHA that isn't on a route): { crew: [ids], where, onSave(F, sigImgs) }
+function flhaForm(v, opt = null) {
+  const cfg = S.flha, r = opt ? null : S.routes.find(x => x.id === v.routeId), site = opt ? { name: opt.where } : S.sites[v.siteId] || {};
+  const flhaCrew = () => opt ? opt.crew : flhaCrewRoute();
   // The night's first FLHA starts completely blank (nothing saved from other nights); after that, "Something changed"
   // starts from the last site's FLHA so only the changes need doing, and everyone signs again.
-  const prevF = !v.flha && prevFlha(v);
+  const prevF = !opt && !v.flha && prevFlha(v);
   let F = v.flha ? JSON.parse(JSON.stringify(v.flha))
     : prevF ? { ...JSON.parse(JSON.stringify(prevF.flha)), signed: [], sigFrom: null, at: null }
     : { tasks: [], alone: '', ppeOk: false, muster: '', erp: '', rows: [], signed: [], sigFrom: null };
@@ -268,7 +305,7 @@ function flhaForm(v) {
   const why = () => !F.tasks.length ? 'Tap your task(s)' : !F.ppeOk ? 'Confirm PPE' : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
   const body = () => {
     const okN = F.rows.filter(flhaRowOk).length, allTasks = [...new Set([...(cfg.tasks || []), ...F.tasks])];
-    return `<div class="small muted" style="margin:6px 0 10px"><b>${esc(site.name || '')}</b>${site.jobCode ? ' · Job ' + esc(site.jobCode) : ''} · ${esc(r ? r.label : '')} · ${esc(new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>
+    return `<div class="small muted" style="margin:6px 0 10px"><b>${esc(site.name || '')}</b>${site.jobCode ? ' · Job ' + esc(site.jobCode) : ''} · ${esc(r ? r.label : opt ? 'Not on a route' : '')} · ${esc(new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>
       <label class="f">What are you doing here? <span class="muted small">(required: tap all that apply)</span></label>
       <div class="chips">${allTasks.map(t => `<button type="button" class="chip ${F.tasks.includes(t) ? 'on' : ''}" data-task="${esc(t)}">${F.tasks.includes(t) ? '✓ ' : ''}${esc(t)}</button>`).join('')}</div>
       <h3 style="margin:14px 0 4px">General</h3>
@@ -311,7 +348,9 @@ function flhaForm(v) {
   d.querySelector('#fCancel').onclick = () => d.close();
   d.querySelector('#fSave').onclick = () => { if (why()) return toast(why(), 'bad'); d.close();
     const signed = [...new Set([...(F.signed || []).filter(id => flhaCrew().includes(id) || !sigImgs[id]), ...Object.keys(sigImgs)])];
-    flhaSave(v, { ...F, task: F.tasks.join(' + '), signed, rows: F.rows.map(({ h, c, s, l }) => ({ h, c, s, l })) }, sigImgs); };
+    const out = { ...F, task: F.tasks.join(' + '), signed, rows: F.rows.map(({ h, c, s, l }) => ({ h, c, s, l })) };
+    if (opt) return opt.onSave(out, sigImgs);
+    flhaSave(v, out, sigImgs); };
   d.querySelector('.db').scrollTop = 0;
   paint(); if (!d.open) d.showModal();
 }
