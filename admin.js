@@ -1600,7 +1600,7 @@ function ticketHTML(vs) {
     ${vs.some(v => flhaOk(v.flha)) ? `<div class="flnote">✓ A field level hazard assessment (FLHA) was completed and signed by the crew at ${vs.length > 1 ? 'each visit' : 'this visit'}.</div>
       <div class="flhasec"><h2>Hazard assessment (FLHA)</h2>${vs.map(v => flhaTicketHTML(v, fnos[v.id])).join('')}</div>` : ''}
     <div class="pho" data-vids="${vs.map(v => esc(v.id)).join(',')}"></div>
-    <footer>${c.footer ? `<div>${esc(c.footer)}</div>` : ''}<div class="m">Start and complete times and weather were recorded automatically on the crew’s phone at the site (weather: Environment Canada). Photos are stamped with the site and time they were taken. Printed ${esc(dayTime(Date.now()))}.</div></footer></section>` + vs.filter(v => flhaOk(v.flha)).map(v => flhaPageHTML(v, ticketNo(v0), fnos[v.id])).join('');
+    ${c.footer ? `<footer><div>${esc(c.footer)}</div></footer>` : ''}</section>` + vs.filter(v => flhaOk(v.flha)).map(v => flhaPageHTML(v, ticketNo(v0), fnos[v.id])).join('');
 }
 // Opens tickets in a new tab, ready to print or save as PDF. src: visits (or a promise of them); every site-and-day they touch gets
 // one ticket listing ALL completed services at that site that day (site checks left out).
