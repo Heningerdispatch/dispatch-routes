@@ -9,7 +9,10 @@ import { $, $$, esc, toast, errText } from './common.js';
 let X = null;
 const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [], known: null };
 // New tasks from others nobody has tapped "Got it" on yet: a red count on My day, a banner, and a pop-up note when one arrives.
-export const newTaskCount = () => M.inbox.filter(a => !a.done && !a.seenAt).length;
+export const newTaskCount = () => M.inbox.filter(a => !a.done && !a.seenAt).length + [...M.inbox, ...M.given].filter(a => (a.newFor || []).includes(X && X.me())).length;
+// Status and comments on a task someone sent (atasks/{id}): status 'progress', comments [{ by, at, t }], newFor [pid] = who hasn't read the latest.
+const stTag = a => a.done ? '' : a.status === 'progress' ? ' <span class="tag amber">🔄 In progress</span>' : '';
+const cmTag = a => { const n = (a.comments || []).length, nw = (a.newFor || []).includes(X.me()); return `<button class="link small" type="button" data-atc="${a.id}" style="${nw ? 'font-weight:700;color:var(--accent)' : ''}">💬 ${n ? n : 'Comment'}${nw ? ' new' : ''}</button>`; };
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const today = () => ymd(new Date());
@@ -21,8 +24,25 @@ const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'S
 const FREQ = [['daily', 'Every day'], ['weekdays', 'Every weekday (Mon–Fri)'], ['weekly', 'Every week'], ['monthly', 'Every month'], ['once', 'Once (by a date)']];
 export const SRC = { ev: ['Office events', '#1d5fa8'], off: ['Time off', '#7a4cc2'], sick: ['Sick days', '#b8323a'], hol: ['Stat holidays', '#c96a12'], safety: ['Safety due', '#2f6b3a'], audit: ['COR audit', '#2f6b3a'], tickets: ['Tickets & certificates', '#8a6d1d'], fleet: ['Fleet papers & service', '#4a5a68'], hire: ['New hires', '#0f7d7d'] };
 
+// One task someone sent (or I sent): status, comments back and forth. Opening it marks the comments read for me.
+function atTask(id) {
+  const a = [...M.inbox, ...M.given].find(x => x.id === id); if (!a) return;
+  const mineToDo = a.to === X.me(), other = mineToDo ? a.by : a.to, fmt = ms => new Date(ms).toLocaleString('en-CA', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  if ((a.newFor || []).includes(X.me())) X.backend.update('atasks/' + id, { newFor: (a.newFor || []).filter(p => p !== X.me()) }).catch(() => {});
+  const dd = X.dialog(a.t, `<p class="small muted" style="margin-top:0">${mineToDo ? 'From ' + esc(X.pname(a.by)) : 'For ' + esc(X.pname(a.to))} · sent ${esc(fmt(a.at))}${a.due ? ' · due ' + esc(dLong(a.due)) : ''}</p>
+    ${a.note ? `<p>${esc(a.note)}</p>` : ''}
+    <label class="f">Status</label><div class="seg2" id="atSt">${[['', 'Not started'], ['progress', '🔄 In progress'], ['done', '✅ Done']].map(([v, l]) => `<button type="button" data-st="${v}" aria-pressed="${(a.done ? 'done' : a.status || '') === v}" ${mineToDo ? '' : 'disabled'}>${l}</button>`).join('')}</div>
+    ${mineToDo ? '' : '<p class="small muted">Only ' + esc(X.pname(a.to).split(' ')[0]) + ' changes the status.</p>'}
+    <label class="f">Comments</label><div class="atcm">${(a.comments || []).map(c => `<div class="atc ${c.by === X.me() ? 'me' : ''}"><div class="small muted">${esc(X.pname(c.by).split(' ')[0])} · ${esc(fmt(c.at))}</div>${esc(c.t)}</div>`).join('') || '<p class="small muted">No comments yet.</p>'}</div>
+    <textarea id="atNew" rows="2" placeholder="Write a comment for ${esc(X.pname(other).split(' ')[0])}…"></textarea>`,
+    [{ label: 'Close' }, { label: 'Send comment', cls: 'primary', run: async d => { const t = $('#atNew').value.trim(); if (!t) return toast('Write a comment first', 'bad');
+      try { await X.backend.update('atasks/' + id, { comments: [...(a.comments || []), { by: X.me(), at: Date.now(), t }], newFor: [other], ...(mineToDo && !a.seenAt ? { seenAt: Date.now() } : {}) }); toast('Comment sent to ' + X.pname(other).split(' ')[0]); d.close(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  $$('[data-st]', dd).forEach(b => b.onclick = async () => { const v = b.dataset.st;
+    try { await X.backend.update('atasks/' + id, v === 'done' ? { done: true, doneAt: Date.now(), seenAt: a.seenAt || Date.now(), status: 'done' } : { done: false, doneAt: null, status: v, seenAt: a.seenAt || Date.now() });
+      $$('[data-st]', dd).forEach(x => x.setAttribute('aria-pressed', x.dataset.st === v)); toast(v === 'progress' ? 'Marked in progress' : v === 'done' ? 'Marked done' : 'Marked not started'); } catch (e) { toast(errText(e), 'bad'); } });
+}
 export function initMyDay(ctx) {
-  X = ctx; M.known = null; M.inbox = []; M.given = [];
+  X = ctx; M.known = null; M.inbox = []; M.given = []; M.gLoaded = false;
   try { M.off = JSON.parse(localStorage.getItem('hl-cal-off') || '{}'); } catch (e) { M.off = {}; }
   ctx.unsubs.push(ctx.backend.watch('mytasks/' + ctx.me(), d => { M.mine = d || { tasks: [], done: {}, pins: [] }; if (['my'].includes(ctx.tab()) && !M.typing) ctx.draw(); }, () => { M.mine = { tasks: [], done: {}, pins: [] }; }));
   const re = () => { if (ctx.tab() === 'my' && !M.typing) ctx.draw(); };
@@ -31,7 +51,9 @@ export function initMyDay(ctx) {
     M.inbox = l; M.known = new Set(l.map(a => a.id)); M.tErr = '';
     fresh.forEach(a => toast(`📌 New task from ${X.pname(a.by).split(' ')[0]}: ${a.t}`));
     if (newTaskCount() !== before || fresh.length) { if (!M.typing) ctx.draw(); } else re(); }, e => { M.tErr = errText(e); re(); }));
-  ctx.unsubs.push(ctx.backend.watchList('atasks', [['by', '==', ctx.me()]], l => { M.given = l; re(); }, e => { M.tErr = errText(e); re(); }));
+  ctx.unsubs.push(ctx.backend.watchList('atasks', [['by', '==', ctx.me()]], l => { const before = newTaskCount(), was = new Set(M.given.filter(a => (a.newFor || []).includes(ctx.me())).map(a => a.id + (a.comments || []).length));
+    M.given = l; if (M.gLoaded) l.filter(a => (a.newFor || []).includes(ctx.me()) && !was.has(a.id + (a.comments || []).length)).forEach(a => toast(`💬 ${X.pname(a.to).split(' ')[0]} commented on “${a.t}”`)); M.gLoaded = true;
+    if (newTaskCount() !== before && !M.typing) ctx.draw(); else re(); }, e => { M.tErr = errText(e); re(); }));
   ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));
 }
 const mine = () => M.mine || { tasks: [], done: {}, pins: [] };
@@ -100,12 +122,12 @@ export function myDayTab(p) {
         ${x.t.link ? `<button class="link small" type="button" data-go="${esc(x.t.link)}">open ›</button>` : ''}<button class="link small" type="button" data-tke="${x.t.id}" aria-label="Edit">✎</button></li>`).join('')}</ul>` : '<p class="muted small" style="margin:8px 0 0">No tasks of your own for today.</p>'}
       ${(() => { const k = today(), inb = M.inbox.filter(a => !a.done || (a.doneAt && ymdMs(a.doneAt) === k)).sort((a, b) => (a.done - b.done) || String(a.due || '9').localeCompare(String(b.due || '9')));
         return inb.length ? `<div class="mdfrom"><div class="mdsub">📥 From others <span class="small muted">(${inb.filter(a => !a.done).length} open)</span></div><ul class="mdtasks">${inb.map(a => `<li class="${a.done ? 'done' : ''}${!a.done && !a.seenAt ? ' unseen' : ''}"><label class="chk"><input type="checkbox" data-at="${a.id}" ${a.done ? 'checked' : ''}> <span>${esc(a.t)}</span></label>
-          <span class="small muted">from ${esc(X.pname(a.by).split(' ')[0])}${a.n > 1 ? ` (also ${a.n - 1} other${a.n > 2 ? 's' : ''})` : ''}${a.due ? (a.due < k && !a.done ? ' · <b style="color:#b8323a">was due ' + esc(dLong(a.due)) + '</b>' : ' · by ' + esc(dLong(a.due))) : ''}</span>${a.link ? `<button class="link small" type="button" data-go="${esc(a.link)}">open ›</button>` : ''}${a.note ? `<div class="small" style="width:100%;margin-left:28px">${esc(a.note)}</div>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
+          ${stTag(a)} ${cmTag(a)}<span class="small muted">from ${esc(X.pname(a.by).split(' ')[0])}${a.n > 1 ? ` (also ${a.n - 1} other${a.n > 2 ? 's' : ''})` : ''}${a.due ? (a.due < k && !a.done ? ' · <b style="color:#b8323a">was due ' + esc(dLong(a.due)) + '</b>' : ' · by ' + esc(dLong(a.due))) : ''}</span>${a.link ? `<button class="link small" type="button" data-go="${esc(a.link)}">open ›</button>` : ''}${a.note ? `<div class="small" style="width:100%;margin-left:28px">${esc(a.note)}</div>` : ''}</li>`).join('')}</ul></div>` : ''; })()}
       ${(mine().tasks || []).length > td.length ? `<details><summary class="small">All my tasks (${mine().tasks.length})</summary><ul class="tclist">${mine().tasks.map(t => `<li>${esc(t.t)} <span class="small muted">${esc((FREQ.find(f => f[0] === t.freq) || [])[1] || '')}${t.freq === 'weekly' ? ', ' + WD[t.wd || 0] : t.freq === 'monthly' ? ', day ' + (t.md || 1) : ''}</span> <button class="link small" type="button" data-tke="${t.id}">edit</button></li>`).join('')}</ul></details>` : ''}
       ${M.given.length ? (() => { const groups = {}; M.given.forEach(a => { const g = a.grp || a.id; (groups[g] = groups[g] || []).push(a); });
         const gl = Object.values(groups).sort((x, y) => (x.every(a => a.done) - y.every(a => a.done)) || y[0].at - x[0].at).slice(0, 30), open = gl.filter(g => !g.every(a => a.done)).length;
         return `<details class="mdgiven"><summary class="small"><b>Tasks I’ve given</b> · ${open} open · ${gl.length - open} done</summary><ul class="tclist">${gl.map(g => `<li><b>${esc(g[0].t)}</b>${g[0].due ? ` <span class="small muted">by ${esc(dLong(g[0].due))}</span>` : ''}
-          <div class="small">${g.map(a => `<span style="white-space:nowrap;margin-right:10px">${a.done ? '✅' : a.seenAt ? '👀' : '🔔'} ${esc(X.pname(a.to).split(' ')[0])} <span class="muted">${a.done ? 'done ' + esc(new Date(a.doneAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) : a.seenAt ? 'seen' : 'not seen yet'}</span> <button class="link small" type="button" data-atx="${a.id}" style="color:#b8323a">remove</button></span>`).join('')}</div></li>`).join('')}</ul></details>`; })() : ''}</div>
+          <div class="small">${g.map(a => `<span style="white-space:nowrap;margin-right:10px">${a.done ? '✅' : a.status === 'progress' ? '🔄' : a.seenAt ? '👀' : '🔔'} ${esc(X.pname(a.to).split(' ')[0])} <span class="muted">${a.done ? 'done ' + esc(new Date(a.doneAt).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' })) : a.status === 'progress' ? 'in progress' : a.seenAt ? 'seen' : 'not seen yet'}</span> ${cmTag(a)} <button class="link small" type="button" data-atx="${a.id}" style="color:#b8323a">remove</button></span>`).join('')}</div></li>`).join('')}</ul></details>`; })() : ''}</div>
     <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
       ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
@@ -116,6 +138,7 @@ export function myDayTab(p) {
   $$('[data-at]', p).forEach(c => c.onchange = async () => { try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now(), seenAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });
   $$('[data-atx]', p).forEach(b => { let arm = false; b.onclick = async () => { if (!arm) { arm = true; b.textContent = 'tap again to remove'; return; } try { await X.backend.del('atasks/' + b.dataset.atx); } catch (e) { toast(errText(e), 'bad'); } }; });
   $$('[data-tke]', p).forEach(b => b.onclick = () => taskForm(mine().tasks.find(t => t.id === b.dataset.tke)));
+  $$('[data-atc]', p).forEach(b => b.onclick = () => atTask(b.dataset.atc));
   $$('[data-tk]', p).forEach(c => c.onchange = () => { const x = td.find(y => y.t.id === c.dataset.tk), dn = { ...(mine().done || {}) }; if (c.checked) { dn[x.t.id] = x.p; dn[x.t.id + '_at'] = today(); } else { delete dn[x.t.id]; delete dn[x.t.id + '_at']; } saveMine({ done: dn }); });
   $('#pnEdit', p).onclick = () => { const cur = pins.length ? pins : X.defaultPins();
     X.dialog('Shortcuts on My day', `<div class="sfopts">${tabs.map(([k, l]) => `<label class="chk"><input type="checkbox" data-pn="${esc(k)}" ${cur.includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`,

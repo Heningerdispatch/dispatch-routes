@@ -34,13 +34,16 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
   view = null; $('#homeBtn').hidden = true;
-  $('#menuBtn').hidden = !user; $('#poBtn').hidden = $('#eqBtn').hidden = true; if (!user) $('#docBtn').hidden = $('#incBtn').hidden = true; $('#net').hidden = !user;
+  $('#menuBtn').hidden = !user; if (!user && $('#offBtn')) $('#offBtn').hidden = true; $('#poBtn').hidden = $('#eqBtn').hidden = true; if (!user) $('#docBtn').hidden = $('#incBtn').hidden = true; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (!S.ident || S.ident.active === false) {
     app.innerHTML = `<div class="card" style="margin-top:24px"><h2>Login not active</h2><p>This login isn’t set up for routes yet. Ask the office to check it.</p><button class="btn" id="out">Sign out</button></div>`;
     $('#out').onclick = () => backend.signOut(); return;
   }
+  // People who also use the office app get a big blue switch in the header (the office app has the green one back).
+  { let ob = $('#offBtn'); if (!ob) { $('#menuBtn').insertAdjacentHTML('beforebegin', '<a id="offBtn" class="hdswitch office" href="admin.html" hidden>🏢 Office app</a>'); ob = $('#offBtn'); }
+    ob.hidden = S.ident.role !== 'admin'; }
   startWatches();
 });
 

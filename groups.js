@@ -16,7 +16,8 @@ export function groupsCfg(m) {
   return GROUPS.map(g => { const o = (m && m.groups && m.groups[g.id]) || {}; return { ...g, ...o, id: g.id }; });
 }
 export const groupId = p => (p && p.group) || (p && p.role === 'admin' ? 'office' : 'crew');
-export const groupOf = (cfg, p) => cfg.find(g => g.id === groupId(p)) || cfg[cfg.length - 1];
+// Extra switches on one person (people/{id}.extra), on top of their group: shop = work orders and shop time (mechanics who are crew).
+export const groupOf = (cfg, p) => (g => p && p.extra && p.extra.shop && !g.assets ? { ...g, assets: true } : g)(cfg.find(g => g.id === groupId(p)) || cfg[cfg.length - 1]);
 // Approval limit in dollars: null = no limit, 0 = can't approve.
 export const canApprove = (cfg, p, amount) => { const g = groupOf(cfg, p); return g.limit == null || (g.limit > 0 && amount <= g.limit + 0.005); };
 export const limitTxt = l => l == null ? 'No limit' : l > 0 ? '$' + Number(l).toLocaleString() : 'Can’t approve';

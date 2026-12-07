@@ -208,6 +208,8 @@ export function visitIndex(visits) {
 export function appLook(kind) {
   document.body.classList.add('app-' + kind);
   const lg = document.querySelector('header.top .hdlogo'); if (lg && !document.querySelector('.appk')) lg.insertAdjacentHTML('afterend', `<span class="appk">${kind === 'office' ? '🏢 Office' : '🚜 Crew'}</span>`);
+  // Phones: Account becomes a 👤 button so the header stays on one line.
+  const ac = document.getElementById('acctBtn'); if (ac && window.matchMedia('(max-width: 600px)').matches) { ac.setAttribute('aria-label', 'Account'); ac.title = 'Account'; ac.textContent = '👤'; }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#173a63' : '#1f4d2c';
 }
 export function registerSW() {

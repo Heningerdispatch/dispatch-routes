@@ -214,6 +214,8 @@ service cloud.firestore {
 
     // ---------- Purchasing, assets, work orders (modules on trial: the app shows them only to the Owner until turned on) ----------
     function grp() { return get(/databases/$(database)/documents/people/$(me())).data.get('group', ''); }
+    // A crew member with the 🔧 Work orders & shop time switch on their profile (people/{id}.extra.shop).
+    function shopX() { return get(/databases/$(database)/documents/people/$(me())).data.get('extra', {}).get('shop', false) == true; }
     // Crews add purchase orders, receipt photos, work orders, problem reports and pre-use inspections; the office manages the rest.
     match /pos/{id} {
       allow read, create, update: if isCrew();
@@ -229,7 +231,7 @@ service cloud.firestore {
     }
     match /assets/{id} {
       allow read: if isCrew();
-      allow create, update: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop', 'mech']);
+      allow create, update: if isAdmin() || (isCrew() && (grp() in ['owner', 'office', 'ops', 'shop', 'mech'] || shopX()));
       allow delete: if isAdmin();
     }
     match /wos/{id} {

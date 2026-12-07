@@ -591,3 +591,15 @@ body.app-office header.top { background: #173a63 } body.app-crew header.top { ba
 .appk { font-size: .78rem; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; padding: 4px 9px; border-radius: 999px; white-space: nowrap; flex: none }
 body.app-office .appk { background: #dbe8f7; color: #173a63 } body.app-crew .appk { background: #d7efdc; color: #1f4d2c }
 .upcat span, .upic { background: #fff; border-radius: 8px; padding: 2px 4px }
+header.top .hdswitch.office { background: #1d5fa8 }
+@media (max-width: 600px) { body.app-office header.top #who { display: none } }
+header.top .hdswitch[hidden] { display: none }
+@media (max-width: 600px) {
+  header.top #net > span { display: none } header.top #net { padding: 6px 8px }
+  body.app-office header.top #acctBtn, body.app-office header.top #outBtn { padding: 6px 9px; font-size: .85rem; min-height: 36px }
+  header.top .appk { padding: 4px 7px; font-size: .7rem }
+  header.top .hdswitch { padding: 9px 12px }
+}
+@media (max-width: 600px) { body.app-office header.top #outBtn { display: none } }
+.atcm { display: grid; gap: 6px; max-height: 260px; overflow: auto; margin-bottom: 8px } .atc { padding: 7px 10px; border-radius: 10px; background: color-mix(in srgb, var(--fg) 6%, transparent); max-width: 85% }
+.atc.me { justify-self: end; background: color-mix(in srgb, var(--accent) 15%, transparent) }

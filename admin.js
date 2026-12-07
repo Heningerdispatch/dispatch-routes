@@ -3023,7 +3023,7 @@ function people(p) {
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
+    ${S.people.map(x => `<tr style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
       <td>${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td>${x.emailUid ? esc(x.email || 'Yes') : ''}</td><td>${x.active === false ? 'Turned off' : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
@@ -3053,13 +3053,14 @@ function personForm(x) {
       <div><label class="f" for="pEm">Email</label><input id="pEm" type="email" value="${esc(x.contactEmail || x.email || '')}"></div></div>
     <h4 class="esec">App access</h4>
     <label class="f" for="pR">Group <span class="muted small">(what they can see and do)</span></label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="pXs" ${(x.extra || {}).shop ? 'checked' : ''}> 🔧 <b>Work orders & shop time</b> <span class="small muted">in the crew app, on top of their group (e.g. a crew member who’s also a mechanic)</span></label>
     ${isNew ? '<p class="small muted">Set their crew app PIN (and office login if they need one) from the People list after saving.</p>' : `<p class="small" style="margin:6px 0 0">Crew app: ${x.pinUid ? `PIN set ${esc(day(x.pinSetMs))}` : '<span class="muted">no PIN yet</span>'} <button class="link small" type="button" id="pPin">${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
       <button class="link small" type="button" id="pSend">📲 Send app link</button> · Office app: ${x.emailUid ? esc(x.email || 'login linked') : groupOf(S.gcfg, x).office ? '<span class="muted">no login yet</span>' : '<span class="muted">not in this group</span>'}</p>`}
     ${modOk('time') ? empTimeHTML(x) : ''}`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
       if (x.id === S.me && role !== 'admin') return toast('That group has no office app: you’d lock yourself out', 'bad');
-      const info = { position: $('#pPos').value.trim(), phone: fmtPhone($('#pPh').value), contactEmail: $('#pEm').value.trim() }, tr = modOk('time') ? empTimeRead() : null;
+      const info = { position: $('#pPos').value.trim(), phone: fmtPhone($('#pPh').value), contactEmail: $('#pEm').value.trim(), extra: { ...(x.extra || {}), shop: $('#pXs').checked } }, tr = modOk('time') ? empTimeRead() : null;
       try {
         let id = x.id;
         if (isNew) { id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true, ...info }); }
@@ -3145,7 +3146,8 @@ function linkForm() {
     } }]);
 }
 function accountDialog() {
-  dialog('Your office login', `<p class="small muted">Signed in as ${esc((S.user && S.user.email) || '')}.</p>
+  const dd = dialog('Your office login', `<p class="small muted">Signed in as ${esc((S.user && S.user.email) || '')}.</p>
+    <button class="btn danger full" type="button" id="acOut" style="margin-bottom:10px">Sign out</button>
     <label class="f" for="n1">New password (8+ characters)</label><input id="n1" type="password" autocomplete="new-password">
     <label class="f" for="n2">Type it again</label><input id="n2" type="password" autocomplete="new-password">`,
     [{ label: 'Close' }, { label: 'Change password', cls: 'primary', run: async d => {
@@ -3155,6 +3157,7 @@ function accountDialog() {
       try { await backend.changePassword(a); d.close(); toast('Password changed'); }
       catch (e) { toast(/recent-login/.test(e.code || '') ? 'For security, sign out and back in, then change it right away.' : errText(e), 'bad'); }
     } }]);
+  $('#acOut', dd).onclick = () => { dd.close(); $('#outBtn').click(); };
 }
 function officeLogin(x) {
   dialog(`Office login for ${x.name}`, `<label class="f">Their email</label><input id="oE" type="email">
