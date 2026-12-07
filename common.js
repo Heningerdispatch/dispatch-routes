@@ -409,3 +409,10 @@ export function retainNote(kind, date) {
   const d = new Date(String(date).slice(0, 10) + 'T12:00'); d.setFullYear(d.getFullYear() + r[0]); const k = d.toISOString().slice(0, 10);
   return k > new Date().toISOString().slice(0, 10) ? `Records policy: keep until ${d.toLocaleDateString('en-CA', { dateStyle: 'medium' })} (${r[1]}). Only delete it if it was entered by mistake.` : '';
 }
+
+// Phone numbers: dashes go in as you type (403-555-1234) in every phone box (type="tel"), in both apps.
+export const fmtPhone = v => { const s = String(v || ''), d = s.replace(/\D/g, ''); if (!d || /[a-z]/i.test(s.replace(/ext\.?|x/gi, ''))) return s.trim();
+  const one = d.length === 11 && d[0] === '1', n = one ? d.slice(1) : d.slice(0, 10), rest = one ? d.slice(11) : d.slice(10);
+  const f = n.length > 6 ? `${n.slice(0, 3)}-${n.slice(3, 6)}-${n.slice(6)}` : n.length > 3 ? `${n.slice(0, 3)}-${n.slice(3)}` : n; return (one ? '1-' : '') + f + (rest ? ' x' + rest : ''); };
+if (typeof document !== 'undefined') document.addEventListener('input', e => { const t = e.target; if (!t || t.tagName !== 'INPUT' || t.type !== 'tel' || (e.inputType || '').startsWith('delete')) return;
+  const atEnd = t.selectionStart === t.value.length, nv = fmtPhone(t.value); if (nv !== t.value) { t.value = nv; if (atEnd) t.setSelectionRange(nv.length, nv.length); } }, true);

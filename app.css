@@ -537,3 +537,5 @@ table.cc td { vertical-align: top } table.cc input, table.cc select { padding: 4
 .cctot { display: flex; flex-wrap: wrap; gap: 6px 18px; padding: 10px 12px; background: rgba(127,127,127,.06) }
 .ccrc { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px } .ccrc img { max-height: 240px; max-width: 100%; border: 1px solid var(--line); border-radius: 6px }
 .spline { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; padding-bottom: 6px; border-bottom: 1px dashed var(--line) } .spline [data-sf=desc] { flex: 2 1 170px; width: auto } .spline [data-sf=cat] { flex: 2 1 170px; width: auto } .spline [data-sf=amt] { flex: 0 1 110px; width: auto; text-align: right } .spline .btn { flex: none }
+.kvx { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 2px 18px } .kvx > div { border-bottom: 1px solid var(--line); padding: 4px 0 } .kvx span:first-child { display: block; font-size: .75rem; color: var(--muted) }
+dialog.wide { max-width: 760px }

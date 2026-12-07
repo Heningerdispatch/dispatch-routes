@@ -315,7 +315,7 @@ function vendorsCard() {
 }
 function wireVendors(p) {
   $$('[data-ve]', p).forEach(b => b.onclick = () => { const v = X.vendors.find(x => x.id === b.dataset.ve);
-    dlg('Vendor', `<label class="f" for="vN">Name</label><input id="vN" value="${esc(v.name)}"><label class="f" for="vP">Phone</label><input id="vP" value="${esc(v.phone || '')}"><label class="f" for="vA">Our account #</label><input id="vA" value="${esc(v.acct || '')}">`,
+    dlg('Vendor', `<label class="f" for="vN">Name</label><input id="vN" value="${esc(v.name)}"><label class="f" for="vP">Phone</label><input id="vP" type="tel" value="${esc(v.phone || '')}"><label class="f" for="vA">Our account #</label><input id="vA" value="${esc(v.acct || '')}">`,
       [{ label: 'Delete', cls: 'danger', two: 'Tap again', run: async d => { await CX.backend.del('vendors/' + v.id); d.close(); } }, { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
         const nm = $('#vN').value.trim() || v.name, lc = s => String(s || '').trim().toLowerCase(), same = X.vendors.find(x => x.id !== v.id && lc(x.name) === lc(nm)), pos = X.pos.filter(x => lc(x.vendor) === lc(v.name));
         try {

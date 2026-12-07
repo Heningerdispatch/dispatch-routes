@@ -795,6 +795,15 @@ export function profilesTab(p) {
   $('#spQuizAll', p).onclick = () => { const crew = ppl.filter(x => ['crew', 'shop'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
   const q = $('#spQ', p); q.oninput = () => { SF.pq = q.value; clearTimeout(SF.pqt); SF.pqt = setTimeout(() => { X.draw(); setTimeout(() => { const n = $('#spQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 400); };
 }
+// For the Admin employee profile and the employee list: the safety side of one person, read-only.
+export function safetyFacts(x) { const m = mine(x.id, x.name), t = today(), soon = addDaysK(t, 30);
+  return { orient: m.orient.map(recDate).sort().pop() || '', certs: m.certs, expired: m.certs.filter(c => c.expires && c.expires < t).length, expiring: m.certs.filter(c => c.expires && c.expires >= t && c.expires <= soon).length,
+    meets12: m.meets.filter(r => recDate(r) >= addMonths(t.slice(0, 7), -11) + '-01').length, inc: m.inc.length, acts: m.acts.length, hsc: hscRole(x.id) || '' }; }
+export function safetySummaryHTML(x) { const f = safetyFacts(x);
+  return `<div class="kvx"><div><span>Orientation</span>${f.orient ? esc(dLong(f.orient)) : '<span class="tag amber">None on file</span>'}</div><div><span>Safety meetings (12 months)</span>${f.meets12}</div>
+    <div><span>Incidents</span>${f.inc || 'None'}</div><div><span>Open action items</span>${f.acts || 'None'}</div>${f.hsc ? `<div><span>Health & safety role</span>${esc(f.hsc)}</div>` : ''}</div>
+    <h4 style="margin:8px 0 2px">Training, tickets & certificates (${f.certs.length})</h4>${f.certs.length ? `<ul class="tclist">${f.certs.map(c => `<li><b>${esc(c.kind)}</b>${c.no ? ` <span class="small muted">#${esc(c.no)}</span>` : ''} ${c.expires ? `<span class="tag ${c.expires < today() ? 'red' : c.expires <= addDaysK(today(), 30) ? 'amber' : 'green'}">${c.expires < today() ? 'expired' : 'expires'} ${esc(dLong(c.expires))}</span>` : '<span class="small muted">no expiry</span>'}</li>`).join('')}</ul>` : '<p class="small muted">None on file.</p>'}`; }
+export function openSafetyProfile(pid) { SF.prof = pid; SF.matrix = false; window.scrollTo(0, 0); X.go('speople'); }
 function profile(p, x) {
   const m = mine(x.id, x.name), t = x.time || {};
   const li = (r, extra = '') => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(dLong(recDate(r)))}${r.title && r.type !== 'orient' ? ' · ' + esc(r.title) : ''}</button>${extra}</li>`;

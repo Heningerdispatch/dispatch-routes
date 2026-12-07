@@ -13,7 +13,10 @@ import { initMyDay, myDayTab, calTab } from './myday.js';
 import { startLock } from './applock.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
 import { auditDates } from './coraudit.js';
-import { onbFirstDays } from './onboarding.js';
+import { onbFirstDays, onbOf } from './onboarding.js';
+import { safetySummaryHTML, safetyFacts, openSafetyProfile } from './safetyforms.js';
+import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
+import { fmtPhone } from './common.js';
 import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
@@ -210,7 +213,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time' };
 // Which module a tab belongs to: a module's own Reports tab goes with that module (Snow & sites reports with Dispatch).
 const tabMod = t => t.startsWith('rep:') ? (RP_MOD[t.slice(4)] || 'dispatch') : TAB_MOD[baseTab(t)];
@@ -232,7 +235,7 @@ const NAV = [
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['porep', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['flha', 'FLHA lists']] },
-  { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports']] },
+  { k: 'reports', icon: '📈', label: 'Reports', tabs: [['reports', 'Reports'], ['emprep', 'Employee list']] },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
@@ -260,7 +263,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -2824,6 +2827,51 @@ async function rebuildRoster() {
   const people = (await backend.list('people')).filter(p => p.active !== false && p.pinUid);
   await backend.set('roster/public', { people: people.map(p => ({ id: p.id, name: p.name, gen: p.gen || 1, pv: p.pinV || 1, len: p.pinLen || 6 })).sort((a, b) => a.name.localeCompare(b.name)) });
 }
+// Admin → an employee's whole file in one place: work details, app access, pay & time, personal and emergency contacts (from onboarding), and their safety record.
+// The Safety module's Employee profiles show only the safety part, so the safety person never sees the rest.
+// Reports → Employee list: tick what to show, then print with the logo or save for Excel. Needs Admin access (it holds personal details).
+const EL = { st: 'active', grp: '', sort: 'name', f: { group: true, position: true, phone: true, email: true, hired: true } };
+const EL_F = [['group', 'Group'], ['position', 'Position'], ['phone', 'Work phone'], ['email', 'Email'], ['hired', 'Hire date'], ['pay', 'Hourly / salary'], ['status', 'Status'], ['pin', 'Crew app PIN'], ['office', 'Office login'], ['clock', 'Uses time clock'],
+  ['home', 'Home address'], ['pphone', 'Personal phone'], ['emerg', 'Emergency contact'], ['onb', 'Onboarding'], ['orient', 'Safety orientation'], ['certs', 'Tickets & certificates'], ['certx', 'Tickets expired / expiring']];
+function empRows() {
+  return S.people.filter(x => (EL.st === 'all' || (EL.st === 'active' ? x.active !== false : x.active === false)) && (!EL.grp || groupOf(S.gcfg, x).id === EL.grp))
+    .sort((a, b) => EL.sort === 'group' ? groupOf(S.gcfg, a).name.localeCompare(groupOf(S.gcfg, b).name) || a.name.localeCompare(b.name) : EL.sort === 'hired' ? ((a.time || {}).hired || '9').localeCompare((b.time || {}).hired || '9') : a.name.localeCompare(b.name));
+}
+function empCell(x, k) { const t = x.time || {}, em = (onbOf(x.id) || {}).emp || {}, e1 = (em.emerg || [])[0];
+  if (['orient', 'certs', 'certx'].includes(k)) { const f = safetyFacts(x); return k === 'orient' ? (f.orient ? day(new Date(f.orient + 'T12:00').getTime()) : 'None') : k === 'certs' ? f.certs.map(c => c.kind).join(', ') : [f.expired ? f.expired + ' expired' : '', f.expiring ? f.expiring + ' expiring' : ''].filter(Boolean).join(', '); }
+  return ({ group: groupOf(S.gcfg, x).name, position: x.position || '', phone: x.phone || '', email: x.contactEmail || x.email || '', hired: t.hired ? day(new Date(t.hired + 'T12:00').getTime()) : '', pay: t.pay === 'salary' ? 'Salary' : 'Hourly',
+    status: x.active === false ? 'Turned off' : 'Active', pin: x.pinUid ? 'Yes' : 'No', office: x.emailUid ? 'Yes' : 'No', clock: S.timeUsers && S.timeUsers().includes(x.id) ? 'Yes' : 'No', home: [em.addr, em.city].filter(Boolean).join(', '), pphone: em.phone || '',
+    emerg: e1 ? [e1.name, e1.rel ? `(${e1.rel})` : '', e1.phone].filter(Boolean).join(' ') : '', onb: (c => !c ? '' : c.done ? 'Done' : `${c.total - c.left}/${c.total}`)(onbCount(x.id)) })[k] ?? ''; }
+function empListTab(p) {
+  const rows = empRows(), cols = EL_F.filter(([k]) => EL.f[k]), sfOk = modOk('sforms');
+  p.innerHTML = `<div class="card"><h2 style="margin-top:0">Employee list</h2><p class="small muted" style="margin-top:0">Tick the details to include, then print it with the logo (or save as PDF), or save it for Excel. Personal details come from each person’s onboarding.</p>
+    <div class="row" style="gap:10px;flex-wrap:wrap"><label>Who<select id="elSt" style="width:auto"><option value="active" ${EL.st === 'active' ? 'selected' : ''}>Active</option><option value="all" ${EL.st === 'all' ? 'selected' : ''}>Everyone</option><option value="off" ${EL.st === 'off' ? 'selected' : ''}>Turned off</option></select></label>
+      <label>Group<select id="elG" style="width:auto"><option value="">All groups</option>${S.gcfg.map(g => `<option value="${g.id}" ${EL.grp === g.id ? 'selected' : ''}>${esc(g.name)}</option>`).join('')}</select></label>
+      <label>Sort by<select id="elS" style="width:auto">${[['name', 'Name'], ['group', 'Group'], ['hired', 'Hire date']].map(([v, l]) => `<option value="${v}" ${EL.sort === v ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
+    <h3 style="margin:12px 0 4px">Include</h3><div class="row" style="gap:4px 16px;flex-wrap:wrap">${EL_F.filter(([k]) => sfOk || !['orient', 'certs', 'certx'].includes(k)).map(([k, l]) => `<label class="chk"><input type="checkbox" data-elf="${k}" ${EL.f[k] ? 'checked' : ''}> ${l}</label>`).join('')}</div>
+    <div class="row" style="gap:6px;margin-top:12px;flex-wrap:wrap"><button class="btn primary" type="button" id="elPr" ${rows.length ? '' : 'disabled'}>🖨 Print list (${rows.length})</button><button class="btn" type="button" id="elCsv" ${rows.length ? '' : 'disabled'}>Save for Excel (.csv)</button></div></div>
+    <div class="card"><div class="tscroll"><table class="t small"><thead><tr><th>Name</th>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map(x => `<tr><td><b>${esc(x.name)}</b></td>${cols.map(([k]) => `<td>${esc(empCell(x, k))}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${cols.length + 1}" class="muted">Nobody matches.</td></tr>`}</tbody></table></div></div>`;
+  $('#elSt', p).onchange = e => { EL.st = e.target.value; drawNowForce(); }; $('#elG', p).onchange = e => { EL.grp = e.target.value; drawNowForce(); }; $('#elS', p).onchange = e => { EL.sort = e.target.value; drawNowForce(); };
+  $$('[data-elf]', p).forEach(c => c.onchange = () => { EL.f[c.dataset.elf] = c.checked; drawNowForce(); });
+  $('#elCsv', p).onclick = () => { const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`, a2 = document.createElement('a');
+    a2.href = URL.createObjectURL(new Blob([[['Name', ...cols.map(c => c[1])].map(q).join(','), ...rows.map(x => [x.name, ...cols.map(([k]) => empCell(x, k))].map(q).join(','))].join('\r\n')], { type: 'text/csv' })); a2.download = `employees-${new Date().toISOString().slice(0, 10)}.csv`; a2.click(); };
+  $('#elPr', p).onclick = () => { const sub = `${EL.st === 'active' ? 'Active employees' : EL.st === 'off' ? 'Turned off' : 'Everyone'}${EL.grp ? ' · ' + esc((S.gcfg.find(g => g.id === EL.grp) || {}).name || '') : ''} · ${rows.length} · ${esc(new Date().toLocaleDateString('en-CA', { year: 'numeric', month: 'short', day: 'numeric' }))}`;
+    pkPrint('Employee list', `<section class="pg">${pkHeader('Employee list', sub, S.company || {})}<table><thead><tr><th>Name</th>${cols.map(([, l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${rows.map(x => `<tr><td><b>${esc(x.name)}</b></td>${cols.map(([k]) => `<td>${esc(empCell(x, k))}</td>`).join('')}</tr>`).join('')}</tbody></table><div class="foot">Confidential: contains personal information.</div></section>`, { landscape: cols.length > 5 }); };
+}
+function empProfile(x) {
+  const g = groupOf(S.gcfg, x), t = x.time || {}, o = onbOf(x.id) || {}, em = o.emp || {}, ob = onbCount(x.id), clock = S.timeUsers && S.timeUsers().includes(x.id), sfOk = modOk('sforms');
+  const kv = l => `<div class="kvx">${l.filter(([, v]) => v !== undefined).map(([k, v]) => `<div><span>${esc(k)}</span>${v === '' || v == null ? '<span class="muted">–</span>' : v}</div>`).join('')}</div>`;
+  const d = dialog(x.name, `<div class="small muted" style="margin-top:-4px">${esc([x.position, g.name, x.active === false ? 'Turned off' : 'Active'].filter(Boolean).join(' · '))}</div>
+    <h4 class="esec">Work</h4>${kv([['Position', esc(x.position || '')], ['Group', esc(g.name)], ['Work phone', x.phone ? `<a href="tel:${esc(x.phone)}">${esc(x.phone)}</a>` : ''], ['Email', esc(x.contactEmail || x.email || '')], ['Hire date', t.hired ? esc(day(new Date(t.hired + 'T12:00').getTime())) : ''], ['Pay', t.pay === 'salary' ? 'Salary' : 'Hourly']])}
+    <h4 class="esec">App access</h4>${kv([['Crew app', x.pinUid ? 'PIN set ' + esc(day(x.pinSetMs)) : 'No PIN'], ['Office app', x.emailUid ? esc(x.email || 'Yes') : g.office ? 'No login yet' : 'No'], ['Time clock', clock ? 'Uses it' : 'No']])}
+    <h4 class="esec">Personal & emergency contacts</h4>${o.emp ? kv([['Home address', esc([em.addr, em.city].filter(Boolean).join(', '))], ['Personal phone', esc(em.phone || '')], ['Other phone', esc(em.alt || '')], ['Personal email', esc(em.email || '')]]) +
+      `<table class="t small" style="margin-top:6px"><thead><tr><th>Emergency contact</th><th>Relationship</th><th>Phone</th><th>Email</th></tr></thead><tbody>${(em.emerg || []).map(e => `<tr><td>${esc(e.name || '')}</td><td>${esc(e.rel || '')}</td><td>${esc(e.phone || '')}</td><td>${esc(e.email || '')}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None</td></tr>'}</tbody></table><div class="small muted">From their phone ${em.at ? esc(day(em.at)) : ''}</div>`
+      : '<p class="small muted">Not filled in yet. They add these on their phone during onboarding.</p>'}
+    ${ob ? `<h4 class="esec">Onboarding</h4><p class="small">${ob.done ? '<span class="tag green">Done</span>' : `<span class="tag amber">${ob.total - ob.left} of ${ob.total} done</span>`}</p>` : ''}
+    ${sfOk ? `<h4 class="esec">Safety</h4>${safetySummaryHTML(x)}` : ''}`,
+    [{ label: 'Close' }, ...(sfOk ? [{ label: '🦺 Safety profile', run: dd => { dd.close(); openSafetyProfile(x.id); } }] : []), { label: 'Edit', cls: 'primary', run: dd => { dd.close(); personForm(x); } }]);
+  d.classList.add('wide'); d.addEventListener('close', () => d.classList.remove('wide'), { once: true });
+}
 function people(p) {
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
@@ -2833,12 +2881,13 @@ function people(p) {
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
-        <button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>`}
+        <button class="btn sm primary" data-prf="${x.id}" type="button">Profile</button><button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>`}
         ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>`;
   p.insertAdjacentHTML('beforeend', groupsCard());
   wireGroups(p);
   $('#addP').onclick = () => personForm(null);
   $$('[data-pe]').forEach(b => b.onclick = () => personForm(S.people.find(x => x.id === b.dataset.pe)));
+  $$('[data-prf]').forEach(b => b.onclick = () => empProfile(S.people.find(x => x.id === b.dataset.prf)));
   $$('[data-send]').forEach(b => b.onclick = () => sendWelcome(S.people.find(x => x.id === b.dataset.send)));
   $$('[data-pin]').forEach(b => b.onclick = () => pinForm(S.people.find(x => x.id === b.dataset.pin)));
   $('#linkL').onclick = () => linkForm();
@@ -2863,7 +2912,7 @@ function personForm(x) {
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
       if (x.id === S.me && role !== 'admin') return toast('That group has no office app: you’d lock yourself out', 'bad');
-      const info = { position: $('#pPos').value.trim(), phone: $('#pPh').value.trim(), contactEmail: $('#pEm').value.trim() }, tr = modOk('time') ? empTimeRead() : null;
+      const info = { position: $('#pPos').value.trim(), phone: fmtPhone($('#pPh').value), contactEmail: $('#pEm').value.trim() }, tr = modOk('time') ? empTimeRead() : null;
       try {
         let id = x.id;
         if (isNew) { id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true, ...info }); }
