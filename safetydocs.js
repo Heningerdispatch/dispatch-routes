@@ -7,6 +7,12 @@ import { putFile, fileURL, delFile } from './filestore.js';
 
 export const DOC_CATS = ['Company certificates', 'Safety manual', 'Policies', 'Safe operating procedures (SOPs)', 'Safe work practices (SWPs)', 'Hazard assessments', 'Emergency response', 'SDS sheets', 'Forms', 'Employee handbook', 'Job descriptions', 'HR forms (office only)', 'Other'];
 const OFFICE_ONLY = c => /office only/i.test(c || '');
+// The library: one PDF per SOP, SWP or SDS, so crews open the one they need instead of searching the manual.
+export const LIB = [['Safe operating procedures (SOPs)', 'SOPs', '⚙️'], ['Safe work practices (SWPs)', 'SWPs', '🦺'], ['SDS sheets', 'SDS', '🧪']];
+const LIBCATS = LIB.map(x => x[0]);
+const byTitle = (a, b) => String(a.title).localeCompare(String(b.title), undefined, { numeric: true, sensitivity: 'base' });
+// "SOP-0014_Operating a Skid Steer.pdf" → "SOP 0014 Operating a Skid Steer"
+const titleOf = name => name.replace(/\.pdf$/i, '').replace(/[_]+/g, ' ').replace(/^(SOP|SWP|SDS)[\s.-]*(\d+)[\s.-]*/i, (m, a, n) => `${a.toUpperCase()} ${n} `).replace(/\s+-\s+/g, ' – ').replace(/\s+/g, ' ').trim();
 const normPos = v => String(v || '').trim().toLowerCase().replace(/s$/, '');
 const DAYK = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const dLong = k => k ? new Date(k + 'T12:00').toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }) : '';
@@ -79,13 +85,16 @@ export function initDocs(ctx) {
 }
 export function docsTab(p) {
   const X = D.ctx, ppl = X.people().filter(x => x.active !== false);
-  const byCat = DOC_CATS.filter(c => c !== 'Company certificates').map(c => [c, D.list.filter(d => (d.cat || 'Other') === c).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
+  const byCat = DOC_CATS.filter(c => c !== 'Company certificates').map(c => [c, D.list.filter(d => (d.cat || 'Other') === c).sort(byTitle)]).filter(([, l]) => l.length);
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Safety documents</h2><p class="small muted" style="margin:2px 0 0">Everything here is on the HL crew app too (📘 button). Files are kept in the company database, so only people signed in to the apps can open them.</p></div>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><label class="btn">+ SDS sheets (pick many PDFs)<input type="file" id="sdSds" accept="application/pdf,.pdf" multiple hidden></label><button class="btn primary" type="button" id="sdAdd">+ Add a document</button></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn primary" type="button" id="sdAdd">+ Add a document</button></div></div>
+    <div class="card"><h3 style="margin-top:0">📚 Library: SOPs, SWPs and SDS sheets</h3><p class="small muted" style="margin-top:0">One PDF each, so crews open just the one they need. Pick many PDFs at once: the file name becomes the title (e.g. “SOP 0014 Operating a Skid Steer.pdf”). Uploading a file with the same name again replaces the old copy.</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap">${LIB.map(([c, l, ic], i) => `<label class="btn">${ic} + ${esc(l)} <span class="small muted">(${D.list.filter(d => d.cat === c).length})</span><input type="file" data-bulk="${i}" accept="application/pdf,.pdf,image/*" multiple hidden></label>`).join('')}</div>
+      <input id="sdQ" placeholder="🔍 Find a document" value="${esc(D.q || '')}" style="margin-top:10px"></div>
     ${infoCards(X)}
     ${byCat.length ? byCat.map(([c, l]) => `<div class="card"><h3 style="margin-top:0">${esc(c)}</h3><div class="tscroll"><table class="t"><thead><tr><th>Document</th><th>Version</th><th>Read & sign</th><th></th></tr></thead><tbody>
       ${l.map(d => { const need = ppl.filter(x => mustSign(d, x)), done = need.filter(x => signedBy(d, x.id));
-        return `<tr><td><button class="link" type="button" data-sdopen="${d.id}"><b>${esc(d.title)}</b></button><div class="small muted">${d.pages ? d.pages + ' pages · ' : ''}${d.size ? (d.size / 1048576).toFixed(1) + ' MB' : ''}${(d.toc || []).length ? ` · ${d.toc.length} sections` : ''}</div></td>
+        return `<tr data-sdrow="${esc((d.title + ' ' + (d.cat || '')).toLowerCase())}"><td><button class="link" type="button" data-sdopen="${d.id}"><b>${esc(d.title)}</b></button><div class="small muted">${d.pages ? d.pages + ' pages · ' : ''}${d.size ? (d.size / 1048576).toFixed(1) + ' MB' : ''}${(d.toc || []).length ? ` · ${d.toc.length} sections` : ''}</div></td>
           <td>${d.date ? esc(dLong(d.date)) : ''}${d.ver > 1 ? ` <span class="small muted">(v${d.ver})</span>` : ''}</td>
           <td>${d.sign && d.sign !== 'none' ? `<span class="tag ${done.length === need.length ? 'green' : 'amber'}">${done.length} of ${need.length} signed</span> <span class="small muted">${d.sign === 'crew' ? 'crew' : d.sign === 'pos' ? 'position: ' + esc(d.pos || '?') : 'everyone'}</span>` : '<span class="small muted">Not required</span>'}</td>
           <td style="white-space:nowrap"><button class="btn sm" type="button" data-sdopen="${d.id}">Open</button> <button class="btn sm" type="button" data-sdedit="${d.id}">Edit</button></td></tr>`; }).join('')}</tbody></table></div></div>`).join('')
@@ -93,7 +102,10 @@ export function docsTab(p) {
     ${(() => { const todo = docTodo(ppl); return todo.length ? `<div class="card"><h3 style="margin-top:0">Haven’t read and signed yet (${todo.length})</h3><p class="small muted" style="margin-top:0">They see “📘 Read and sign” at the top of their HL crew app until they do.</p><ul class="tclist">${todo.map(({ d, p }) => `<li><b>${esc(p.name)}</b>: ${esc(d.title)}${d.signAt ? ` <span class="small muted">· asked ${esc(dLong(new Date(d.signAt).toISOString().slice(0, 10)))}</span>` : ''}</li>`).join('')}</ul></div>` : ''; })()}`;
   $('#sdAdd', p).onclick = () => docForm(null);
   wireInfo(p, X);
-  $('#sdSds', p).onchange = e => bulkSds(X, [...e.target.files]);
+  $$('[data-bulk]', p).forEach(el => el.onchange = e => bulkAdd(X, [...e.target.files], LIB[+el.dataset.bulk][0]));
+  const q = $('#sdQ', p); q.oninput = () => { D.q = q.value; const w = D.q.toLowerCase().split(/\s+/).filter(Boolean);
+    $$('[data-sdrow]', p).forEach(tr => { tr.hidden = !w.every(x => tr.dataset.sdrow.includes(x)); }); };
+  if (D.q) q.oninput();
   $$('[data-sdopen]', p).forEach(b => b.onclick = () => openViewer(X.backend, D.list.find(d => d.id === b.dataset.sdopen)));
   $$('[data-sdedit]', p).forEach(b => b.onclick = () => docForm(D.list.find(d => d.id === b.dataset.sdedit)));
 }
@@ -232,19 +244,31 @@ export function startCrewDocs(ctx) {
 function crewDocList() {
   const meP = C.ctx.people().find(p => p.id === C.ctx.me());
   // Crews don't get the paper forms (the only form they fill out is the FLHA, in the app).
-  const byCat = DOC_CATS.filter(c => !/forms/i.test(c)).map(c => [c, C.list.filter(d => (d.cat || 'Other') === c && canSee(d, meP)).sort((a, b) => a.title.localeCompare(b.title))]).filter(([, l]) => l.length);
+  const byCat = DOC_CATS.filter(c => !/forms/i.test(c) && !LIBCATS.includes(c)).map(c => [c, C.list.filter(d => (d.cat || 'Other') === c && canSee(d, meP)).sort(byTitle)]).filter(([, l]) => l.length);
+  const lib = C.list.filter(d => LIBCATS.includes(d.cat) && canSee(d, meP)).sort(byTitle);
   const ov = document.createElement('div'); ov.className = 'pdfv';
   const m = C.meta || {}, hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ p: C.ctx.people().find(x => x.id === pid), ...v })).filter(x => x.p);
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
     ${C.ctx.flha ? '<button type="button" class="btn primary full" data-soloflha style="margin-top:12px;display:block;text-align:center">📋 Fill out an FLHA<div class="small" style="font-weight:400">for work that isn’t on your route</div></button>' : ''}
+    ${lib.length ? `<h3 style="margin:16px 0 6px">📚 SOPs, SWPs & SDS</h3><input id="cdS" type="search" placeholder="🔍 Search (e.g. skid steer, diesel, lifting)" autocomplete="off">
+      <div class="libcats">${LIB.map(([c, l, ic]) => { const n = lib.filter(d => d.cat === c).length; return n ? `<button type="button" class="libcat" data-lib="${esc(c)}"><span>${ic}</span><b>${esc(l)}</b><small>${n}</small></button>` : ''; }).join('')}</div><div id="cdLib"></div>` : ''}
     <h3 style="margin:14px 0 6px">🚨 Emergency contacts</h3><div class="ecl">${contactsOf(m).filter(c => c.phone && crewContact(c)).map(c => `<a class="ec" href="tel:${esc(telOf(c.phone))}"><b>${esc(c.name)}</b><span>${esc(c.phone)}</span>${c.note ? `<small>${esc(c.note)}</small>` : ''}</a>`).join('')}</div>
     ${hsc.length ? `<h3 style="margin:16px 0 6px">👷 Health & Safety ${hsc.some(x => /Committee/.test(x.role)) ? 'Committee' : 'Representative'}</h3><div class="ecl">${hsc.map(x => `<${x.p.phone ? `a href="tel:${esc(telOf(x.p.phone))}"` : 'div'} class="ec"><b>${esc(x.p.name)}</b><span>${esc(x.p.phone || '')}</span><small>${esc(x.role)}</small></${x.p.phone ? 'a' : 'div'}>`).join('')}</div>` : ''}
     <h3 style="margin:16px 0 6px">🔗 Links</h3>${linksOf(m).filter(crewLink).map(l => `<a class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" href="${esc(l.url)}" target="_blank" rel="noopener">${esc(l.t)} ↗</a>`).join('')}
-    ${byCat.length ? '' : '<p class="muted" style="margin:14px 0">The office hasn’t put the safety manual or SDS sheets in the app yet.</p>'}${byCat.length ? byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" data-dopen="${d.id}">${esc(d.title)}${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}</button>`).join('')}`).join('') : '<p class="muted" style="margin-top:20px">No documents yet.</p>'}
+    ${byCat.length || lib.length ? '' : '<p class="muted" style="margin:14px 0">The office hasn’t put the safety manual, SOPs or SDS sheets in the app yet.</p>'}${byCat.length ? byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full" style="justify-content:flex-start;text-align:left;margin:4px 0" data-dopen="${d.id}">${esc(d.title)}${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}</button>`).join('')}`).join('') : '<p class="muted" style="margin-top:20px">No documents yet.</p>'}
     ${(() => { const m = C.list.find(d => (d.toc || []).length); return m ? `<h3 style="margin:18px 0 6px">Quick links: ${esc(m.title)}</h3><input id="cdQ" placeholder="Find a policy, SOP or SWP (e.g. skid steer)" style="margin-bottom:6px"><div id="cdL">${quick(m, '')}</div>` : ''; })()}</div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   const close = () => { ov.remove(); document.body.style.overflow = ''; };
   ov.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); if (e.target.closest('[data-soloflha]')) { close(); return C.ctx.flha(); } const o = e.target.closest('[data-dopen]'); if (o) crewRead(C.list.find(d => d.id === o.dataset.dopen), false, +(o.dataset.pg || 1)); });
+  // Library: tap SOPs / SWPs / SDS for the list, or search across all three.
+  let libCat = '';
+  const libRow = d => `<button type="button" class="btn full libdoc" data-dopen="${d.id}"><span>${esc(d.title)}</span>${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}<small>${esc((LIB.find(x => x[0] === d.cat) || [, ''])[1])}</small></button>`;
+  const libPaint = () => { const box = $('#cdLib', ov); if (!box) return; const w = ($('#cdS', ov).value || '').toLowerCase().split(/\s+/).filter(Boolean);
+    const list = w.length ? lib.filter(d => w.every(x => (d.title + ' ' + d.cat).toLowerCase().includes(x))) : libCat ? lib.filter(d => d.cat === libCat) : [];
+    $$('[data-lib]', ov).forEach(b => b.classList.toggle('on', !w.length && b.dataset.lib === libCat));
+    box.innerHTML = list.length ? list.slice(0, 150).map(libRow).join('') : w.length ? '<p class="small muted">Nothing matches. Try one word.</p>' : ''; };
+  $$('[data-lib]', ov).forEach(b => b.onclick = () => { libCat = libCat === b.dataset.lib ? '' : b.dataset.lib; $('#cdS', ov).value = ''; libPaint(); });
+  const ls = $('#cdS', ov); if (ls) ls.oninput = libPaint;
   const qi = $('#cdQ', ov); if (qi) qi.oninput = () => { const m = C.list.find(d => (d.toc || []).length); $('#cdL', ov).innerHTML = quick(m, qi.value.trim().toLowerCase()); };
 }
 const quick = (m, s) => (m.toc || []).filter(([, , sec]) => sec !== S10).filter(([, t, sec]) => s ? (t + ' ' + sec).toLowerCase().includes(s) : /^(SOP|SWP) \d/.test(t) === false && !/list$/.test(t)).slice(0, s ? 40 : 14)
@@ -310,13 +334,16 @@ function listEditor(title, list, cols, save, defaults) {
   paint(d);
 }
 // Many SDS sheets at once: each PDF becomes its own document (title from the file name), under SDS sheets.
-async function bulkSds(X, files) {
-  if (!files.length) return; let n = 0;
-  for (const f of files) { toast(`Uploading SDS ${++n} of ${files.length}…`);
-    try { const fid = X.backend.newId('sfiles'), r = await putFile(X.backend, fid, f);
-      await X.backend.set('sdocs/' + X.backend.newId('sdocs'), { title: f.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim(), cat: 'SDS sheets', date: DAYK(), sign: 'none', toc: [], fileId: fid, parts: r.parts, size: r.size, pages: 0, ftype: 'application/pdf', ver: 1, by: X.me(), at: Date.now(), upd: Date.now() });
+async function bulkAdd(X, files, cat) {
+  if (!files.length) return; let n = 0, added = 0, upd = 0; const short = (LIB.find(x => x[0] === cat) || [, 'document'])[1];
+  for (const f of files) { toast(`Uploading ${short} ${++n} of ${files.length}…`);
+    try { const title = titleOf(f.name), old = D.list.find(d => d.cat === cat && String(d.title).toLowerCase() === title.toLowerCase());
+      const fid = X.backend.newId('sfiles'), r = await putFile(X.backend, fid, f);
+      const data = { fileId: fid, parts: r.parts, size: r.size, pages: 0, ftype: f.type || 'application/pdf', date: DAYK(), at: Date.now(), by: X.me() };
+      if (old) { await X.backend.update('sdocs/' + old.id, { ...data, ver: (old.ver || 1) + 1 }); if (old.fileId) delFile(X.backend, old.fileId, old.parts).catch(() => {}); upd++; }
+      else { await X.backend.set('sdocs/' + X.backend.newId('sdocs'), { title, cat, sign: 'none', toc: [], ...data }); added++; }
     } catch (e) { toast(`${f.name}: ${errText(e)}`, 'bad'); } }
-  toast(`${files.length} SDS sheet${files.length === 1 ? '' : 's'} added`);
+  toast(`${short}: ${added} added${upd ? `, ${upd} replaced` : ''}`);
 }
 
 /* ---------- For the COR audit binder ---------- */
