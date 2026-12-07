@@ -426,33 +426,49 @@ const PDF_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2
 const noAutoPrint = h => String(h).replace(/<script>([\s\S]*?)<\/script>/gi, (m, js) => '<script>' + js.replace(/\b(window\.)?print\(\)/g, '0') + '</script>');
 export function docWin(title = '') {
   if (!phoneDocs()) return window.open('', '_blank');
+  const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const ov = document.createElement('div'); ov.className = 'docov';
-  ov.innerHTML = `<div class="docbar"><button type="button" data-dx>‹ Back</button><b class="docttl"></b><button type="button" data-dp>🖨 Print</button><button type="button" data-ds>📤 Share PDF</button></div><div class="docwrap"><iframe title="Report"></iframe></div>`;
+  ov.innerHTML = `<div class="docbar"><button type="button" data-dx>‹ Back</button><b class="docttl"></b><button type="button" data-ds>📤 Share / Save</button>${ios ? '' : '<button type="button" data-dp>🖨 Print</button>'}</div>
+    <div class="docmsg" hidden></div><div class="docwrap"><div class="docsz"><iframe title="Report" scrolling="no"></iframe></div></div>`;
   document.body.appendChild(ov); const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
-  const fr = ov.querySelector('iframe'), w = fr.contentWindow, d = w.document, realPrint = w.print.bind(w), ow = d.write.bind(d);
-  let shut = false, pdf = null, busy = false;
-  const close = () => { if (shut) return; shut = true; ov.remove(); document.body.style.overflow = ovf; window.removeEventListener('popstate', onPop); };
+  const fr = ov.querySelector('iframe'), sz = ov.querySelector('.docsz'), wrap = ov.querySelector('.docwrap'), msg = ov.querySelector('.docmsg'), w = fr.contentWindow, d = w.document, realPrint = w.print.bind(w), ow = d.write.bind(d);
+  const PAGE = 816;   // the report is laid out at letter width (8.5 in) and shrunk to fit the phone, like looking at the page
+  let shut = false, pdf = null, busy = false, gen = null, quiet = null, fitT = null;
+  const say = t => { msg.hidden = !t; msg.textContent = t || ''; };
+  const fit = () => { if (shut) return; try { const s = Math.min(1, wrap.clientWidth / PAGE), h = Math.max(d.documentElement.scrollHeight, d.body ? d.body.scrollHeight : 0, 200);
+    fr.style.height = h + 'px'; fr.style.transform = `scale(${s})`; sz.style.height = Math.ceil(h * s) + 'px'; } catch (e) {} };
+  const close = () => { if (shut) return; shut = true; clearInterval(fitT); ov.remove(); document.body.style.overflow = ovf; window.removeEventListener('popstate', onPop); window.removeEventListener('resize', fit); };
   const onPop = () => close();
   try { history.pushState({ docov: 1 }, ''); window.addEventListener('popstate', onPop); } catch (e) {}
+  window.addEventListener('resize', fit); fitT = setInterval(fit, 700);
   w.print = () => {}; w.close = () => { try { history.back(); } catch (e) { close(); } };
-  d.write = h => ow(noAutoPrint(h)); d.writeln = h => ow(noAutoPrint(h) + '\n');
+  // Any change to the page (photos arriving, a new write) means the PDF has to be made again; when it settles, make it ahead so Share is instant.
+  let calm = 0, hooked = null;
+  const changed = () => { if (busy || Date.now() < calm) return; pdf = null; gen = null; clearTimeout(quiet); quiet = setTimeout(() => { fit(); if (!busy && d.body && d.body.scrollHeight < 30000) prep().catch(() => {}); }, 2500); };
+  const hook = () => { try { if (hooked === d.documentElement) return; hooked = d.documentElement; new MutationObserver(ms => { if (ms.every(m => [...m.addedNodes, ...m.removedNodes].every(n => n.nodeName === 'SCRIPT' || /html2pdf/.test(n.className || '')))) return; changed(); }).observe(d.documentElement, { childList: true, subtree: true, characterData: true }); } catch (e) {} };
+  d.write = h => { ow(noAutoPrint(h)); setTimeout(() => { hook(); fit(); }, 0); changed(); }; d.writeln = h => d.write(h + '\n');
   const name = () => ((d.title || title || 'Report').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Report') + '.pdf';
-  const setT = () => { ov.querySelector('.docttl').textContent = d.title || title || ''; };
+  const setT = () => { if (!shut) ov.querySelector('.docttl').textContent = d.title || title || ''; };
   setTimeout(setT, 300); setTimeout(setT, 1500);
   ov.querySelector('[data-dx]').onclick = () => { try { history.back(); } catch (e) { close(); } setTimeout(close, 300); };
-  ov.querySelector('[data-dp]').onclick = () => { try { realPrint(); } catch (e) { (fr.contentWindow.print || realPrint)(); } };
-  const shareBtn = ov.querySelector('[data-ds]');
+  const pb = ov.querySelector('[data-dp]'); if (pb) pb.onclick = () => { try { realPrint(); } catch (e) { say('Printing isn’t available here: use Share / Save, then Print.'); } };
   const make = async () => { const doc = fr.contentDocument, cw = fr.contentWindow;
-    if (!cw.html2pdf) await new Promise((res, rej) => { const s = doc.createElement('script'); s.src = PDF_LIB; s.onload = res; s.onerror = () => rej(new Error('Couldn’t load the PDF maker. Are you online?')); doc.head.appendChild(s); });
+    if (!cw.html2pdf) await new Promise((res, rej) => { const s = doc.createElement('script'); s.src = PDF_LIB; s.onload = res; s.onerror = () => rej(new Error('Couldn’t load the PDF maker. Are you online?')); (doc.head || doc.documentElement).appendChild(s); });
     const land = /letter\s+landscape|size:\s*landscape/i.test(doc.documentElement.innerHTML);
-    return cw.html2pdf().set({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff' },
+    return cw.html2pdf().set({ margin: [0.4, 0.4, 0.5, 0.4], filename: name(), image: { type: 'jpeg', quality: 0.9 }, html2canvas: { scale: 2, useCORS: true, backgroundColor: '#ffffff', windowWidth: land ? 1056 : PAGE },
       jsPDF: { unit: 'in', format: 'letter', orientation: land ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', 'img', '.poc', '.cksec', '.sig'] } }).from(doc.body).outputPdf('blob'); };
+  const prep = () => { if (pdf) return Promise.resolve(pdf); if (!gen) { busy = true; gen = make().then(b => { pdf = b; busy = false; calm = Date.now() + 1500; return b; }, e => { busy = false; gen = null; calm = Date.now() + 1500; throw e; }); } return gen; };
   const share = async () => { const f = new File([pdf], name(), { type: 'application/pdf' });
-    if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); return; } catch (e) { if (e && e.name === 'AbortError') return; } }
+    if (navigator.canShare && navigator.canShare({ files: [f] })) { await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); return; }
     const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); a.remove(); };
-  shareBtn.onclick = async () => { if (busy) return; if (pdf) return share();
-    busy = true; shareBtn.textContent = 'Making PDF…';
-    try { pdf = await make(); shareBtn.textContent = '📤 Share PDF'; busy = false; await share(); }
-    catch (e) { busy = false; shareBtn.textContent = '📤 Share PDF'; if (e && e.name === 'NotAllowedError') { shareBtn.textContent = '📤 Tap to share'; return; } toast(e && e.message ? e.message : 'Couldn’t make the PDF', 'bad'); } };
+  const sb = ov.querySelector('[data-ds]');
+  sb.onclick = async () => {
+    if (pdf) { say(ios ? 'In the share sheet: Mail, Messages, Save to Files or Print.' : ''); try { await share(); say(''); } catch (e) { if (!(e && e.name === 'AbortError')) say('Couldn’t open sharing: ' + (e && e.message || e)); } return; }
+    sb.disabled = true; say('Making the PDF… a few seconds for a long report.');
+    try { await prep(); sb.disabled = false; sb.textContent = '📤 PDF ready: tap to share'; sb.classList.add('ready');
+      try { await share(); sb.textContent = '📤 Share / Save'; sb.classList.remove('ready'); say(''); } catch (e) { if (e && e.name === 'AbortError') { say(''); return; } say('PDF ready. Tap “PDF ready” to share, save or print it.'); } }
+    catch (e) { sb.disabled = false; say((e && e.message ? e.message : 'Couldn’t make the PDF') + ' Tap again to share it as a web page instead.');
+      sb.onclick = async () => { const f = new File(['<!doctype html>' + d.documentElement.outerHTML.replace(/<script[\s\S]*?<\/script>/gi, '')], name().replace(/\.pdf$/, '.html'), { type: 'text/html' });
+        try { if (navigator.canShare && navigator.canShare({ files: [f] })) await navigator.share({ files: [f], title: name().replace(/\.pdf$/, '') }); else { const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; a.click(); } say(''); } catch (er) { if (!(er && er.name === 'AbortError')) say('Couldn’t open sharing: ' + (er && er.message || er)); } }; } };
   return w;
 }

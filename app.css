@@ -544,4 +544,6 @@ dialog.wide { max-width: 760px }
 .docbar { display: flex; gap: 6px; align-items: center; padding: 8px; padding-top: max(8px, env(safe-area-inset-top)); background: var(--ink, #1f2a36); color: #fff }
 .docbar button { background: #fff; color: #1f2a36; border: 0; border-radius: 8px; padding: 8px 10px; font-weight: 700; font-size: .9rem; white-space: nowrap } .docbar [data-dx] { background: transparent; color: #fff; border: 1.5px solid #fff }
 .docttl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .9rem }
-.docwrap { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch } .docwrap iframe { width: 100%; height: 100%; border: 0; display: block; background: #fff }
+.docwrap { flex: 1; overflow-y: auto; overflow-x: hidden; -webkit-overflow-scrolling: touch; background: #e9edf0 } .docsz { position: relative; overflow: hidden; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.15) }
+.docsz iframe { position: absolute; top: 0; left: 0; width: 816px; border: 0; display: block; background: #fff; transform-origin: 0 0 }
+.docmsg { background: #fff8e1; color: #5a4300; padding: 6px 10px; font-size: .85rem } .docbar button.ready { background: #2f9e44; color: #fff }
