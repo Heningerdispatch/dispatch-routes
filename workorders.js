@@ -13,7 +13,7 @@ const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
 const PRI = { urgent: ['Urgent – unit down', 'red'], high: ['High', 'amber'], normal: ['Normal', 'blue'], low: ['Low', 'grey'] };
 const KIND = { repair: 'Repair', scheduled: 'Scheduled maintenance', inspection: 'Inspection' };
-const SRC = { report: 'Crew report', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office' };
+const SRC = { report: 'Repair request', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office' };
 const ASTAT = ['Operational', 'Operating with Defects', 'Non Operational', 'On Hold'];
 const W = { wos: [], pre: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', preDay: null };
 let CX = null;
@@ -75,7 +75,7 @@ export function equipMenu() {
   const shopOpen = canShop() ? W.wos.filter(isOpen) : [];
   dlg('Equipment', `<div class="acts" style="display:grid;gap:8px">
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
-      <button class="btn full" id="eqRep" type="button">⚠️ Report a problem / request a repair</button>
+      <button class="btn full" id="eqRep" type="button">🛠️ Repair request</button>
       ${canShop() ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
@@ -140,23 +140,49 @@ export function preuseForm(unit) {
 }
 const equipBack = () => CX.app === 'crew' ? equipMenu() : $('#woDlg').close();
 
-/* ---------- Report a problem ---------- */
+/* ---------- Repair request (crew app and office) ----------
+   Field repair (fix it where it is: sends a map pin of where the unit is) or Shop repair (bring it in).
+   Picked people get it in the office app (My day) and, with one tap, a text from the sender's phone with the details and the map link. */
+const RR_WHO = 'dr-rr-who';
+const rrPeople = () => CX.people().filter(p => p.active !== false && p.id !== me() && (isOwner(p) || (g => g.office || g.assets)(groupOf(W.gcfg, p)))).sort((a, b) => a.name.localeCompare(b.name));
+export const mapUrl = l => l ? `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}` : '';
 export function reportForm(unit) {
-  dlg('Report a problem', `<label class="f" for="rpU">Unit</label>${unitInput('rpU', unit)}
+  let last = []; try { last = JSON.parse(localStorage.getItem(RR_WHO) || '[]'); } catch (e) {}
+  const ppl = rrPeople(); let loc = null, locBusy = false;
+  dlg('Repair request', `<label class="f" for="rpU">Unit</label>${unitInput('rpU', unit)}
+    <label class="f">Where will it be fixed?</label>
+    <div class="seg2" id="rpW"><button type="button" data-rw="field" aria-pressed="false">🚧 Field repair<br><span class="small">fix it where it is, now</span></button><button type="button" data-rw="shop" aria-pressed="false">🏭 Shop repair<br><span class="small">bring it in to the shop</span></button></div>
+    <div id="rpLoc" class="small" hidden style="margin-top:6px"></div>
     <label class="f" for="rpD">What’s wrong?</label><textarea id="rpD" rows="3" placeholder="e.g. Hydraulic leak at the bucket cylinder, getting worse"></textarea>
     <label class="f" for="rpS">Can it be used?</label><select id="rpS">${ASTAT.slice(1).map(s => `<option>${esc(s)}</option>`).join('')}</select>
-    <label class="f">Photos (up to 3)</label><input id="rpP" type="file" accept="image/*" capture="environment" multiple>`,
-    [{ label: 'Cancel', run: () => equipBack() }, { label: 'Send to shop', cls: 'primary', run: async () => {
-      const a = assetByUnit($('#rpU').value), desc = $('#rpD').value.trim(), st = $('#rpS').value;
-      if (!a) return toast('Pick the unit from the list', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
+    <label class="f">Photos (up to 3)</label><input id="rpP" type="file" accept="image/*" capture="environment" multiple>
+    <label class="f">Let them know</label><div class="row" style="gap:4px 14px;flex-wrap:wrap">${ppl.map(p => `<label class="chk"><input type="checkbox" data-rn="${p.id}" ${last.includes(p.id) ? 'checked' : ''}> ${esc(p.name.split(' ')[0])} <span class="small muted">${esc(p.position || groupOf(W.gcfg, p).name)}</span></label>`).join('') || '<span class="small muted">Nobody to pick</span>'}</div>`,
+    [{ label: 'Cancel', run: () => equipBack() }, { label: 'Send request', cls: 'primary', run: async () => {
+      const a = assetByUnit($('#rpU').value), desc = $('#rpD').value.trim(), st = $('#rpS').value, where = ($('#rpW [aria-pressed="true"]') || {}).dataset?.rw;
+      if (!a) return toast('Pick the unit from the list', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
+      if (where === 'field' && !loc && locBusy) return toast('Still finding your location: one moment', 'bad');
+      const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn);
       try {
         const photos = $('#rpP').files.length ? await photosFrom($('#rpP'), a.unit, 3) : [];
-        const wo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', pri: st === 'Non Operational' ? 'urgent' : 'normal', title: desc.split('\n')[0].slice(0, 80), desc, astat: st, photos });
-        if (st !== a.status) await CX.backend.update('assets/' + a.id, { status: st, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${wo.no}: ${st}` }] });
-        rememberUnit(a.unit); toast(`${wo.no} sent to the shop`); equipBack();
+        const wo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', where, ...(where === 'field' && loc ? { loc } : {}), notify, pri: where === 'field' || st === 'Non Operational' ? 'urgent' : 'normal',
+          title: `${where === 'field' ? 'Field repair' : 'Shop repair'}: ${desc.split('\n')[0].slice(0, 70)}`, desc, astat: st, photos });
+        if (st !== a.status) await CX.backend.update('assets/' + a.id, { status: st, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${wo.no}: ${st}` }] }).catch(() => {});   // crew can’t change a unit’s status; the shop does it from the work order
+        rememberUnit(a.unit); try { localStorage.setItem(RR_WHO, JSON.stringify(notify)); } catch (e) {}
+        const to = CX.people().filter(p => notify.includes(p.id)), phones = to.map(p => String(p.phone || '').replace(/[^0-9+]/g, '')).filter(Boolean);
+        if (!phones.length) { toast(`${wo.no} sent${to.length ? ` to ${to.map(p => p.name.split(' ')[0]).join(', ')}` : ' to the shop'}`); return equipBack(); }
+        const msg = `${where === 'field' ? '🚧 FIELD REPAIR' : '🏭 Shop repair'} ${wo.no} · Unit ${a.unit}${a.desc ? ' (' + a.desc + ')' : ''}\n${desc}\n${st}${where === 'field' && loc ? '\nLocation: ' + mapUrl(loc) : ''}\n– ${pn(me())}`;
+        const ios = /iphone|ipad|mac/i.test(navigator.userAgent), href = ios ? `sms:/open?addresses=${phones.join(',')}&body=${encodeURIComponent(msg)}` : `sms:${phones.join(',')}?body=${encodeURIComponent(msg)}`;
+        dlg(`${wo.no} sent`, `<p>It’s in the shop’s work orders${to.length ? ` and on ${esc(to.map(p => p.name.split(' ')[0]).join(', '))}’s My day` : ''}.</p><p><b>Text ${esc(to.filter(p => p.phone).map(p => p.name.split(' ')[0]).join(', '))} now?</b> It opens your messages with the details${where === 'field' && loc ? ' and the map pin' : ''} filled in.</p>
+          ${to.some(p => !p.phone) ? `<p class="small muted">No phone number on file for ${esc(to.filter(p => !p.phone).map(p => p.name.split(' ')[0]).join(', '))}.</p>` : ''}<a class="btn primary full" href="${esc(href)}" id="rpTxt">📱 Text them</a>`,
+          [{ label: 'Done', run: () => equipBack() }]);
+        $('#rpTxt').addEventListener('click', () => setTimeout(() => equipBack(), 800));
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   wireUnit('rpU');
+  const box = $('#rpLoc');
+  $$('[data-rw]').forEach(b => b.onclick = async () => { $$('[data-rw]').forEach(x => x.setAttribute('aria-pressed', x === b)); const field = b.dataset.rw === 'field'; box.hidden = !field;
+    if (field && !loc && !locBusy) { locBusy = true; box.innerHTML = '📍 Finding where you are…'; loc = await getGeo(); locBusy = false;
+      box.innerHTML = loc ? `📍 Location saved${loc.acc ? ` (within ${loc.acc} m)` : ''} · <a href="${esc(mapUrl(loc))}" target="_blank" rel="noopener">check on the map</a>` : '<span style="color:#b8323a">Couldn’t get your location. Turn on location for the app, or say where you are in “What’s wrong?”.</span>'; } });
 }
 
 /* ---------- Create ---------- */
@@ -286,6 +312,7 @@ export function openWO(id) {
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(w.no)} · ${esc(w.unit)}</b><div class="small muted">${esc(a ? assetLabel(a) : '')}${a && a.desc ? ' · ' + esc(a.desc) : ''}</div></div>
       <div>${tag(WO_ST[w.status] || [w.status, 'grey'])}${tag(PRI[w.pri] || ['', 'grey'])}</div></div>
     <p style="margin:8px 0 2px"><b>${esc(w.title || '')}</b></p>${w.desc && w.desc !== w.title ? `<p style="margin:2px 0;white-space:pre-wrap">${esc(w.desc)}</p>` : ''}
+    ${w.where ? `<p style="margin:4px 0">${w.where === 'field' ? '<span class="tag red">🚧 Field repair</span>' : '<span class="tag blue">🏭 Shop repair</span>'}${w.loc ? ` <a class="btn sm" href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">📍 Where it is</a>` : ''}${(w.notify || []).length ? ` <span class="small muted">Sent to ${esc(w.notify.map(id => pn(id).split(' ')[0]).join(', '))}</span>` : ''}</p>` : ''}
     <div class="small muted">${esc(KIND[w.kind] || '')} · ${esc(SRC[w.src] || '')} · opened by ${esc(pn(w.by))} ${esc(day(w.at))} ${esc(t12(w.at))}${w.astat ? ' · reported as ' + esc(w.astat) : ''}</div>
     ${w.nPhotos ? `<div class="wophotos" id="woPh">${Array.from({ length: w.nPhotos }, () => '<span class="small muted">Loading photo…</span>').join('')}</div>` : ''}
     ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done'].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>

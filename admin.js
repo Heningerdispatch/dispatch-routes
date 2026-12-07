@@ -3219,7 +3219,8 @@ function myFlags() {
   if (modOk('time')) { const t = timeFlags(); if (t) { add(t.review, 'Time clock items to review', 'time', 'amber'); add(t.lreq, 'Time-off requests', 'time:off', 'amber'); add(t.stale, 'Clocked in over 14 hours', 'time', 'red'); } }
   if (modOk('po')) { add(poBadge(), 'POs waiting for your approval', 'po', 'amber'); add(poBackMine(), 'POs accounting sent back to you', 'po', 'red'); if (poCanBooks()) { const c = acctCounts(); add(c.code, 'POs waiting for coding review', 'pocode', 'amber'); add(c.bills, 'Bills to enter in QuickBooks', 'pobills', 'amber'); } const g = groupOf(S.gcfg || groupsCfg(null), meP());
     if (g.poBooks) add(allPOs().filter(p => p.status === 'received' && p.pay !== 'card').length, 'Bills to enter in QuickBooks', 'poacct', 'amber'); }
-  if (modOk('assets')) { add(allWOs().filter(w => w.status === 'new').length, 'New work orders', 'wo', 'amber');
+  if (modOk('assets')) { add(allWOs().filter(w => w.status === 'new' && w.src === 'report' && (w.notify || []).includes(S.me) && w.where === 'field').length, 'Field repair requests sent to you', 'wo', 'red'); add(allWOs().filter(w => w.status === 'new' && w.src === 'report' && (w.notify || []).includes(S.me) && w.where !== 'field').length, 'Repair requests sent to you', 'wo', 'amber');
+    add(allWOs().filter(w => w.status === 'new').length, 'New work orders', 'wo', 'amber');
     add(assetList().filter(a => a.active !== false && /non operational/i.test(a.status || '')).length, 'Units out of service', 'fdash', 'red'); }
   if (modOk('sforms')) { add(safetyAlerts(), 'Safety items overdue or due', 'sdash', 'red'); }
   return out;
