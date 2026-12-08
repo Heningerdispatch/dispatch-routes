@@ -28,6 +28,8 @@ const me = () => I.ctx.me(), pn = id => (I.ctx.pname ? I.ctx.pname(id) : id) || 
 const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
 export const invItems = () => I.items.filter(x => x.active !== false).sort(byName);
 export const lowStock = () => invItems().filter(x => +x.min > 0 && (+x.qty || 0) <= +x.min);
+// Net value of stock parts on a work order (used minus put back).
+export const invWOValue = woId => invForWO(woId).reduce((s, t) => s + (t.kind === 'use' ? 1 : -1) * (t.value || 0), 0);
 export const invForWO = woId => I.tx.filter(t => t.woId === woId && (t.kind === 'use' || t.kind === 'return')).sort((a, b) => a.at - b.at);
 export const invForUnit = assetId => I.tx.filter(t => t.assetId === assetId && (t.kind === 'use' || t.kind === 'return'));
 

@@ -1,6 +1,6 @@
 // Shop: pre-use inspections, repair reports and work orders.
 // A work order starts from a crew report, a failed pre-use item, scheduled maintenance (service due) or the office/shop.
-// It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, and the office check.
+// It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, the work order total (shop hours × shop rate + parts), and the Shop Foreman's signed check & close.
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote, YARD } from './common.js';
 import { groupsCfg, groupOf, groupId, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel, newAssets, setupMissing, markSetup, assetAdded } from './assets.js';
@@ -10,11 +10,11 @@ import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
 import { catIcon } from './caticons.js';
 import { clockInfo } from './timeclock.js';
-import { woPartsHTML, wireWOParts, woPartsPrint, startInv } from './inventory.js';
+import { woPartsHTML, wireWOParts, woPartsPrint, startInv, invWOValue } from './inventory.js';
 import { putFile, fileURL } from './filestore.js';
 
 const DAY = 864e5;
-export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
+export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – to check & close', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
 const PRI = { urgent: ['Urgent – unit down', 'red'], high: ['High', 'amber'], normal: ['Normal', 'blue'], low: ['Low', 'grey'] };
 const KIND = { repair: 'Repair', scheduled: 'Scheduled maintenance', inspection: 'Inspection', service: 'Service' };
 const SRC = { report: 'Repair request', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office', inspection: 'Maintenance inspection' };
@@ -25,6 +25,50 @@ const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};
 export const canShop = () => !!groupOf(W.gcfg, mePerson()).assets;
 const canCheck = () => !!groupOf(W.gcfg, mePerson()).office;
+// Who checks, signs and closes a finished work order: the Shop Foreman (and the office / owner).
+const canClose = () => isOwner(mePerson()) || canCheck() || groupId(mePerson()) === 'shop';
+// The work order's total: shop hours × the shop rate (kept on the work order when it's closed), plus parts from stock and parts on POs.
+const money2 = n => '$' + (Math.round((+n || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function woCost(w) {
+  const tl = W.times.filter(t => t.woId === w.id), timed = tl.reduce((a, t) => a + tMs(t), 0) / 36e5, hrs = timed || (+(w.work && w.work.tech) || 0);
+  const rate = w.rate != null ? +w.rate : W.rate, labour = rate ? hrs * rate : null, stock = invWOValue(w.id);
+  const po = allPOs().filter(p => p.woId === w.id && ['approved', 'received', 'coded', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0);
+  return { hrs, timed: !!timed, rate, labour, stock, po, total: (labour || 0) + stock + po };
+}
+function costHTML(w) {
+  const c = woCost(w), office = CX.app !== 'crew' && (isOwner(mePerson()) || canCheck());
+  return `<div class="card" style="padding:10px;margin-top:10px"><b>💲 Work order total: ${money2(c.total)}</b>
+    <table class="t" style="margin-top:6px"><tbody><tr><td>Labour</td><td>${c.hrs.toFixed(2)} hrs${c.timed ? '' : c.hrs ? ' (tech hours)' : ''} × ${c.rate ? money2(c.rate) + '/hr' : '<span class="tag amber">no shop rate set</span>'}</td><td class="n">${c.labour != null ? money2(c.labour) : '–'}</td></tr>
+      <tr><td>Parts from stock</td><td></td><td class="n">${money2(c.stock)}</td></tr><tr><td>Parts on POs</td><td></td><td class="n">${money2(c.po)}</td></tr>
+      <tr><th>Total</th><th></th><th class="n">${money2(c.total)}</th></tr></tbody></table>
+    ${w.rate != null ? `<div class="small muted">Shop rate kept at ${money2(w.rate)}/hr when it was closed.</div>` : office ? `<div class="small muted">Shop rate ${W.rate ? money2(W.rate) + '/hr' : 'not set'} · <button class="link small" type="button" id="woRate">change</button></div>` : ''}</div>`;
+}
+export function rateForm(after) {
+  dlg('Shop rate', `<p class="small muted" style="margin-top:0">What an hour of shop time costs. Each work order’s labour is its shop hours × this rate, and the rate is kept on a work order when it’s closed.</p>
+    <label class="f" for="srR">Dollars per hour</label><input id="srR" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(W.rate ?? '')}" placeholder="e.g. 95.00">`,
+    [{ label: 'Cancel', run: () => after && after() }, { label: 'Save', cls: 'primary', run: async () => { const r = +$('#srR').value; if (!(r > 0)) return toast('Enter the rate', 'bad');
+      try { await CX.backend.set('meta/shop', { rate: Math.round(r * 100) / 100, by: me(), at: Date.now() }); W.rate = r; toast('Shop rate saved'); after ? after() : $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+// ✓ Check & close: the Shop Foreman looks it over and signs with a finger.
+function closeForm(w) {
+  const d = dlg(`Check & close ${w.no}`, `<p class="small muted" style="margin-top:0">Look over the record of work, parts and shop time, then sign to close it.</p>
+    <p><b>Total: ${money2(woCost(w).total)}</b></p>
+    <label class="f">Signature, ${esc(pn(me()))}</label><canvas id="wcSig" width="520" height="150" style="width:100%;aspect-ratio:520/150;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
+    <div class="row" style="justify-content:space-between"><span class="small muted">Sign with your finger (or mouse).</span><button class="btn sm" type="button" id="wcSigC">Clear</button></div>`,
+    [{ label: 'Back', run: () => openWO(w.id) }, { label: '✓ Sign & close', cls: 'primary', run: async () => {
+      const sc = $('#wcSig'); if (!sc.dataset.ink) return toast('Sign in the box first', 'bad');
+      const rate = w.rate != null ? w.rate : W.rate;
+      await upd(w, { status: 'closed', checked: { by: me(), at: Date.now(), sig: sc.toDataURL('image/png') }, ...(rate ? { rate } : {}) }, 'Checked, signed and closed by ' + pn(me()));
+    } }]);
+  const sc = $('#wcSig', d), g = sc.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#14202b'; let on = false;
+  const pt = e => { const b = sc.getBoundingClientRect(); return [(e.clientX - b.left) * sc.width / b.width, (e.clientY - b.top) * sc.height / b.height]; };
+  sc.onpointerdown = e => { on = true; sc.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
+  sc.onpointermove = e => { if (!on) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); sc.dataset.ink = '1'; };
+  sc.onpointerup = sc.onpointercancel = () => { on = false; };
+  $('#wcSigC', d).onclick = () => { g.clearRect(0, 0, sc.width, sc.height); sc.dataset.ink = ''; };
+}
+const signOffHTML = w => `<h2>Sign-off</h2><div class="sigline"><div>${w.checked && w.checked.sig ? `<img src="${w.checked.sig}" alt="">` : '<span class="sigblank"></span>'}<span>Checked & closed by: ${esc(w.checked ? pn(w.checked.by) + ' · ' + day(w.checked.at) : '')}</span></div>
+  <div><span class="sigblank" style="height:20px;border:0"></span><span>Mechanic: ${esc(w.work && w.work.by ? pn(w.work.by) + ' · ' + day(w.work.at) : '')}</span></div></div>`;
 const pn = id => CX.pname(id);
 const assetById = id => assetList().find(a => a.id === id) || null;
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -38,6 +82,7 @@ export const wosFor = assetId => W.wos.filter(w => w.assetId === assetId);
 export function startWO(ctx) {
   stopWO(); CX = ctx; const be = ctx.backend, fail = () => {};
   if (ctx.app === 'crew') { const h = () => clockedOut(); window.addEventListener('hlclockout', h); W.unsubs.push(() => window.removeEventListener('hlclockout', h)); }
+  W.unsubs.push(be.watch('meta/shop', d => { W.rate = d && +d.rate > 0 ? +d.rate : null; CX.changed && CX.changed(); }, () => {}));
   W.unsubs.push(be.watch('meta/groups', d => { W.gcfg = groupsCfg(d); W.gmeta = d || {}; resub(); }, () => resub()));
   return stopWO;
 }
@@ -311,7 +356,7 @@ export function woTab(p) {
   const open = W.wos.filter(isOpen), due = serviceDue(), today = ymd(new Date()), dayKey = W.preDay || today, pre = W.pre.filter(x => x.day === dayKey), shop = canShop();
   const rows = filtered();
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Work orders</h2><div class="row" style="gap:6px">
-      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
+      ${isOwner(mePerson()) || canCheck() ? `<button class="btn" id="woRateB" type="button">💲 Shop rate: ${W.rate ? money2(W.rate) + '/hr' : 'not set'}</button>` : ''}<button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
@@ -344,6 +389,7 @@ export function woTab(p) {
   if ($('#woPre')) $('#woPre').onclick = () => preuseForm();
   if ($('#woRep')) $('#woRep').onclick = () => reportForm();
   $('#woRpt').onclick = () => woReportForm();
+  if ($('#woRateB')) $('#woRateB').onclick = () => rateForm(() => woTab(p));
 }
 function viewPreuse(id) {
   const x = W.pre.find(y => y.id === id); if (!x) return;
@@ -413,7 +459,8 @@ export function openWO(id) {
     ${w.work ? `<div class="card" style="padding:10px;margin-top:10px"><b>Record of work</b> · ${esc(pn(w.work.by))} ${esc(day(w.work.at))}<div class="small">Tech hours ${esc(w.work.tech ?? '')}${w.work.meter != null ? ` · ${esc(w.work.meter)} ${a && a.cat === 'Trucks' ? 'km' : 'hrs'}` : ''} · back in service as <b>${esc(w.work.astat || '')}</b></div>
       ${w.work.notes ? `<div style="white-space:pre-wrap">${esc(w.work.notes)}</div>` : ''}${w.work.nextDate || w.work.nextHrs || w.work.nextKm ? `<div class="small">Next service: ${esc([w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '', w.work.nextHrs ? w.work.nextHrs + ' hrs' : '', w.work.nextKm ? Number(w.work.nextKm).toLocaleString() + ' km' : ''].filter(Boolean).join(' · '))}</div>` : ''}</div>` : ''}
     ${w.nektar ? `<p class="small muted">From Nektar${[w.nektar.reportPhotos ? w.nektar.reportPhotos + ' report photo(s)' : '', w.nektar.repairPhotos ? w.nektar.repairPhotos + ' repair photo(s)' : '', w.nektar.invoicePhotos ? w.nektar.invoicePhotos + ' invoice photo(s)' : ''].filter(Boolean).map(x => ' · ' + x).join('')}${w.nektar.repairPhotos || w.nektar.invoicePhotos || w.nektar.reportPhotos ? ' stay in Nektar' : ''}</p>` : ''}
-    ${w.checked ? `<p class="small">✓ Checked by ${esc(pn(w.checked.by))} ${esc(day(w.checked.at))}</p>` : ''}
+    ${costHTML(w)}
+    ${w.checked ? `<p class="small">✓ Checked & closed by ${esc(pn(w.checked.by))} ${esc(day(w.checked.at))}${w.checked.sig ? ' · signed' : ''}</p>` : ''}
     <details><summary class="small">History</summary>${(w.log || []).slice().reverse().map(l => `<div class="small">${esc(day(l.at))} ${esc(t12(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('')}</details>`;
   const btns = [];
   if (CX.app === 'crew') btns.push({ label: '‹ List', run: () => crewList() });
@@ -424,10 +471,11 @@ export function openWO(id) {
   const mechOnly = (mePerson() || {}).extra && mePerson().extra.shop && !(W.gcfg.find(g => g.id === groupId(mePerson())) || {}).assets || groupId(mePerson()) === 'mech';
   if (shop && open && w.status !== 'done' && !mechOnly) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
   if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
-  if (w.status === 'done' && canCheck()) btns.push({ label: 'Office check ✓', cls: 'primary', run: () => upd(w, { status: 'closed', checked: { by: me(), at: Date.now() } }, 'Checked by office and closed') });
-  if (w.status === 'closed' && shop) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null }, 'Reopened') });
+  if (w.status === 'done' && canClose()) btns.push({ label: '✓ Check & close', cls: 'primary', run: () => closeForm(w) });
+  if (w.status === 'closed' && shop) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null, rate: null }, 'Reopened') });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Work order ${w.no}`, body, btns); W.view = () => openWO(id);
+  if ($('#woRate', d)) $('#woRate', d).onclick = () => rateForm(() => openWO(id));
   if (w.nPhotos) Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`))).then(ps => { const el = $('#woPh'); if (el) el.innerHTML = ps.filter(Boolean).map(p => `<img src="${p.img}" alt="">`).join(''); }).catch(() => {});
   // Attachments: photos go with the work order's photos; PDFs (invoices, manuals, quotes) are kept as private files.
   $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });
@@ -554,7 +602,7 @@ export function woSheetHTML(w, blankCk = false) {
       <div><span>Priority</span><span class="pill ${pc}">${esc((PRI[w.pri] || ['Normal'])[0])}</span></div>
       <div><span>Opened</span><b style="font-size:12px">${esc(day(w.at))}</b><div class="muted">by ${esc(pn(w.by))}</div></div></div>
     <div class="info"><div><span>Assigned to</span>${esc(w.tech ? pn(w.tech) : '–')}</div><div><span>Target date</span>${esc(w.due ? day(ymdMs(w.due)) : '–')}</div><div><span>${truck ? 'Odometer' : 'Hours'}</span>${esc((a && (truck ? (a.odo ?? a.meter) : (a.hours ?? a.meter))) ?? '–')}</div>
-      <div><span>Serial / VIN</span>${esc(a && a.vin || '–')}</div><div><span>Plate</span>${esc(a && a.plate || '–')}</div><div><span>Where</span>${esc(w.where === 'field' ? 'Field repair' : w.where === 'shop' ? 'Shop repair' : '–')}</div></div>
+      <div><span>Serial / VIN</span>${esc(a && a.vin || '–')}</div><div><span>Where</span>${esc(w.where === 'field' ? 'Field repair' : w.where === 'shop' ? 'Shop repair' : '–')}</div></div>
     <h2>Problem</h2><p style="margin:4px 0"><b>${esc(w.title || '')}</b></p>${w.desc && w.desc !== w.title ? `<p class="pre" style="margin:2px 0">${esc(w.desc)}</p>` : ''}
     <h2>Repairs</h2><table><tbody>${[...reps, ...Array(Math.max(0, (reps.length ? 1 : 3))).fill(null)].map(r => `<tr><td class="r">${r && r.done ? '✓' : '☐'}</td><td>${r ? esc(r.t) + (r.from ? ` <span class="muted">(${esc(r.from)})</span>` : '') : '&nbsp;'}</td></tr>`).join('')}</tbody></table>
     ${pos.length ? `<h2>Parts ordered</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th class="n">Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td class="n">$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}</tbody></table>` : ''}
@@ -566,8 +614,10 @@ export function woSheetHTML(w, blankCk = false) {
       : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Back in service as', ''], ['Next service', '']])}
     ${(w.files || []).length ? `<p style="margin:6px 0"><b>Attached files:</b> ${w.files.map(f => esc(f.name)).join(', ')}</p>` : ''}
     ${insp ? `<h2>From maintenance inspection ${esc(inspNoOf(insp))}</h2><p style="margin:4px 0">${esc(day(insp.at))} by ${esc(pn(insp.by))}. Items rated A or B: ${inspItems(insp).filter(i => i.v === 'A' || i.v === 'B').map(i => `<b>${i.v}</b> ${esc(i.t)}`).join(' · ') || 'none'}.</p>` : ''}
+    ${(c => `<h2>Work order total</h2><table><tbody><tr><td>Labour: ${c.hrs.toFixed(2)} hrs × ${c.rate ? money2(c.rate) + '/hr' : '(no shop rate set)'}</td><td class="n">${c.labour != null ? money2(c.labour) : '–'}</td></tr>
+      <tr><td>Parts from stock</td><td class="n">${money2(c.stock)}</td></tr><tr><td>Parts on purchase orders</td><td class="n">${money2(c.po)}</td></tr><tr><th>Total</th><th class="n">${money2(c.total)}</th></tr></tbody></table>`)(woCost(w))}
     ${w.check ? `<div class="ckc">${checklistHTML(tplKey, w.check, 3)}</div>` : ''}
-    ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Date', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`;
+    ${signOffHTML(w)}`;
 }
 function printPreuseBlank() {
   printWin('Pre-use inspection', head('Pre-use inspection', 'Fill in by hand, or do it in the crew app') + formTable([['Unit #', ''], ['Date', ''], ['Operator', ''], ['Job / location', ''], ['Hours', ''], ['Odometer', '']]) + `
@@ -595,9 +645,9 @@ export function printChecklist(w) {
   const a = assetById(w.assetId), tplKey = (w.check && w.check.tpl) || maintFor(a), ck = w.check || {}, rated = Object.values(ck.r || {});
   printWin(`${MAINT[tplKey].name} – ${w.unit}`, head(MAINT[tplKey].name, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · Work order ${esc(w.no)}`)
     + formTable([['Date', esc(day(ck.at || (w.work && w.work.at) || w.at))], ['Inspected by', esc(pn(ck.by || w.tech || (w.work && w.work.by) || ''))], [a && a.cat === 'Trucks' ? 'Odometer' : 'Hours', esc((w.work && w.work.meter) ?? (a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '')],
-        ['Serial / VIN', esc(a && a.vin || '')], ['Plate', esc(a && a.plate || '')], ['Result', RATINGS.map(([k]) => `${k} ${rated.filter(v => v === k).length}`).join(' · ')]])
+        ['Serial / VIN', esc(a && a.vin || '')], ['Result', RATINGS.map(([k]) => `${k} ${rated.filter(v => v === k).length}`).join(' · ')]])
     + checklistHTML(tplKey, ck)
-    + formTable([['Mechanic', esc(pn(ck.by || w.tech || ''))], ['Back in service', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']]));
+    + formTable([['Mechanic', esc(pn(ck.by || w.tech || ''))], ['Back in service', esc(w.work ? day(w.work.at) : '')]]) + signOffHTML(w));
 }
 const poCost = p => +(p.recv ? p.recv.amount : p.total) || 0;
 // Compact summary of one work order, for reports and an asset's history.
