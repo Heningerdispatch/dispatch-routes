@@ -5,6 +5,7 @@ import { poToStock, invReady } from './inventory.js';
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt, pvMe, isOwner } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
+import { unitPick, wirePick, catOf, catSelect } from './unitpick.js';
 import { loadPdfjs } from './safetydocs.js';
 import { header as pkHeader, printDoc as pkPrint, printWin } from './printkit.js';
 
@@ -103,12 +104,13 @@ const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'],
 function filtered() {
   const q = X.q.toLowerCase(), base = posFor();
   const f = { open: p => ['pending', 'approved'].includes(p.status), mine: p => p.by === me(), wait: p => waitingForMe().includes(p), books: p => ['received', 'coded'].includes(p.status), back: p => p.back && p.status === 'received', all: () => true }[X.filter] || (() => true);
-  return base.filter(f).filter(p => !q || [p.no, p.vendor, p.job, p.jobCode, p.unit, p.cat, pn(p.by), poDesc(p)].join(' ').toLowerCase().includes(q));
+  return base.filter(f).filter(p => !X.acat || catOf(p.unit) === X.acat).filter(p => !q || [p.no, p.vendor, p.job, p.jobCode, p.unit, p.cat, pn(p.by), poDesc(p)].join(' ').toLowerCase().includes(q));
 }
 const filterBar = () => `<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">${FILTERS.filter(([k]) => k !== 'books' || myGroup().poBooks).filter(([k]) => k !== 'wait' || myGroup().limit !== 0).map(([k, l]) => `<button class="btn sm ${X.filter === k ? 'primary' : ''}" data-pof="${k}" type="button">${esc(l)}${k === 'wait' && waitingForMe().length ? ` (${waitingForMe().length})` : ''}</button>`).join('')}
-  <input id="poQ" placeholder="Search PO #, vendor, job code, what it’s for" value="${esc(X.q)}" style="flex:1 1 180px;width:auto"></div>`;
+  ${catSelect('poCat', X.acat)}<input id="poQ" placeholder="Search PO #, vendor, job code, what it’s for" value="${esc(X.q)}" style="flex:1 1 180px;width:auto"></div>`;
 function wireList(root, again) {
   $$('[data-pof]', root).forEach(b => b.onclick = () => { X.filter = b.dataset.pof; again(); });
+  const pc = $('#poCat', root); if (pc) pc.onchange = () => { X.acat = pc.value; again(); };
   const q = $('#poQ', root); if (q) q.oninput = () => { X.q = q.value; const l = $('#poRows', root); if (l) { l.innerHTML = listHTML(filtered()); wireRows(l); } };
   wireRows(root);
 }
@@ -161,14 +163,13 @@ function poForm(po, pre) {
     <label class="f" for="pfJs">Job site (optional)</label><select id="pfJs"><option value="">None</option><option value="__shop" ${jobSel === '__shop' ? 'selected' : ''}>Shop / overhead</option>
       ${sites.map(s => `<option value="${s.id}" ${jobSel === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}<option value="__other" ${jobSel === '__other' ? 'selected' : ''}>Something else (type it)</option></select>
     <input id="pfJ" value="${esc(jobSel === '__other' ? po.job : '')}" placeholder="Job or site name" ${jobSel === '__other' ? '' : 'hidden'} style="margin-top:6px"><div class="small" id="pfJc"></div>
-    <label class="f" for="pfU">Unit / asset (optional)</label><select id="pfU"><option value="">None</option>${(() => { const all = assetList().filter(a => a.unit && (a.active !== false && a.status !== 'Sold / retired' || a.unit === po.unit)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
-      return [...new Set(all.map(a => a.cat || 'Other'))].sort().map(c => `<optgroup label="${esc(c)}">${all.filter(a => (a.cat || 'Other') === c).map(a => `<option value="${esc(a.unit)}" ${a.unit === po.unit ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>`).join(''); })()}</select>
+    <label class="f">Unit / asset <span class="small muted">(optional: tap a category, or search)</span></label>${unitPick('pfU', po.unit)}
     <div id="pfOneC" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfC">Category</label><select id="pfC">${catOpts(po.cat, 'Pick a category…')}</select><div class="small muted" id="pfCm"></div></div>
     <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
     <label class="f" for="pfN">Notes (optional)</label><textarea id="pfN" rows="2" placeholder="Quote #, pickup or delivery, who it’s for">${esc(po.notes || '')}</textarea>
     <p class="small muted" id="pfMsg"></p>`,
     [{ label: 'Cancel', run: d => isNew ? (CX.app === 'crew' ? crewPOs() : d.close()) : openPO(po.id) }, { label: isNew ? 'Submit' : 'Save', cls: 'primary', run: () => save() }]);
-  d.classList.add('podlg');
+  d.classList.add('podlg'); wirePick('pfU');
   const toggle = (sel, inp) => { $(sel).onchange = () => { const o = $(sel).value === '__new' || $(sel).value === '__other'; $(inp).hidden = !o; if (o) $(inp).focus(); showJ(); }; };
   const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
   const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop') ? 'Pick the job site above so this goes to the right job.' : ''; };

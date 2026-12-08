@@ -5,6 +5,7 @@ import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, reta
 import { groupsCfg, groupOf, groupId, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel, newAssets, setupMissing, markSetup, assetAdded } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
+import { unitPick, wirePick, recentUnits, rememberUnit, catOf, catSelect } from './unitpick.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
@@ -119,30 +120,6 @@ const unitSelect = (id, val) => { const all = assetList().filter(a => a.active !
 // Pick a unit with taps: units used lately on this phone, then the categories (Trucks, Trailers…) each opening its own list, or search.
 // The chosen unit # goes in a hidden input #id, so wireUnit and the forms read it the same way as before.
 const CAT_IC = { Trucks: '🛻', Trailers: '🚚', 'Heavy equipment': '🚜', Tractors: '🚜', Sweepers: '🧹', Mowers: '🌱', Attachments: '🔩', 'Small equipment': '🧰' };
-const unitPick = (id, val) => `<input type="hidden" id="${id}" value="${esc(val || '')}"><div class="upick" data-up="${id}"></div><div class="small muted" id="${id}Lb"></div>`;
-function wirePick(id) {
-  const host = $(`[data-up="${id}"]`), inp = $('#' + id); if (!host) return;
-  const all = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
-  const cats = [...new Set(all.map(a => a.cat || 'Other'))].sort((a, b) => (CATS.indexOf(a) + 1 || 99) - (CATS.indexOf(b) + 1 || 99));
-  let cat = '', q = '';
-  const lbl = a => [...new Set([assetLabel(a), a.desc].filter(x => x && x !== a.unit))].join(' · ');
-  const row = a => `<button type="button" class="uprow" data-upu="${esc(a.unit)}"><b>${esc(a.unit)}</b><span>${esc(lbl(a))}</span>${a.status && a.status !== 'Operational' ? `<small class="tag amber">${esc(a.status)}</small>` : ''}</button>`;
-  const paint = () => {
-    const a = assetByUnit(inp.value);
-    if (a) { host.innerHTML = `<div class="upsel"><div><b>${esc(a.unit)}</b><div class="small">${esc(lbl(a))}</div></div><button type="button" class="btn sm" data-upx>Change</button></div>`;
-      $('[data-upx]', host).onclick = () => { inp.value = ''; cat = a.cat || ''; inp.dispatchEvent(new Event('input')); paint(); }; return; }
-    const rec = recentUnits().map(u => all.find(x => x.unit === u)).filter(Boolean), w = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const list = w.length ? all.filter(x => w.every(t => [x.unit, assetLabel(x), x.desc, x.cat].join(' ').toLowerCase().includes(t))) : cat ? all.filter(x => (x.cat || 'Other') === cat) : [];
-    host.innerHTML = `<input type="search" class="upq" placeholder="🔍 Unit # or name" value="${esc(q)}" autocomplete="off">
-      ${!w.length && rec.length ? `<div class="small muted" style="margin:8px 0 4px">Used lately on this phone</div><div class="row" style="gap:6px;flex-wrap:wrap">${rec.map(x => `<button type="button" class="btn sm" data-upu="${esc(x.unit)}">${esc(x.unit)}</button>`).join('')}</div>` : ''}
-      ${w.length ? '' : `<div class="upcats">${cats.map(c => `<button type="button" class="upcat ${c === cat ? 'on' : ''}" data-uc="${esc(c)}"><b>${esc(c)}</b><small>${all.filter(x => (x.cat || 'Other') === c).length}</small></button>`).join('')}</div>`}
-      <div class="uplist">${list.map(row).join('') || (w.length ? '<p class="small muted">No unit matches.</p>' : '')}</div>`;
-    const qi = $('.upq', host); qi.oninput = () => { q = qi.value; paint(); const n = $('.upq', host); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
-    $$('[data-uc]', host).forEach(b => b.onclick = () => { cat = cat === b.dataset.uc ? '' : b.dataset.uc; paint(); });
-    $$('[data-upu]', host).forEach(b => b.onclick = () => { inp.value = b.dataset.upu; q = ''; rememberUnit(b.dataset.upu); inp.dispatchEvent(new Event('input')); paint(); });
-  };
-  paint();
-}
 function wireUnit(id, onPick) {
   const el = $('#' + id), show = () => { const a = assetByUnit(el.value); $('#' + id + 'Lb').innerHTML = a ? `<b>${esc(assetLabel(a))}</b>${a.status && a.status !== 'Operational' ? ' · ' + esc(a.status) : ''}` : el.value ? 'Not in the asset list' : ''; onPick && onPick(a); };
   el.oninput = show; show();
@@ -152,8 +129,6 @@ async function photosFrom(input, prefix, max) {
   for (const f of [...input.files].slice(0, max)) out.push(await shrinkPhoto(f, prefix + ' · ' + day(Date.now()) + ' ' + t12(Date.now())));
   return out;
 }
-const recentUnits = () => { try { return JSON.parse(localStorage.getItem('hl-recent-units') || '[]'); } catch (e) { return []; } };
-const rememberUnit = u => { try { localStorage.setItem('hl-recent-units', JSON.stringify([u, ...recentUnits().filter(x => x !== u)].slice(0, 6))); } catch (e) {} };
 
 /* ---------- Crew app: Equipment menu ---------- */
 export function equipMenu() {
@@ -337,15 +312,16 @@ function rowHTML(w) {
 const FILT = [['open', 'Open'], ['urgent', 'Urgent'], ['parts', 'Waiting for parts'], ['done', 'To check'], ['mine', 'Assigned to me'], ['closed', 'Closed'], ['all', 'All']];
 function filtered() {
   const q = W.q.toLowerCase(), f = { open: isOpen, urgent: w => isOpen(w) && w.pri === 'urgent', parts: w => w.status === 'parts', done: w => w.status === 'done', mine: w => isOpen(w) && w.tech === me(), closed: w => w.status === 'closed', all: () => true }[W.filter] || isOpen;
-  return W.wos.filter(f).filter(w => !q || [w.no, w.unit, w.title, w.desc, pn(w.by), pn(w.tech)].join(' ').toLowerCase().includes(q));
+  return W.wos.filter(f).filter(w => !W.acat || catOf(w.unit) === W.acat).filter(w => !q || [w.no, w.unit, w.title, w.desc, pn(w.by), pn(w.tech)].join(' ').toLowerCase().includes(q));
 }
 export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
-  const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}</div>
+  const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}${catSelect('wlCat', W.acat)}</div>
     <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspections</button><button class="btn full primary" id="wlNew" type="button">+ New work order</button></div>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
+  if ($('#wlCat', d)) $('#wlCat', d).onchange = e => { W.acat = e.target.value; crewList(); };
   if ($('#wlNew')) $('#wlNew').onclick = () => newWOForm();
   if ($('#wlIns')) $('#wlIns').onclick = () => crewInsp();
   $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
@@ -360,7 +336,7 @@ export function woTab(p) {
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
-      <input id="woQ" placeholder="Search WO #, unit, problem, person" value="${esc(W.q)}" style="flex:1 1 200px;width:auto"></div>
+      ${catSelect('woCat', W.acat)}<input id="woQ" placeholder="Search WO #, unit, problem, person" value="${esc(W.q)}" style="flex:1 1 200px;width:auto"></div>
     ${workingNowCard()}<div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
     ${shopTimeCard()}
     <details class="card" ${due.length ? 'open' : ''}><summary><b>Scheduled maintenance: service due (${due.length})</b> <span class="small muted">from each unit’s next service date, hours or km</span></summary>
@@ -383,6 +359,7 @@ export function woTab(p) {
   const bp = $('[data-blankpu]', p); if (bp) bp.onclick = () => printPreuseBlank();
   if ($('#woDueAll')) twoTap($('#woDueAll'), 'Tap again to create them', () => createDue(due.filter(x => !x.wo)));
   $('#woPD').onchange = () => { W.preDay = $('#woPD').value || null; CX.draw(); };
+  $('#woCat').onchange = e => { W.acat = e.target.value; woTab(p); };
   $('#woQ').oninput = () => { W.q = $('#woQ').value; $('#woRows').innerHTML = filtered().map(rowHTML).join('') || '<p class="muted">None.</p>'; $$('[data-wo]', $('#woRows')).forEach(b => b.onclick = () => openWO(b.dataset.wo)); };
   if ($('#woNew')) $('#woNew').onclick = () => newWOForm();
   $$('[data-insp]', p).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
