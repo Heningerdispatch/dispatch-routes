@@ -61,7 +61,10 @@ function closeForm(w) {
     [{ label: 'Back', run: () => openWO(w.id) }, { label: '✓ Sign & close', cls: 'primary', run: async () => {
       const sc = $('#wcSig'); if (!sc.dataset.ink) return toast('Sign in the box first', 'bad');
       const rate = w.rate != null ? w.rate : W.rate || SHOP_RATE;
-      await upd(w, { status: 'closed', checked: { by: me(), at: Date.now(), sig: sc.toDataURL('image/png') }, ...(rate ? { rate } : {}) }, 'Checked, signed and closed by ' + pn(me()));
+      const b = $$('#woDlg .df button'); b.forEach(x => { x.disabled = true; });
+      const ok = await upd(w, { status: 'closed', checked: { by: me(), at: Date.now(), sig: sc.toDataURL('image/png') }, ...(rate ? { rate } : {}) }, 'Checked, signed and closed by ' + pn(me()), true);
+      if (!ok) { b.forEach(x => { x.disabled = false; }); return; }
+      toast(`✓ ${w.no} closed`); W.wos = W.wos.map(x => x.id === w.id ? { ...x, status: 'closed' } : x); openWO(w.id);
     } }]);
   const sc = $('#wcSig', d), g = sc.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#14202b'; let on = false;
   const pt = e => { const b = sc.getBoundingClientRect(); return [(e.clientX - b.left) * sc.width / b.width, (e.clientY - b.top) * sc.height / b.height]; };
@@ -489,7 +492,7 @@ export function openWO(id) {
   wireShopTime(d, w); wireWOParts(d, w, () => openWO(w.id));
 }
 async function upd(w, data, what, quiet) {
-  try { await CX.backend.update('wos/' + w.id, { ...data, log: [...(w.log || []), { by: me(), at: Date.now(), what }] }); if (!quiet) toast(what); } catch (e) { toast(errText(e), 'bad'); }
+  try { await CX.backend.update('wos/' + w.id, { ...data, log: [...(w.log || []), { by: me(), at: Date.now(), what }] }); if (!quiet) toast(what); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
 }
 
 /* ---------- Checklist (A–D per item) ---------- */
