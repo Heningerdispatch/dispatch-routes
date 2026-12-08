@@ -169,11 +169,11 @@ export function startClock(ctx) {
   C.unsubs.push(ctx.backend.watchList('shifts', [['people', 'array-contains', me]], ss => { C.shifts = ss; drawClock(); }, fail));
   C.unsubs.push(ctx.backend.watchList('tsheets', [['personId', '==', me]], ts => { C.tsheets = ts; }, fail));
   C.unsubs.push(ctx.backend.watchList('leave', [['personId', '==', me]], ls => { C.leave = ls; }, fail));
-  // Phone lock: the first phone someone signs in on becomes theirs. Their PIN on any other phone alerts the office.
+  // Phone lock: the first phone a time-clock user signs in on becomes theirs. Signing in elsewhere is fine (and tells no one);
+  // the office is only asked when they try to CLOCK IN on a phone that isn't theirs (see askPhone).
   C.unsubs.push(ctx.backend.watch('devices/' + me, d => {
-    C.dev = d || null; const id = devId();
-    if (!d || !d.dev) ctx.backend.set('devices/' + me, { dev: id, label: devLabel(), at: Date.now() }).catch(() => {});
-    else if (d.dev !== id && !(d.ask && d.ask.id === id)) ctx.backend.update('devices/' + me, { ask: { id, label: devLabel(), at: Date.now() } }).catch(() => {});
+    C.dev = d || null;
+    if ((!d || !d.dev) && isPhone() && clockInfo().user) ctx.backend.set('devices/' + me, { dev: devId(), label: devLabel(), at: Date.now() }).catch(() => {});
     drawClock();
   }, () => {}));
   C.unsubs.push(ctx.backend.watch('faces/' + me, d => { C.face = d || null; }, () => { C.face = null; }));
@@ -221,7 +221,7 @@ function drawClock() {
     $('#tcOff').onclick = () => timeOff(); return;
   }
   const o = openPunch(), now = Date.now();
-  const phoneNote = wrongPhone() ? `<div class="banner warn small" style="margin:6px 0 0">📱 This isn’t the phone registered to you${C.dev && C.dev.label ? ` (${esc(C.dev.label)})` : ''}. The office has been told. Clock-ins here need their OK.</div>` : '';
+  const phoneNote = wrongPhone() ? `<div class="banner warn small" style="margin:6px 0 0">📱 This isn’t the phone registered to you${C.dev && C.dev.label ? ` (${esc(C.dev.label)})` : ''}. Clock-ins here need the office’s OK.</div>` : '';
   if (o) {
     el.innerHTML = `<div class="tc on"><div class="tcl">⏱ <b>On the clock</b> since ${esc(t12(o.inMs))}${new Date(o.inMs).toDateString() !== new Date().toDateString() ? ' ' + esc(day(o.inMs)) : ''} · ${esc(hm(now - o.inMs))}
       ${pending(o) ? '<div class="small">Waiting for the office to OK your clock-in</div>' : ''}</div>
@@ -279,7 +279,11 @@ const lastOnPhone = () => { try { return JSON.parse(localStorage.getItem(LAST) |
 const notePhone = pid => { try { localStorage.setItem(LAST, JSON.stringify([...lastOnPhone().filter(x => Date.now() - x.ms < DAY), { p: pid, ms: Date.now() }])); } catch (e) {} };
 // Someone else clocked in or out on this phone in the last few minutes.
 const sharedWith = me => lastOnPhone().filter(x => x.p !== me && Date.now() - x.ms < (C.cfg.shareMin || 10) * 60e3).map(x => x.p).filter((x, i, a) => a.indexOf(x) === i);
-const wrongPhone = () => C.cfg.phoneLock && C.dev && C.dev.dev && C.dev.dev !== devId();
+const isPhone = () => /iphone|ipad|android/i.test(navigator.userAgent || '');
+const myPhones = d => [d.dev, ...(d.ids || [])].filter(Boolean);
+const wrongPhone = () => C.cfg.phoneLock && C.dev && C.dev.dev && !myPhones(C.dev).includes(devId());
+// Clocking in on a phone that isn't theirs: tell the office once (they can make it theirs, or say it's the same phone).
+function askPhone() { const id = devId(); if (!C.dev || (C.dev.ask && C.dev.ask.id === id)) return; CX.backend.update('devices/' + CX.me(), { ask: { id, label: devLabel(), at: Date.now() } }).catch(() => {}); }
 async function selfieData(file, stamp) {
   const url = URL.createObjectURL(file);
   try {
@@ -414,7 +418,8 @@ async function clockIn() {
   const why = [];
   if (!g) why.push('nogps'); else if (!atPlace(g, n)) why.push('far');
   if (!okNow) why.push(later ? 'early' : 'nosched');
-  if (wrongPhone()) why.push('phone');
+  if ((!C.dev || !C.dev.dev) && isPhone()) CX.backend.set('devices/' + CX.me(), { dev: devId(), label: devLabel(), at: Date.now() }).catch(() => {});   // first clock-in on a phone makes it theirs
+  if (wrongPhone()) { why.push('phone'); askPhone(); }
   const others = sharedWith(CX.me()); if (others.length) why.push('shared');
   const base = { personId: CX.me(), inMs: now, inSrv: CX.backend.serverTime(), inGeo: g || null, inAt: n && atPlace(g, n) ? n.name : '', inM: n ? n.d : null, status: 'open', src: 'app', dev: devId(), devLabel: devLabel() };
   if (others.length) base.sharedWith = others;
@@ -709,9 +714,9 @@ export function timeTab(p, view = 'dash') {
   const need = [
     ...T.faces.filter(f => f.desc && !f.checked).map(f => `<li>${f.punchId ? `<img class="sfth" data-sf="${f.punchId}" alt="Face reference photo">` : ''}🙂 <b>${esc(pn(f.id))}</b> set up face check ${esc(day(f.at))} ${esc(t12(f.at))}. Is this really them?
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-fc="ok" data-id="${f.id}" type="button">Yes, that’s them</button><button class="btn sm danger" data-fc="no" data-id="${f.id}" type="button">Wrong person (start over)</button></div></li>`),
-    ...T.devs.filter(d => d.ask && d.ask.id !== d.dev).map(d => `<li>📱 <b>${esc(pn(d.id))}</b> signed in on a different phone (${esc(d.ask.label || 'unknown')}, ${esc(day(d.ask.at))} ${esc(t12(d.ask.at))}). Their phone: ${esc(d.label || 'unknown')}, since ${esc(day(d.at))}.
-      <div class="small muted">Only OK it if they told you they have a new phone. Clock-ins on the other phone wait for your OK.</div>
-      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-dv="ok" data-id="${d.id}" type="button">Make this their phone</button><button class="btn sm danger" data-dv="no" data-id="${d.id}" type="button">Not OK (keep their phone)</button></div></li>`),
+    ...T.devs.filter(d => d.ask && !myPhones(d).includes(d.ask.id)).map(d => `<li>📱 <b>${esc(pn(d.id))}</b> tried to clock in on a different phone or browser (${esc(d.ask.label || 'unknown')}, ${esc(day(d.ask.at))} ${esc(t12(d.ask.at))}). Their phone: ${esc(d.label || 'unknown')}, since ${esc(day(d.at))}.
+      <div class="small muted">New phone → <b>Make this their phone</b>. Same phone, but the home-screen app and the browser (they count as two) → <b>Same phone, keep both</b>. Otherwise → Not OK.</div>
+      <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn sm primary" data-dv="ok" data-id="${d.id}" type="button">Make this their phone</button><button class="btn sm" data-dv="both" data-id="${d.id}" type="button">Same phone, keep both</button><button class="btn sm danger" data-dv="no" data-id="${d.id}" type="button">Not OK (keep their phone)</button></div></li>`),
     ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
     ...T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from)).map(reqLine),
@@ -1013,8 +1018,9 @@ function personTime(x) {
 /* ---------- Office: phones and selfies ---------- */
 async function phoneOk(kind, pid) {
   const d = T.devs.find(x => x.id === pid); if (!d || !d.ask) return;
-  const data = kind === 'ok' ? { dev: d.ask.id, label: d.ask.label, at: Date.now(), by: OX.me(), ask: null, prev: { dev: d.dev || null, label: d.label || '', at: d.at || null } } : { ask: null, refused: { ...d.ask, by: OX.me(), at2: Date.now() } };
-  try { await OX.backend.update('devices/' + pid, data); toast(kind === 'ok' ? `That’s now ${pn(pid).split(' ')[0]}’s phone` : 'Kept their phone'); } catch (e) { toast(errText(e), 'bad'); }
+  const data = kind === 'ok' ? { dev: d.ask.id, label: d.ask.label, at: Date.now(), by: OX.me(), ask: null, ids: [], prev: { dev: d.dev || null, label: d.label || '', at: d.at || null } }
+    : kind === 'both' ? { ids: [...(d.ids || []), d.ask.id].filter((v, i, a) => a.indexOf(v) === i), ask: null, okBy: OX.me(), okAt: Date.now() } : { ask: null, refused: { ...d.ask, by: OX.me(), at2: Date.now() } };
+  try { await OX.backend.update('devices/' + pid, data); toast(kind === 'ok' ? `That’s now ${pn(pid).split(' ')[0]}’s phone` : kind === 'both' ? 'OK: both count as their phone' : 'Kept their phone'); } catch (e) { toast(errText(e), 'bad'); }
 }
 // Selfies load only when shown (they're small photos kept apart from the time records).
 function fillSelfies(root) {
