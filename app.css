@@ -618,3 +618,4 @@ header.top .hdswitch[hidden] { display: none }
 @media (max-width: 600px) { header.top #net:not(.off):not(.pend) { display: none } header.top .row { gap: 6px } }
 @media (max-width: 600px) { header.top .hdswitch.office { padding: 9px 10px; font-size: .95rem } header.top #homeBtn { padding-left: 9px; padding-right: 9px } }
 @media (max-width: 600px) { header.top .hdlogo { margin-right: 0 } }
+.mdtasks li.filing { opacity: 0; transform: translateX(30px); transition: all .4s ease } .mddone { margin-top: 10px }

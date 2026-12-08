@@ -273,7 +273,7 @@ function drawOfficeHome(mods, y) {
 }
 function drawNow() {
   if (!S.ident || S.busy) return;
-  if (document.activeElement && /INPUT|SELECT|TEXTAREA/.test(document.activeElement.tagName) && app.contains(document.activeElement) && S.tab !== 'dash') return; // don't wipe a form being typed in
+  { const ae0 = document.activeElement; if (ae0 && /INPUT|SELECT|TEXTAREA/.test(ae0.tagName) && !/^(checkbox|radio|button|submit)$/.test(ae0.type || '') && app.contains(ae0) && S.tab !== 'dash') return; } // don't wipe a form being typed in (a ticked box doesn't count)
   const y = window.scrollY, ae = document.activeElement, keepId = ae && ae.id && app.contains(ae) ? ae.id : null, caret = keepId && ae.selectionStart != null ? ae.selectionStart : null;
   if (!modOk(tabMod(S.tab))) S.tab = 'my';
   const mods = navMods(); if (!mods.some(m => m.tabs.some(([k]) => k === S.tab))) S.tab = 'my';
