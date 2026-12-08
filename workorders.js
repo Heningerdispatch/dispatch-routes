@@ -297,10 +297,11 @@ export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
   const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}</div>
-    <button class="btn full" id="wlNew" type="button">+ New work order</button>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
+    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspections</button><button class="btn full primary" id="wlNew" type="button">+ New work order</button></div>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
   if ($('#wlNew')) $('#wlNew').onclick = () => newWOForm();
+  if ($('#wlIns')) $('#wlIns').onclick = () => crewInsp();
   $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
 }
 
