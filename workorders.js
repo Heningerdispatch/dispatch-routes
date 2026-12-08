@@ -26,13 +26,15 @@ const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};
 export const canShop = () => !!groupOf(W.gcfg, mePerson()).assets;
 const canCheck = () => !!groupOf(W.gcfg, mePerson()).office;
+// Shop labour rate used until the office sets another (Fleet & Shop → Work orders → 💲 Shop rate); any work order can have its own.
+const SHOP_RATE = 25;
 // Who checks, signs and closes a finished work order: the Shop Foreman (and the office / owner).
 const canClose = () => isOwner(mePerson()) || canCheck() || groupId(mePerson()) === 'shop';
 // The work order's total: shop hours × the shop rate (kept on the work order when it's closed), plus parts from stock and parts on POs.
 const money2 = n => '$' + (Math.round((+n || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function woCost(w) {
   const tl = W.times.filter(t => t.woId === w.id), timed = tl.reduce((a, t) => a + tMs(t), 0) / 36e5, hrs = timed || (+(w.work && w.work.tech) || 0);
-  const rate = w.rate != null ? +w.rate : W.rate, labour = rate ? hrs * rate : null, stock = invWOValue(w.id);
+  const rate = w.rate != null ? +w.rate : W.rate || SHOP_RATE, labour = rate ? hrs * rate : null, stock = invWOValue(w.id);
   const po = allPOs().filter(p => p.woId === w.id && ['approved', 'received', 'coded', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0);
   return { hrs, timed: !!timed, rate, labour, stock, po, total: (labour || 0) + stock + po };
 }
@@ -42,11 +44,11 @@ function costHTML(w) {
     <table class="t" style="margin-top:6px"><tbody><tr><td>Labour</td><td>${c.hrs.toFixed(2)} hrs${c.timed ? '' : c.hrs ? ' (tech hours)' : ''} × ${c.rate ? money2(c.rate) + '/hr' : '<span class="tag amber">no shop rate set</span>'}</td><td class="n">${c.labour != null ? money2(c.labour) : '–'}</td></tr>
       <tr><td>Parts from stock</td><td></td><td class="n">${money2(c.stock)}</td></tr><tr><td>Parts on POs</td><td></td><td class="n">${money2(c.po)}</td></tr>
       <tr><th>Total</th><th></th><th class="n">${money2(c.total)}</th></tr></tbody></table>
-    ${w.rate != null ? `<div class="small muted">Shop rate kept at ${money2(w.rate)}/hr when it was closed.</div>` : office ? `<div class="small muted">Shop rate ${W.rate ? money2(W.rate) + '/hr' : 'not set'} · <button class="link small" type="button" id="woRate">change</button></div>` : ''}</div>`;
+    <div class="small muted">${w.rate != null ? `This work order’s rate: ${money2(w.rate)}/hr${w.status === 'closed' ? ' (kept when it was closed)' : ''}` : `Shop rate ${money2(W.rate || SHOP_RATE)}/hr`}${office || canClose() ? `${office ? ' · <button class="link small" type="button" id="woRate">change shop rate</button>' : ''}${w.status !== 'closed' ? ` · <button class="link small" type="button" id="woRateW">${w.rate != null ? 'change' : 'use a different rate'} for this WO</button>` : ''}` : ''}</div></div>`;
 }
 export function rateForm(after) {
-  dlg('Shop rate', `<p class="small muted" style="margin-top:0">What an hour of shop time costs. Each work order’s labour is its shop hours × this rate, and the rate is kept on a work order when it’s closed.</p>
-    <label class="f" for="srR">Dollars per hour</label><input id="srR" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(W.rate ?? '')}" placeholder="e.g. 95.00">`,
+  dlg('Shop rate', `<p class="small muted" style="margin-top:0">What an hour of shop time costs (starts at ${money2(SHOP_RATE)}/hr). Each work order’s labour is its shop hours × this rate, unless that work order has its own rate. The rate is kept on a work order when it’s closed.</p>
+    <label class="f" for="srR">Dollars per hour</label><input id="srR" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(W.rate ?? SHOP_RATE)}" placeholder="25.00">`,
     [{ label: 'Cancel', run: () => after && after() }, { label: 'Save', cls: 'primary', run: async () => { const r = +$('#srR').value; if (!(r > 0)) return toast('Enter the rate', 'bad');
       try { await CX.backend.set('meta/shop', { rate: Math.round(r * 100) / 100, by: me(), at: Date.now() }); W.rate = r; toast('Shop rate saved'); after ? after() : $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
@@ -58,7 +60,7 @@ function closeForm(w) {
     <div class="row" style="justify-content:space-between"><span class="small muted">Sign with your finger (or mouse).</span><button class="btn sm" type="button" id="wcSigC">Clear</button></div>`,
     [{ label: 'Back', run: () => openWO(w.id) }, { label: '✓ Sign & close', cls: 'primary', run: async () => {
       const sc = $('#wcSig'); if (!sc.dataset.ink) return toast('Sign in the box first', 'bad');
-      const rate = w.rate != null ? w.rate : W.rate;
+      const rate = w.rate != null ? w.rate : W.rate || SHOP_RATE;
       await upd(w, { status: 'closed', checked: { by: me(), at: Date.now(), sig: sc.toDataURL('image/png') }, ...(rate ? { rate } : {}) }, 'Checked, signed and closed by ' + pn(me()));
     } }]);
   const sc = $('#wcSig', d), g = sc.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#14202b'; let on = false;
@@ -83,7 +85,7 @@ export const wosFor = assetId => W.wos.filter(w => w.assetId === assetId);
 export function startWO(ctx) {
   stopWO(); CX = ctx; const be = ctx.backend, fail = () => {};
   if (ctx.app === 'crew') { const h = () => clockedOut(); window.addEventListener('hlclockout', h); W.unsubs.push(() => window.removeEventListener('hlclockout', h)); }
-  W.unsubs.push(be.watch('meta/shop', d => { W.rate = d && +d.rate > 0 ? +d.rate : null; CX.changed && CX.changed(); }, () => {}));
+  W.unsubs.push(be.watch('meta/shop', d => { W.rate = d && +d.rate > 0 ? +d.rate : SHOP_RATE; CX.changed && CX.changed(); }, () => {}));
   W.unsubs.push(be.watch('meta/groups', d => { W.gcfg = groupsCfg(d); W.gmeta = d || {}; resub(); }, () => resub()));
   return stopWO;
 }
@@ -332,7 +334,7 @@ export function woTab(p) {
   const open = W.wos.filter(isOpen), due = serviceDue(), today = ymd(new Date()), dayKey = W.preDay || today, pre = W.pre.filter(x => x.day === dayKey), shop = canShop();
   const rows = filtered();
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Work orders</h2><div class="row" style="gap:6px">
-      ${isOwner(mePerson()) || canCheck() ? `<button class="btn" id="woRateB" type="button">💲 Shop rate: ${W.rate ? money2(W.rate) + '/hr' : 'not set'}</button>` : ''}<button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
+      ${isOwner(mePerson()) || canCheck() ? `<button class="btn" id="woRateB" type="button">💲 Shop rate: ${money2(W.rate || SHOP_RATE)}/hr</button>` : ''}<button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
@@ -449,10 +451,14 @@ export function openWO(id) {
   if (shop && open && w.status !== 'done' && !mechOnly) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
   if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
   if (w.status === 'done' && canClose()) btns.push({ label: '✓ Check & close', cls: 'primary', run: () => closeForm(w) });
-  if (w.status === 'closed' && shop) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null, rate: null }, 'Reopened') });
+  if (w.status === 'closed' && shop) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null }, 'Reopened') });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Work order ${w.no}`, body, btns); W.view = () => openWO(id);
   if ($('#woRate', d)) $('#woRate', d).onclick = () => rateForm(() => openWO(id));
+  if ($('#woRateW', d)) $('#woRateW', d).onclick = () => dlg(`Rate for ${w.no}`, `<p class="small muted" style="margin-top:0">Labour on this work order only. Leave it blank to use the shop rate (${money2(W.rate || SHOP_RATE)}/hr).</p>
+    <label class="f" for="wrR">Dollars per hour</label><input id="wrR" type="number" inputmode="decimal" min="0" step="0.01" value="${esc(w.rate ?? '')}" placeholder="${esc(W.rate || SHOP_RATE)}">`,
+    [{ label: 'Back', run: () => openWO(id) }, { label: 'Save', cls: 'primary', run: async () => { const v = $('#wrR').value.trim(), r = v === '' ? null : Math.round(+v * 100) / 100; if (r != null && !(r > 0)) return toast('Enter the rate, or leave it blank', 'bad');
+      await upd(w, { rate: r }, r == null ? 'Back to the shop rate' : `Rate for this work order: ${money2(r)}/hr`); } }]);
   // A PO that isn't really for this work order (e.g. a barrel of oil that went into stock): take it off, so its cost leaves the total.
   $$('[data-pox]', d).forEach(b => twoTap(b, 'Tap again to take it off', async () => { const p = pos.find(x => x.id === b.dataset.pox); if (!p) return;
     try { await CX.backend.update('pos/' + p.id, { woId: null, woNo: null, log: [...(p.log || []), { by: me(), at: Date.now(), what: `Taken off ${w.no}` }] }); await upd(w, {}, `${p.no} (${p.vendor || ''}) taken off this work order`, true); toast(`${p.no} taken off ${w.no}`); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
