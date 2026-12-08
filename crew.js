@@ -16,7 +16,7 @@ import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
 import { startPO, crewPOs, poBadge } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
-import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, assetShopHrs, myPreToday, crewList } from './workorders.js';
+import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, assetShopHrs, myPreToday, crewList, lateReminder } from './workorders.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -126,7 +126,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork }));
+    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork, late: lateReminder }));
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,

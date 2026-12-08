@@ -12,7 +12,7 @@ const P = { prof: null, onb: null, certs: [], subs: [], q: '' };
 export function startCrewHome(ctx) {
   H = ctx; P.subs.forEach(u => u()); P.subs = [];
   const re = () => { if (H.view() === 'profile') showProfile(); };
-  const onClock = () => { if (H.view() === 'home') showHome(); };
+  const onClock = () => { if (H.view() === 'home') showHome(); if (H.late) setTimeout(H.late, 600); };
   window.addEventListener('hlclock', onClock); window.addEventListener('hlwotime', onClock); P.subs.push(() => { window.removeEventListener('hlclock', onClock); window.removeEventListener('hlwotime', onClock); });
   P.subs.push(ctx.backend.watch('profiles/' + ctx.me(), d => { P.prof = d; re(); }, () => {}));
   P.subs.push(ctx.backend.watch('onboard/' + ctx.me(), d => { P.onb = d; re(); }, () => {}));
@@ -27,7 +27,7 @@ export function showHome() {
   const t12 = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
   H.title('HL');
   H.app.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
-    ${(wk => wk ? `<div class="banner ${wk.long ? 'warn' : 'info'} chwork"><div>🔧 <b>Working on ${esc(wk.woNo)} · unit ${esc(wk.unit)}</b><div class="small">since ${esc(t12(wk.startMs))}${wk.long ? ' · still running: did you forget to stop?' : ''}</div></div>
+    ${(wk => wk ? `<div class="banner ${wk.long ? 'warn' : 'info'} chwork"><div>🔧 <b>Working on ${esc(wk.woNo)} · unit ${esc(wk.unit)}</b><div class="small">since ${esc(t12(wk.startMs))}${wk.long ? ' · still running: did you forget to stop?' : wk.late ? ' · it’s after 5 pm: still working?' : ''}</div></div>
       <div class="row" style="gap:6px"><button class="btn sm" type="button" data-ch="wkopen">Open</button><button class="btn sm danger" type="button" data-ch="wkstop">■ Stop</button></div></div>` : '')(H.work && H.work())}
     ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     <div class="chgrid">

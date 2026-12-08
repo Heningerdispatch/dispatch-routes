@@ -1,7 +1,7 @@
 // Shop: pre-use inspections, repair reports and work orders.
 // A work order starts from a crew report, a failed pre-use item, scheduled maintenance (service due) or the office/shop.
 // It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, and the office check.
-import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote, YARD } from './common.js';
 import { groupsCfg, groupOf, groupId, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
@@ -309,7 +309,7 @@ export function woTab(p) {
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
       <input id="woQ" placeholder="Search WO #, unit, problem, person" value="${esc(W.q)}" style="flex:1 1 200px;width:auto"></div>
-    <div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
+    ${workingNowCard()}<div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
     ${shopTimeCard()}
     <details class="card" ${due.length ? 'open' : ''}><summary><b>Scheduled maintenance: service due (${due.length})</b> <span class="small muted">from each unit’s next service date, hours or km</span></summary>
       ${due.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Why</th><th></th></tr></thead><tbody>${due.map(({ a, why, wo }) => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td class="small">${esc(why.join(' · '))}</td>
@@ -522,6 +522,8 @@ export function woSheetHTML(w, blankCk = false) {
     <h2>Parts</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th>Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td>$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}${pos.length ? '' : '<tr><td>&nbsp;</td><td></td><td></td><td></td></tr><tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'}</tbody></table>
     <h2>Record of work</h2>${w.work ? `<p>${esc(w.work.notes)}</p><div class="meta"><div>Tech hours: ${esc(w.work.tech ?? '')}</div><div>${a && a.cat === 'Trucks' ? 'Km' : 'Hours'}: ${esc(w.work.meter ?? '')}</div><div>Back in service: ${esc(w.work.astat)} · ${esc(day(w.work.at))}</div></div>`
       : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Next service', ''], ['', '']])}
+    ${(tl => tl.length ? `<h2>Shop time</h2><table><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hours</th><th>What was done</th></tr></thead><tbody>${tl.map(t => `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : 'running'}</td><td>${(tMs(t) / 36e5).toFixed(2)}</td><td>${esc(t.note || '')}</td></tr>`).join('')}
+      <tr><td colspan="3"><b>Total</b></td><td><b>${(tl.reduce((a, t) => a + tMs(t), 0) / 36e5).toFixed(2)}</b></td><td></td></tr></tbody></table>` : '')(W.times.filter(t => t.woId === w.id).sort((a, b) => a.startMs - b.startMs))}
     ${w.check || blankCk ? checklistHTML(tplKey, w.check) : ''}
     ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Back in service', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`);
 }
@@ -703,6 +705,7 @@ export function fleetDash(p) {
     <div class="sdtiles" style="margin-top:10px">${tile(down.length, 'Out of service', down.length ? 'red' : 'green', 'down')}${tile(defects.length, 'Operating with defects', defects.length ? 'amber' : 'green', 'def')}
       ${tile(back.length, 'Back in service (last 7 days)', back.length ? 'blue' : 'green', 'back')}${tile(due.length, 'Service due', due.length ? 'amber' : 'green', 'due')}${tile(soon.length, 'Registration / insurance due', soon.some(x => x.al.some(y => y[0] === 'red')) ? 'red' : soon.length ? 'amber' : 'green', 'papers')}
       ${tile(open.length, `Open work orders${open.filter(w => w.pri === 'urgent').length ? ` (${open.filter(w => w.pri === 'urgent').length} urgent)` : ''}`, open.some(w => w.pri === 'urgent') ? 'red' : 'blue', 'wo')}${tile(preToday.length, `Pre-use today${defToday.length ? ` · ${defToday.length} with defects` : ''}`, defToday.length ? 'amber' : 'green', 'pre')}</div></div>
+    ${workingNowCard()}
     ${back.length ? `<div class="card" id="fd_back"><h3 style="margin-top:0">✅ Back in service: ready to dispatch</h3><ul class="tclist">${back.map(x => unitRow(x.a, `<span class="tag green">back ${esc(ago(x.at))}</span> <span class="small muted">was ${esc(x.was)} since ${esc(day(x.downAt))}${x.by ? ' · by ' + esc(who(x.by)) : ''}</span>`)).join('')}</ul></div>` : ''}
     <div class="card" id="fd_down"><h3 style="margin-top:0">⛔ Out of service (${down.length})</h3>${down.length ? `<ul class="tclist">${down.map(a => { const ds = downSince(a), ws = woFor(a); return unitRow(a, `<span class="tag ${a.status === 'On Hold' ? 'grey' : 'red'}">${esc(a.status)}</span>${ds ? ` <span class="small muted">since ${esc(day(ds))} (${esc(ago(ds))})</span>` : ''}${ws.map(w => ` <button class="btn sm" type="button" data-wo="${w.id}">${esc(w.no)} · ${esc((WO_ST[w.status] || [w.status])[0])}</button>`).join('')}`); }).join('')}</ul>` : '<p class="muted small" style="margin:0">Everything is in service.</p>'}</div>
     ${defects.length ? `<div class="card" id="fd_def"><h3 style="margin-top:0">⚠️ Operating with defects (${defects.length})</h3><ul class="tclist">${defects.map(a => unitRow(a, woFor(a).map(w => `<button class="btn sm" type="button" data-wo="${w.id}">${esc(w.no)}</button>`).join(' '))).join('')}</ul></div>` : ''}
@@ -729,6 +732,8 @@ const LONG = 10 * 36e5;
 const hm2 = ms => { const m = Math.max(0, Math.round(ms / 6e4)); return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
 const hrsTxt = h => (Math.round(h * 100) / 100).toFixed(2) + ' hrs';
 const tMs = t => (t.endMs || Date.now()) - t.startMs;
+const kmTo = (a, b, c, d) => { const R = 6371, r = x => x * Math.PI / 180, dl = r(c - a), dn = r(d - b), h = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+const offTag = t => t.where && t.where.off ? ` <span class="tag" title="Started ${t.where.km} km from the shop">📍 away ${t.where.km} km</span>` : '';
 export const woHrs = woId => W.times.filter(t => t.woId === woId).reduce((a, t) => a + tMs(t), 0) / 36e5;
 export const assetShopHrs = assetId => W.times.filter(t => t.assetId === assetId).reduce((a, t) => a + tMs(t), 0) / 36e5;
 export const timeFlag = t => !t.endMs ? (Date.now() - t.startMs > LONG ? 'Still running after 10 hrs: forgot to stop?' : '')
@@ -736,7 +741,16 @@ export const timeFlag = t => !t.endMs ? (Date.now() - t.startMs > LONG ? 'Still 
 const canEditTime = () => isOwner(mePerson()) || canCheck() || groupId(mePerson()) === 'shop';
 const myRun = () => W.times.filter(t => t.pid === me() && !t.endMs).sort((a, b) => b.startMs - a.startMs)[0] || null;
 // For the crew home screen.
-export const runningWork = () => { const t = myRun(); return t ? { ...t, long: Date.now() - t.startMs > LONG || new Date(t.startMs).toDateString() !== new Date().toDateString() } : null; };
+export const LATE_HR = 17;   // after 5 pm a running timer gets a reminder
+export const runningWork = () => { const t = myRun(); if (!t) return null; const n = new Date();
+  return { ...t, long: Date.now() - t.startMs > LONG || new Date(t.startMs).toDateString() !== n.toDateString(), late: n.getHours() >= LATE_HR }; };
+// Crew app: once per timer, a pop-up after 5 pm if shop time is still running.
+export function lateReminder() {
+  const t = runningWork(); if (!t || !(t.late || t.long) || $('#woDlg') && $('#woDlg').open) return;
+  const k = 'hl-late-' + t.id + '-' + new Date().toDateString(); try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch (e) {}
+  dlg('Still working?', `<p>It’s after ${LATE_HR > 12 ? LATE_HR - 12 : LATE_HR}:00 pm and your shop time on <b>${esc(t.woNo)} · unit ${esc(t.unit)}</b> is still running (since ${esc(t12(t.startMs))}).</p>`,
+    [{ label: 'Yes, keep it running' }, { label: '■ Stop now', cls: 'danger', run: () => { const w = W.wos.find(x => x.id === t.woId); if (w) { openWO(w.id); setTimeout(() => $('#wtStop') && $('#wtStop').click(), 300); } else stopWork(myRun()); } }]);
+}
 const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const atTime = (dayStr, hm) => { const [y, mo, dd] = dayStr.split('-').map(Number), [h, mi] = hm.split(':').map(Number); return new Date(y, mo - 1, dd, h, mi).getTime(); };
 
@@ -756,7 +770,7 @@ function shopTimeHTML(w, shop) {
   const btn = '';   // Start / Stop is at the top of the work order now (shopTopHTML)
   return `<h3>Shop time${tot ? ` · ${hrsTxt(tot / 36e5)}` : ''}</h3>${btn}
     ${tl.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hrs</th><th></th></tr></thead><tbody>${tl.map(t => { const f = timeFlag(t);
-      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}${t.note ? `<div class="small">📝 ${esc(t.note)}</div>` : ''}</td>
+      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}${offTag(t)}${t.note ? `<div class="small">📝 ${esc(t.note)}</div>` : ''}</td>
         <td>${hrsTxt(tMs(t) / 36e5)}</td><td>${canEditTime() ? `<button class="btn sm" data-wt="${t.id}" type="button">Fix</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="small muted">No shop time on this work order yet.</p>'}
     ${canEditTime() ? '<button class="btn sm" id="wtAdd" type="button">+ Add shop time</button>' : ''}
@@ -766,8 +780,8 @@ function wireShopTime(d, w) {
   const st = $('#wtStart', d); if (st) st.onclick = () => startWork(w);
   const sp = $('#wtStop', d); if (sp) sp.onclick = () => { const t = myRun(); if (!t) return;
     // Stopping: a quick optional note of what they did, kept on the work order's history.
-    dlg('Stop work', `<p>${esc(w.no)} · unit ${esc(w.unit)} · ${hm2(Date.now() - t.startMs)} so far.</p><label class="f" for="wsNote">What did you get done? <span class="small muted">(optional)</span></label><textarea id="wsNote" rows="2" placeholder="e.g. Replaced the hose, still need to bleed the system"></textarea>`,
-      [{ label: 'Keep working', run: () => openWO(w.id) }, { label: '■ Stop', cls: 'danger', run: async () => { const note = $('#wsNote').value.trim();
+    dlg('Stop work', `<p>${esc(w.no)} · unit ${esc(w.unit)} · ${hm2(Date.now() - t.startMs)} so far.</p><label class="f" for="wsNote">What did you get done?</label><textarea id="wsNote" rows="2" placeholder="e.g. Replaced the hose, still need to bleed the system"></textarea>`,
+      [{ label: 'Keep working', run: () => openWO(w.id) }, { label: '■ Stop', cls: 'danger', run: async () => { const note = $('#wsNote').value.trim(); if (note.length < 3) { toast('Write a few words about what you did', 'bad'); $('#wsNote').focus(); return; }
         if (note) { try { await upd(w, { }, `${pn(me())}: ${note}`, true); } catch (e) {} }
         stopWork(t, () => openWO(w.id), note); } }]); };
   $$('[data-wt]', d).forEach(b => b.onclick = () => editTime(W.times.find(t => t.id === b.dataset.wt), w));
@@ -776,12 +790,18 @@ function wireShopTime(d, w) {
 export async function startWork(w, ok) {
   // Safeguard: someone on the time clock should be clocked in before starting shop time (it still doesn't change their pay).
   const ck = (() => { try { return clockInfo(); } catch (e) { return {}; } })();
-  if (!ok && ck.user && !ck.salary && !ck.on) return dlg('You’re not clocked in', `<p>You’re not clocked in on the time clock. Shop time shows where your hours went; your pay comes from the time clock.</p><p class="small muted">Clock in from the bar at the top of the home screen.</p>`,
-    [{ label: 'Cancel', run: () => openWO(w.id) }, { label: 'Start anyway', cls: 'primary', run: () => startWork(w, true) }]);
+  if (!(ok && ok.clockOk) && ck.user && !ck.salary && !ck.on) return dlg('You’re not clocked in', `<p>You’re not clocked in on the time clock. Shop time shows where your hours went; your pay comes from the time clock.</p><p class="small muted">Clock in from the bar at the top of the home screen.</p>`,
+    [{ label: 'Cancel', run: () => openWO(w.id) }, { label: 'Start anyway', cls: 'primary', run: () => startWork(w, { ...(ok || {}), clockOk: true }) }]);
+  // Safeguard: is the phone at the shop? If not (more than ~400 m away), they confirm they're working somewhere else; the entry is marked.
+  let where = ok && ok.where !== undefined ? ok.where : undefined;
+  if (where === undefined) { toast('Checking your location…'); const g = await getGeo(); const km = g ? kmTo(g.lat, g.lon, YARD.lat, YARD.lon) : null;
+    where = g ? { lat: g.lat, lon: g.lon, acc: g.acc, km: Math.round(km * 10) / 10, off: km > 0.4 } : { none: true };
+    if (where.off) return dlg('You’re not at the shop', `<p>Your phone shows you about <b>${where.km} km</b> from the shop.</p><p>Are you working on unit ${esc(w.unit)} somewhere else (a job site, roadside)?</p>`,
+      [{ label: 'Cancel', run: () => openWO(w.id) }, { label: 'Yes, I’m working away from the shop', cls: 'primary', run: () => startWork(w, { where }) }]); }
   const now = Date.now(), run = myRun();
   try {
     if (run) await CX.backend.update('wotime/' + run.id, { endMs: now });
-    const id = CX.backend.newId(), t = { woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [] };
+    const id = CX.backend.newId(), t = { woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [], where };
     await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => x.id !== id && !(run && x.id === run.id)), ...(run ? [{ ...run, endMs: now }] : []), { id, ...t }];
     const ch = {}; if (w.status === 'new') ch.status = 'progress'; if (!w.tech) ch.tech = me();
     if (Object.keys(ch).length) await upd(w, ch, 'Work started by ' + pn(me()), true);
@@ -834,6 +854,11 @@ function editTime(t, w) {
       } }]);
 }
 // Office: shop time to look at (running too long, past midnight, stop time put in after), on the Work orders tab.
+// Office: who's on the clock in the shop right now (live; updates as they start and stop).
+export function workingNowCard() {
+  const run = W.times.filter(t => !t.endMs).sort((a, b) => a.startMs - b.startMs);
+  return `<div class="card"><h3 style="margin-top:0">🔧 In the shop right now ${run.length ? `<span class="tag blue">${run.length}</span>` : ''}</h3>${run.length ? `<ul class="tclist">${run.map(t => `<li><b>${esc(pn(t.pid))}</b> on <button class="link" type="button" data-wo="${t.woId}">${esc(t.woNo)}</button> · unit ${esc(t.unit)} · since ${esc(t12(t.startMs))} <span class="small muted">(${hm2(Date.now() - t.startMs)})</span>${offTag(t)}${timeFlag(t) ? ` <span class="tag amber">⚠️ ${esc(timeFlag(t))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted" style="margin:0">Nobody has shop time running.</p>'}</div>`;
+}
 export function shopTimeCard() {
   const since = Date.now() - 14 * DAY, list = W.times.filter(t => t.startMs >= since).sort((a, b) => (!!timeFlag(b) - !!timeFlag(a)) || b.startMs - a.startMs), flagged = list.filter(t => timeFlag(t));
   const byP = {}; list.forEach(t => { byP[t.pid] = (byP[t.pid] || 0) + tMs(t); });
