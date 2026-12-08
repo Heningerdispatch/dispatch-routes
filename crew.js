@@ -154,7 +154,7 @@ function watchVisits() {
   let lastFlags = null;
   flagUnsub = backend.watchList('photoflags', [['eventId', '==', want]], fs => {
     S.pflags = Object.fromEntries(fs.map(f => [f.id, f]));
-    const sig = JSON.stringify(fs.map(f => [f.id, f.before, f.after]).sort());
+    const sig = JSON.stringify(fs.map(f => [f.id, ...PHOTO_SLOTS.map(([k]) => f[k])]).sort());
     if (sig !== lastFlags) { lastFlags = sig; if (S.route) render(); }
   }, () => {});
   S.unsubs.push(() => { if (visitUnsub) visitUnsub(); visitUnsub = null; visitFor = null; if (flagUnsub) flagUnsub(); flagUnsub = null; });
@@ -753,9 +753,9 @@ function stopHTML(s, vs, open, next, checks) {
   let act = '';
   if (mine) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
-    const needPh = checks ? 0 : Math.max(0, 2 - photoCount(mine)), md = meltDraft(mine.id);
+    const needPh = checks ? 0 : Math.max(0, PHOTO_SLOTS.length - photoCount(mine)), md = meltDraft(mine.id);
     const fOk = flhaDone(mine.flha);
-    const block = !fOk ? (flhaOk(mine.flha) ? 'Everyone signs the FLHA' : 'Fill out the FLHA first') : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === 2 ? '2 photos' : '1 more photo'}` : '';
+    const block = !fOk ? (flhaOk(mine.flha) ? 'Everyone signs the FLHA' : 'Fill out the FLHA first') : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === PHOTO_SLOTS.length ? needPh + ' photos' : needPh === 1 ? '1 more photo' : needPh + ' more photos'}` : '';
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
       ${flhaBlock(mine)}
       ${checks ? '' : photosHTML(mine, true)}
@@ -813,10 +813,27 @@ function wireStops(stops, vOf, open) {
       setTimeout(() => { const nx = $('li.drivenext') || $('li.stop.next'); if (nx) nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 400);
     });
     const cx = li.querySelector('[data-cancel]');
-    if (cx) twoTap(cx, 'Tap again to cancel this visit', () => save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: me })));
+    // Cancelling right after starting is a quick two-tap. After 5 minutes on site it needs a reason, so a site can't be left without its photos unexplained.
+    if (cx) { let armed = 0; const was = cx.textContent;
+      cx.onclick = () => { const v = (S.visits || []).find(x => x.id === mine.id) || mine;
+        if (Date.now() - v.startMs >= 5 * 60e3) return cancelWhy(path, s.site.name);
+        if (Date.now() - armed > 4000) { armed = Date.now(); cx.textContent = 'Tap again to cancel this visit'; setTimeout(() => { if (cx.isConnected) cx.textContent = was; }, 4000); return; }
+        save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: me })); }; }
   });
 }
 
+function cancelWhy(path, name) {
+  const d = document.createElement('dialog'); d.className = 'podlg';
+  const R = ['Wrong site (started by mistake)', 'Site blocked / can’t get in', 'Client or office said not needed', 'Equipment broke down', 'Other'];
+  d.innerHTML = `<div class="dh">Cancel the visit at ${esc(name)}?</div><div class="db"><p class="small">You’ve been on site a while. The office will see this visit as cancelled (no photos), with your reason.</p>
+    ${R.map((r, i) => `<label class="chk" style="display:flex;margin:6px 0"><input type="radio" name="cw" value="${i}"> ${esc(r)}</label>`).join('')}<textarea id="cwN" rows="2" placeholder="Anything the office should know"></textarea></div>
+    <div class="df"><button class="btn" type="button" data-x>Keep working here</button><button class="btn danger" type="button" data-ok>Cancel visit</button></div>`;
+  document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove());
+  d.querySelector('[data-x]').onclick = () => d.close();
+  d.querySelector('[data-ok]').onclick = () => { const i = (d.querySelector('[name="cw"]:checked') || {}).value, note = d.querySelector('#cwN').value.trim();
+    if (i == null) return toast('Pick a reason', 'bad'); if (+i === R.length - 1 && !note) return toast('Say what happened', 'bad');
+    save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: myId(), cancelWhy: R[+i] + (note ? ': ' + note : '') })); d.close(); toast('Visit cancelled'); };
+}
 async function startVisit(s, vs) {
   const btn = $(`li.stop[data-site="${CSS.escape(s.siteId)}"] [data-start]`);
   if (btn) { btn.disabled = true; btn.textContent = 'Starting… getting your location'; }

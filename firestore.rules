@@ -89,14 +89,14 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'crew', 'by', 'at']));
     }
 
-    // Before / after photos (small JPEGs, max 2 per visit). Crews add or retake them on their route while the snow event runs.
+    // Site photos (small JPEGs, 4 per visit: before, after, p3, p4). Crews add or retake them on their route while the snow event runs.
     match /photos/{id} {
       allow read: if isCrew();
       allow delete: if isAdmin();
       allow create, update: if isAdmin() || (isCrew()
         && request.resource.data.by == me()
         && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
-        && request.resource.data.slot in ['before', 'after']
+        && request.resource.data.slot in ['before', 'after', 'p3', 'p4']
         && request.resource.data.img is string && request.resource.data.img.size() < 700000
         && request.resource.data.keys().hasOnly(['visitId', 'eventId', 'routeId', 'siteId', 'slot', 'img', 'by', 'at']));
     }
@@ -107,7 +107,7 @@ service cloud.firestore {
       allow create, update: if isAdmin() || (isCrew()
         && request.resource.data.by == me()
         && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
-        && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'by', 'before', 'after']));
+        && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'by', 'before', 'after', 'p3', 'p4']));
     }
 
     // FLHA signatures (small pictures), kept apart from the visit so phones watching a route don't download them.
@@ -134,7 +134,7 @@ service cloud.firestore {
         && resource.data.status == 'open'
         && request.resource.data.status in ['open', 'done', 'cancelled']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo', 'melt', 'flha'])
+             .hasOnly(['status', 'crew', 'addrTicks', 'nfMs', 'endMs', 'endSrv', 'endBy', 'endGeo', 'melt', 'flha', 'cancelWhy'])
         && (request.resource.data.status == 'open' || request.resource.data.endBy == me()));
     }
 

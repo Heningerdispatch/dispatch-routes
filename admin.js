@@ -424,6 +424,7 @@ function routeStats(r, vis, ev) {
   const short = all.filter(v => v.status === 'done' && v.endMs - v.startMs < SHORT_MS).length; if (short) flags.push(['amber', `${short} under 5 min`]);
   const nogps = all.filter(v => v.status === 'done' && (!v.startGeo || !v.endGeo)).length; if (nogps) flags.push(['amber', `${nogps} no GPS`]);
   const far = all.filter(v => { const s = S.sites[v.siteId]; const d = metres(s, v.startGeo); return d != null && d > FAR_M; }).length; if (far) flags.push(['amber', `${far} started far from site`]);
+  vis.filter(v => v.routeId === r.id && v.status === 'cancelled' && v.cancelWhy).forEach(v => flags.push(['red', `Cancelled at ${(S.sites[v.siteId] || {}).name || 'a site'}: ${v.cancelWhy}`]));
   const nextS = stops.find(s => !vOf(s).some(v => v.status === 'done') && !(open && open.siteId === s.siteId));
   return { list, stops, vOf, all, open, done, last, latest, flags, nextS };
 }
