@@ -655,3 +655,7 @@ body.app-office .hdseg .on { background: #fff; color: #17324f } body.app-crew .h
 tr.asgrp th { background: var(--bg2, #f3f5f8); font-size: .95rem }
 @media (max-width: 600px) { .ascats { grid-template-columns: 1fr 1fr; gap: 6px } .ascat { padding: 10px } }
 
+
+/* PO sent back by accounting */
+.pobk { border-left: 5px solid var(--st-rd, #a61b1b); background: color-mix(in srgb, var(--st-rdb, #fde4e3) 60%, var(--panel)) }
+.pobkrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line) }

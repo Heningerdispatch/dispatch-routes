@@ -119,6 +119,7 @@ export function myDayTab(p) {
   const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
   ${disp}
+  ${X.alerts ? X.alerts() : ''}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
   <div class="card"><h3 style="margin-top:0">Needs you</h3>${flags.length ? `<div class="sdtiles">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:0">Nothing waiting on you right now. 👍</p>'}</div>
   ${(() => { const nw = M.inbox.filter(a => !a.done && !a.seenAt); return nw.length ? `<div class="banner warn mdnew">${nw.map(a => `<div class="row" style="gap:8px;justify-content:space-between;flex-wrap:nowrap"><div>📌 <b>New task from ${esc(X.pname(a.by).split(' ')[0])}:</b> ${esc(a.t)}${a.due ? ` <span class="small">· by ${esc(dLong(a.due))}</span>` : ''}${a.note ? `<div class="small">${esc(a.note)}</div>` : ''}</div><button class="btn sm primary" type="button" data-seen="${a.id}">Got it</button></div>`).join('')}</div>` : ''; })()}
@@ -149,6 +150,7 @@ export function myDayTab(p) {
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${(pins.length ? pins : X.defaultPins()).map(k => { const t = tabs.find(x => x[0] === k); return t ? `<button class="btn" type="button" data-go="${esc(k)}">${esc(t[1])}</button>` : ''; }).join('')}</div></div>`;
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
+  if (X.wireAlerts) X.wireAlerts(p);
   $('#tkAdd', p).onclick = () => taskForm(null);
   $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
   $$('[data-at]', p).forEach(c => c.onchange = async () => { if (c.checked) { const li = c.closest('li'); if (li) li.classList.add('filing'); toast('✅ Done: filed under Completed'); } try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now(), seenAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });

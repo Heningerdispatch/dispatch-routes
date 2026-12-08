@@ -25,7 +25,26 @@ export const poTotals = po => { if (po.amt != null && po.amt !== '') { const a =
 export const poDesc = po => po.desc || (po.lines || []).map(l => l.desc).filter(Boolean).join(', ');
 const finalAmt = po => po.recv && po.recv.amount != null ? +po.recv.amount : poTotals(po).total;
 const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return po.back && po.status === 'received' ? '<span class="tag red">Sent back to fix</span>' : `<span class="tag ${c}">${esc(l)}</span>`; };
-export const poBackMine = () => (X ? X.pos : []).filter(p => p.back && p.status === 'received' && p.by === me()).length;
+export const poBackList = () => (X ? X.pos : []).filter(p => p.back && p.status === 'received' && p.by === me()).sort((a, b) => (b.back.at || 0) - (a.back.at || 0));
+export const poBackMine = () => poBackList().length;
+// Red card listing the POs accounting sent back to me (My day, PO dashboard, crew Home). Wire it with wirePoBack.
+export function poBackHTML() {
+  const L = poBackList(); if (!L.length) return '';
+  return `<div class="card pobk"><h3 style="margin:0 0 4px">↩ ${L.length === 1 ? 'A PO was' : L.length + ' POs were'} sent back to you by accounting</h3><p class="small muted" style="margin:0 0 6px">Fix each one (add the receipt with 📷, or Change), then tap <b>Fixed: back to accounting</b>.</p>
+    ${L.map(p => `<div class="pobkrow"><div><b>${esc(p.no)}</b> · ${esc(p.vendor || '')} · ${money(finalAmt(p))}<div class="small"><b>Why:</b> ${esc(p.back.note || '')}</div><div class="small muted">${esc(CX.pname ? (CX.pname(p.back.by) || '').split(' ')[0] : '')} · ${esc(day(p.back.at))} ${esc(t12(p.back.at))}</div></div><button class="btn sm primary" type="button" data-pobk="${p.id}">Open</button></div>`).join('')}</div>`;
+}
+export const wirePoBack = root => $$('[data-pobk]', root).forEach(b => b.onclick = () => openPO(b.dataset.pobk));
+// Pop-up the first time this phone/computer sees a PO sent back to me.
+function backPopup() {
+  let seen = {}; try { seen = JSON.parse(localStorage.getItem('hl-poback-seen') || '{}'); } catch (e) {}
+  const L = poBackList().filter(p => !seen[p.id + '_' + (p.back.at || 0)]); if (!L.length || document.querySelector('.remov.pobkpop')) return;
+  L.forEach(p => { seen[p.id + '_' + (p.back.at || 0)] = 1; }); try { localStorage.setItem('hl-poback-seen', JSON.stringify(seen)); } catch (e) {}
+  const ov = document.createElement('div'); ov.className = 'remov pobkpop';
+  ov.innerHTML = `<div class="remcard" style="text-align:left"><h3 style="margin-top:0">↩ Accounting sent back ${L.length === 1 ? 'a PO' : L.length + ' POs'}</h3>${L.map(p => `<p style="margin:6px 0"><b>${esc(p.no)}</b> · ${esc(p.vendor || '')}<br><span class="small"><b>Why:</b> ${esc(p.back.note || '')}</span></p>`).join('')}
+    <div class="row" style="gap:8px;justify-content:flex-end;margin-top:12px"><button class="btn" type="button" data-pb="later">Later</button><button class="btn primary" type="button" data-pb="open">Open ${esc(L[0].no)}</button></div></div>`;
+  document.body.appendChild(ov);
+  ov.onclick = e => { const b = e.target.closest('[data-pb]'); if (!b) return; ov.remove(); if (b.dataset.pb === 'open') openPO(L[0].id); };
+}
 export const poPhotos = async po => (await Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])).filter(p => p && p.img).map(p => p.img);
 
 const X = { pos: [], vendors: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', pm: {} };
@@ -56,7 +75,7 @@ let poUnsub = [], subFor = null;
 function resub() {
   const all = myGroup().poAll || myGroup().limit !== 0, key = all ? 'all' : 'mine';
   if (key === subFor) return; subFor = key; poUnsub.forEach(u => u()); poUnsub = [];
-  const cb = ps => { X.pos = ps.sort((a, b) => (b.at || 0) - (a.at || 0)); CX.changed && CX.changed(); const ae = document.activeElement; if ($('#poDlg') && $('#poDlg').open && X.view && !(ae && ae.id === 'poQ')) X.view(); };
+  const cb = ps => { X.pos = ps.sort((a, b) => (b.at || 0) - (a.at || 0)); CX.changed && CX.changed(); setTimeout(backPopup, 400); const ae = document.activeElement; if ($('#poDlg') && $('#poDlg').open && X.view && !(ae && ae.id === 'poQ')) X.view(); };
   poUnsub.push(CX.backend.watchList('pos', all ? [['at', '>=', Date.now() - 400 * DAY]] : [['by', '==', me()]], cb, e => toast(errText(e), 'bad')));
 }
 export function stopPO() { X.unsubs.forEach(u => { try { u(); } catch (e) {} }); X.unsubs = []; poUnsub.forEach(u => u()); poUnsub = []; subFor = null; }
@@ -415,7 +434,7 @@ export function poDash(p) {
   const tile = (k, n, l, c, amt) => `<button type="button" class="sdtile ${n ? c : 'green'} ${PD.show === k ? 'on' : ''}" data-pds="${k}"><b>${n}</b><span>${esc(l)}${amt != null && n ? ' · ' + money(amt) : ''}</span></button>`;
   const shown = PD.show ? (FLAGS.find(f => f[0] === PD.show) ? all.filter(FLAGS.find(f => f[0] === PD.show)[2]) : all.filter(x => stepOf(PD.show, x))) : null;
   const bar = (list) => { const max = Math.max(1, ...list.map(([, v]) => v.amt)); return list.slice(0, 8).map(([k, v]) => `<div class="pdbar"><span class="pdl">${esc(k)}</span><span class="pdb"><i style="width:${Math.max(2, v.amt / max * 100)}%"></i></span><span class="pdv">${money(v.amt)}<small> · ${v.n}</small></span></div>`).join('') || '<p class="muted small">None.</p>'; };
-  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Purchasing dashboard</h2><p class="small muted" style="margin:2px 0 0">Spend, what’s waiting at each step, and POs that need fixing.</p></div>
+  p.innerHTML = `${poBackHTML()}<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Purchasing dashboard</h2><p class="small muted" style="margin:2px 0 0">Spend, what’s waiting at each step, and POs that need fixing.</p></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="pdP" style="width:auto">${[['month', 'This month'], ['last', 'Last month'], ['ytd', 'Year to date'], ['m12', 'Last 12 months'], ['lastyr', 'Last year'], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${PD.per === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         ${PD.per === 'custom' ? `<input type="date" id="pdF" value="${esc(from)}" style="width:auto"><input type="date" id="pdT" value="${esc(to)}" style="width:auto">` : ''}<button class="btn sm primary" type="button" id="pdRep">🖨 Purchasing report</button><button class="btn sm" type="button" id="pdNew">+ New PO</button></div></div>
     <div class="sdtiles" style="margin-top:10px"><div class="sdtile"><b>${money(spend)}</b><span>Spent · ${esc(lbl)} · ${rows.length} PO${rows.length === 1 ? '' : 's'}</span></div>
@@ -427,6 +446,7 @@ export function poDash(p) {
     <div class="tscroll" style="margin-top:6px"><table class="t"><thead><tr><th>PO</th><th>Date</th><th>Vendor</th><th>By</th><th>Category</th><th>Job</th><th>Unit</th><th class="n">Amount</th><th></th></tr></thead><tbody>
     ${shown.map(x => `<tr><td><button class="link" type="button" data-po="${x.id}"><b>${esc(x.no)}</b></button></td><td>${esc(day(x.at))}</td><td>${esc(x.vendor)}</td><td>${esc(pn(x.by))}</td><td>${esc(x.cat || '')}</td><td>${esc(jobTxt(x))}</td><td>${esc(x.unit || '')}</td><td class="n">${money(finalAmt(x))}</td><td>${FLAGS.find(f => f[0] === PD.show) && PD.show !== 'receipt' && PD.show !== 'diff' ? `<button class="btn sm" type="button" data-pda="${x.id}">Allocate</button>` : PD.show === 'receipt' ? `<button class="btn sm" type="button" data-pdph="${x.id}">📷 Add</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="9" class="muted">None. 👍</td></tr>'}</tbody></table></div></div>` : ''}
   <div class="card"><h3 style="margin-top:0">Spend · ${esc(lbl)}</h3><div class="pdgrid">${BYS.filter(([l]) => l !== 'Unit').map(([l, f]) => `<div><h4 style="margin:4px 0">${esc(l)}</h4>${bar(groupSum(rows, f))}</div>`).join('')}</div></div>`;
+  wirePoBack(p);
   $('#pdP', p).onchange = e => { PD.per = e.target.value; CX.draw(); };
   const f = $('#pdF', p), t = $('#pdT', p); if (f) f.onchange = () => { PD.from = f.value; CX.draw(); }; if (t) t.onchange = () => { PD.to = t.value; CX.draw(); };
   $$('[data-pds]', p).forEach(b => b.onclick = () => { PD.show = PD.show === b.dataset.pds ? '' : b.dataset.pds; CX.draw(); setTimeout(() => { const el = $('#pdList'); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, 30); });

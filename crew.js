@@ -13,7 +13,7 @@ import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
 import { startCrewHome, showHome, showAddr, showProfile, showHospitals } from './crewhome.js';
 import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
-import { startPO, crewPOs, poBadge } from './purchasing.js';
+import { startPO, crewPOs, poBadge, poBackHTML, wirePoBack } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
 import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp } from './workorders.js';
@@ -118,7 +118,7 @@ function startWatches() {
   S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, shopHrs: assetShopHrs, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
-    changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; } }));
+    changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; if (view === 'home' && S.user) { const k = poBackHTML(); if (k !== lastBack) { lastBack = k; showHome(); } } } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
   S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
   S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));
@@ -126,7 +126,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork, late: lateReminder }));
+    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => CAN.po ? poBackHTML() : '', wirePoBack }));
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
@@ -537,6 +537,7 @@ function crewMods() {
   $('#poBtn').hidden = $('#eqBtn').hidden = true;   // these live on the home screen now
   const sf = CAN.sf; $('#incBtn').hidden = $('#docBtn').hidden = true; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
+let lastBack = '';
 function render() {
   if ($('#cwho') && S.ident) $('#cwho').innerHTML = whoHTML(personName(myId()));
   crewMods();

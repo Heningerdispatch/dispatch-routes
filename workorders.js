@@ -516,28 +516,36 @@ export function printSheet(w, blankTpl) {
     const tpl = MAINT[blankTpl];
     return printWin(tpl.name, head(tpl.name, 'Fill in by hand, or do it in the app: Work order → Fill out checklist')
       + formTable([['Work order #', ''], ['Unit #', ''], ['Date of inspection', ''], ['Inspected by', ''], ['Hours', ''], ['Odometer', ''], ['Serial / VIN', ''], ['Target date for repairs', '']])
-      + checklistHTML(blankTpl, null) + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
+      + `<div class="ckc">${checklistHTML(blankTpl, null)}</div>` + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
       + formTable([['Back in service date', ''], ['Operational status', ''], ['Mechanic', ''], ['Signature', '']]));
   }
-  printWin(w.no, woSheetHTML(w, true));
+  printWin(w.no, woSheetHTML(w));
 }
 // One work order on its own page(s): problem, repairs, parts, record of work, checklist (blank boxes if not done yet when blankCk), sign-off.
 export function woSheetHTML(w, blankCk = false) {
-  const a = assetById(w.assetId), pos = allPOs().filter(p => p.woId === w.id), tplKey = (w.check && w.check.tpl) || maintFor(a);
-  return (head(`Work order ${w.no}`, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · ${esc((WO_ST[w.status] || [w.status])[0])}`)
-    + formTable([['Kind', esc(KIND[w.kind] || w.kind || '')], ['Priority', esc((PRI[w.pri] || [''])[0])], ['From', esc(SRC[w.src] || w.src || '')], ['Opened', `${esc(day(w.at))} by ${esc(pn(w.by))}`],
-        ['Assigned to', esc(w.tech ? pn(w.tech) : '')], ['Target date', esc(w.due ? day(ymdMs(w.due)) : '')], ['Serial / VIN', esc(a && a.vin || '')], ['Plate', esc(a && a.plate || '')],
-        [a && a.cat === 'Trucks' ? 'Odometer' : 'Hours', esc((a && (a.cat === 'Trucks' ? (a.odo ?? a.meter) : (a.hours ?? a.meter))) ?? '')]])
-    + `    <h2>${esc(w.title || 'Problem')}</h2><p style="white-space:pre-wrap">${esc(w.desc || '')}</p>
-    <h2>Repairs</h2><table><tbody>${[...(w.repairs || []), ...Array(Math.max(0, 4 - (w.repairs || []).length)).fill(null)].map(r => `<tr><td class="r">${r && r.done ? '✓' : '☐'}</td><td>${r ? esc(r.t) : '&nbsp;'}</td></tr>`).join('')}</tbody></table>
-    <h2>Parts</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th>Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td>$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}${pos.length ? '' : '<tr><td>&nbsp;</td><td></td><td></td><td></td></tr><tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'}</tbody></table>
+  const a = assetById(w.assetId), pos = allPOs().filter(p => p.woId === w.id), tplKey = (w.check && w.check.tpl) || maintFor(a), truck = a && a.cat === 'Trucks';
+  const stc = { new: 'amber', progress: 'blue', parts: 'amber', done: 'green', closed: 'grey', cancelled: 'grey' }[w.status] || 'grey', pc = { urgent: 'red', high: 'amber' }[w.pri] || 'grey';
+  const tl = W.times.filter(t => t.woId === w.id).sort((x, y) => x.startMs - y.startMs), reps = w.repairs || [];
+  const insp = w.inspId ? W.insp.find(x => x.id === w.inspId) : null;
+  return head(`Work order ${w.no}`, `${esc(KIND[w.kind] || 'Work order')} · ${esc(SRC[w.src] || '')}${w.inspNo ? ' · from inspection ' + esc(w.inspNo) : ''}`)
+    + `<div class="sumbar"><div><span>Unit</span><b>${esc(w.unit || '')}</b><div class="muted">${esc(a ? assetLabel(a) : '')}</div></div>
+      <div><span>Status</span><span class="pill ${stc}">${esc((WO_ST[w.status] || [w.status])[0])}</span></div>
+      <div><span>Priority</span><span class="pill ${pc}">${esc((PRI[w.pri] || ['Normal'])[0])}</span></div>
+      <div><span>Opened</span><b style="font-size:12px">${esc(day(w.at))}</b><div class="muted">by ${esc(pn(w.by))}</div></div></div>
+    <div class="info"><div><span>Assigned to</span>${esc(w.tech ? pn(w.tech) : '–')}</div><div><span>Target date</span>${esc(w.due ? day(ymdMs(w.due)) : '–')}</div><div><span>${truck ? 'Odometer' : 'Hours'}</span>${esc((a && (truck ? (a.odo ?? a.meter) : (a.hours ?? a.meter))) ?? '–')}</div>
+      <div><span>Serial / VIN</span>${esc(a && a.vin || '–')}</div><div><span>Plate</span>${esc(a && a.plate || '–')}</div><div><span>Where</span>${esc(w.where === 'field' ? 'Field repair' : w.where === 'shop' ? 'Shop repair' : '–')}</div></div>
+    <h2>Problem</h2><p style="margin:4px 0"><b>${esc(w.title || '')}</b></p>${w.desc && w.desc !== w.title ? `<p class="pre" style="margin:2px 0">${esc(w.desc)}</p>` : ''}
+    <h2>Repairs</h2><table><tbody>${[...reps, ...Array(Math.max(0, (reps.length ? 1 : 3))).fill(null)].map(r => `<tr><td class="r">${r && r.done ? '✓' : '☐'}</td><td>${r ? esc(r.t) + (r.from ? ` <span class="muted">(${esc(r.from)})</span>` : '') : '&nbsp;'}</td></tr>`).join('')}</tbody></table>
+    ${pos.length ? `<h2>Parts ordered</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th class="n">Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td class="n">$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}</tbody></table>` : ''}
     ${woPartsPrint(w)}
-    <h2>Record of work</h2>${w.work ? `<p>${esc(w.work.notes)}</p><div class="meta"><div>Tech hours: ${esc(w.work.tech ?? '')}</div><div>${a && a.cat === 'Trucks' ? 'Km' : 'Hours'}: ${esc(w.work.meter ?? '')}</div><div>Back in service: ${esc(w.work.astat)} · ${esc(day(w.work.at))}</div></div>`
-      : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Next service', ''], ['', '']])}
-    ${(tl => tl.length ? `<h2>Shop time</h2><table><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hours</th><th>What was done</th></tr></thead><tbody>${tl.map(t => `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : 'running'}</td><td>${(tMs(t) / 36e5).toFixed(2)}</td><td>${esc(t.note || '')}</td></tr>`).join('')}
-      <tr><td colspan="3"><b>Total</b></td><td><b>${(tl.reduce((a, t) => a + tMs(t), 0) / 36e5).toFixed(2)}</b></td><td></td></tr></tbody></table>` : '')(W.times.filter(t => t.woId === w.id).sort((a, b) => a.startMs - b.startMs))}
-    ${w.check || blankCk ? checklistHTML(tplKey, w.check) : ''}
-    ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Back in service', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`);
+    ${tl.length ? `<h2>Shop time</h2><table><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th class="n">Hours</th><th>What was done</th></tr></thead><tbody>${tl.map(t => `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : 'running'}</td><td class="n">${(tMs(t) / 36e5).toFixed(2)}</td><td>${esc(t.note || '')}</td></tr>`).join('')}
+      <tr><th colspan="3">Total</th><th class="n">${(tl.reduce((x, t) => x + tMs(t), 0) / 36e5).toFixed(2)}</th><th></th></tr></tbody></table>` : ''}
+    <h2>Record of work</h2>${w.work ? `<p class="pre" style="margin:4px 0">${esc(w.work.notes || '')}</p><div class="info"><div><span>Tech hours</span>${esc(w.work.tech ?? '–')}</div><div><span>${truck ? 'Km' : 'Hours'} at finish</span>${esc(w.work.meter ?? '–')}</div><div><span>Back in service as</span>${esc(w.work.astat || '')}</div>
+        <div><span>Finished</span>${esc(day(w.work.at))}</div><div><span>Next service</span>${esc(w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '–')}</div><div><span>Next at</span>${esc(w.work.nextHrs ?? w.work.nextKm ?? '–')}</div></div>`
+      : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Back in service as', ''], ['Next service', '']])}
+    ${insp ? `<h2>From maintenance inspection ${esc(inspNoOf(insp))}</h2><p style="margin:4px 0">${esc(day(insp.at))} by ${esc(pn(insp.by))}. Items rated A or B: ${inspItems(insp).filter(i => i.v === 'A' || i.v === 'B').map(i => `<b>${i.v}</b> ${esc(i.t)}`).join(' · ') || 'none'}.</p>` : ''}
+    ${w.check ? `<div class="ckc">${checklistHTML(tplKey, w.check)}</div>` : ''}
+    ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Date', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`;
 }
 function printPreuseBlank() {
   printWin('Pre-use inspection', head('Pre-use inspection', 'Fill in by hand, or do it in the crew app') + formTable([['Unit #', ''], ['Date', ''], ['Operator', ''], ['Job / location', ''], ['Hours', ''], ['Odometer', '']]) + `
@@ -972,7 +980,9 @@ export function viewInsp(id) {
     ${x.notes ? `<p><b>Notes:</b> ${esc(x.notes)}</p>` : ''}
     ${x.woNo ? `<p>Work order: <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button></p>` : ''}
     <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
-    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))} · unit ${esc(x.unit)} · ${esc(day(x.at))} · ${esc(pn(x.by))}`) + formTable([['Unit', esc(x.unit)], ['Inspected by', esc(pn(x.by))], ['Date', esc(day(x.at))], ['Hours / km', esc(x.meter ?? '')], ['Work order', esc(x.woNo || '')], ['', '']]) + checklistHTML(x.tpl, { r: x.r, misc: x.misc }) + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '')) },
+    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
+        <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
+        <div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc })}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + formTable([['Inspector signature', ''], ['Date', '']])) },
       ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspForm(id) }] : []),
       ...(x.status === 'done' && bad.length && !x.woId && shop ? [{ label: `🔧 Create work order (${bad.length} repair${bad.length > 1 ? 's' : ''})`, cls: 'primary', run: () => inspToWO(x, bad) }] : []),
       ...(isOwner(mePerson()) || canCheck() ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async () => { try { await CX.backend.del('minsp/' + id); W.insp = W.insp.filter(y => y.id !== id); toast('Deleted'); $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }] : [])]);
