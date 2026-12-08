@@ -83,8 +83,12 @@ export function invTab(p) {
       ${list.map(x => `<tr data-iv="${x.id}" style="cursor:pointer"><td>${esc(x.partNo || '')}</td><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.cat || '')}</div></td><td>${esc(x.loc || '')}</td>
         <td style="text-align:right"><b>${num(x.qty)}</b> ${esc(uomShort(x))} ${+x.min > 0 && (+x.qty || 0) <= +x.min ? '<span class="tag red">low</span>' : ''}</td><td style="text-align:right">${x.min ? num(x.min) : ''}</td><td style="text-align:right">${money(x.cost)}</td><td style="text-align:right">${money(Math.max(0, +x.qty || 0) * (+x.cost || 0))}</td></tr>`).join('')}</tbody></table></div>`
       : `<p class="muted">${all.length ? 'Nothing matches.' : 'No items yet. Tap <b>+ Add item</b>, or open a received PO and tap <b>📦 Put into inventory</b>.'}</p>`}</div>
-    <div class="card"><h3 style="margin-top:0">Latest movements</h3>${txTable(I.tx.slice().sort((a, b) => b.at - a.at).slice(0, 25), true)}</div>`;
+    <div class="card"><h3 style="margin-top:0">Latest movements</h3>${txTable(I.tx.slice().sort((a, b) => b.at - a.at).slice(0, 25), true)}</div>
+    ${I.ctx.owner && I.ctx.owner() && (I.items.length || I.tx.length) ? '<p style="text-align:right"><button class="btn sm danger" id="ivWipe" type="button">Clear all inventory and start over</button></p>' : ''}`;
   $('#ivAdd', p).onclick = () => itemForm(null);
+  if ($('#ivWipe', p)) $('#ivWipe', p).onclick = () => dlg('Clear all inventory?', `<p>This deletes <b>all ${I.items.length} items</b> and <b>all ${I.tx.length} movements</b> for good, including parts put on work orders (they come off those work orders).</p>
+    <p class="small muted">Received POs that were put into stock can be put in again. Nothing else changes: POs, work orders and assets stay.</p><label class="f" for="ivWc">Type CLEAR to confirm</label><input id="ivWc" autocomplete="off">`,
+    [{ label: 'Cancel' }, { label: 'Clear all', cls: 'danger', run: async d => { if ($('#ivWc').value.trim().toUpperCase() !== 'CLEAR') return toast('Type CLEAR to confirm', 'bad'); d.close(); await delItems(I.items.slice(), true); } }]);
   $('#ivIn', p).onclick = () => receiveForm();
   $('#ivOut', p).onclick = () => useForm({});
   $('#ivCount', p).onclick = () => countForm();
@@ -111,7 +115,7 @@ export function itemView(id) {
   dlg(x.name, `<p class="small muted" style="margin-top:0">${esc([x.partNo, x.cat, x.loc, x.vendor && 'from ' + x.vendor].filter(Boolean).join(' · '))}</p>
     <div class="astiles"><div class="astile"><b>${num(x.qty)}</b><span>${esc(uomShort(x))} on hand</span></div><div class="astile"><b>${x.min ? num(x.min) : '–'}</b><span>Minimum</span></div><div class="astile"><b>${money(x.cost)}</b><span>Average cost</span></div></div>
     <h3>History</h3>${txTable(L, false)}`,
-    [{ label: 'Close' }, { label: 'Edit', run: () => itemForm(x) }, { label: '🔢 Count', run: () => countOne(x) }, { label: '📤 Take out', run: () => useForm({ itemId: x.id }) }, { label: '📥 Receive', cls: 'primary', run: () => receiveForm({ itemId: x.id }) }]);
+    [{ label: 'Close' }, ...(I.ctx.canDelete && I.ctx.canDelete() ? [{ label: '🗑 Delete', cls: 'danger', two: 'Tap again: deletes the item and all its movements', run: () => delItems([x]) }] : []), { label: '✎ Edit', run: () => itemForm(x) }, { label: '🔢 Count', run: () => countOne(x) }, { label: '📤 Take out', run: () => useForm({ itemId: x.id }) }, { label: '📥 Receive', cls: 'primary', run: () => receiveForm({ itemId: x.id }) }]);
 }
 function itemForm(x, after) {
   const isNew = !x; x = x || { uom: 'each', loc: 'Shop', cat: 'Parts', min: '' };
@@ -178,6 +182,18 @@ export function useForm(pre = {}, back) {
       sel.innerHTML = `<option value="">No work order</option>${wos.map(w => `<option value="${esc(w.id)}">${esc(w.no)} · ${esc(w.unit || '')} · ${esc((w.title || '').slice(0, 50))}</option>`).join('')}`;
       sel.onchange = () => { const w = wos.find(x => x.id === sel.value); if (w && w.unit) { $('#usU').value = w.unit; wirePick('usU'); } }; }).catch(() => { const sel = $('#usW'); if (sel) sel.innerHTML = '<option value="">No work order</option>'; }); }
   const h = () => { const it = I.items.find(x => x.id === $('#usI').value); $('#usH').textContent = it ? `${num(it.qty)} ${uomShort(it)} on hand${it.loc ? ' · ' + it.loc : ''}` : ''; $$('[data-uq]').forEach(e => { e.textContent = it ? '(' + uomShort(it) + ')' : ''; }); }; $('#usI').onchange = h; h();
+}
+// Delete items for good, with every movement on them (so counts and work order parts come off too). POs they came from can be put into stock again.
+async function delItems(items, all) {
+  const be = I.ctx.backend, ids = new Set(items.map(x => x.id)), txs = I.tx.filter(t => all || ids.has(t.itemId)), pos = [...new Set(txs.map(t => t.poId).filter(Boolean))];
+  toast('Deleting…');
+  try {
+    for (const t of txs) if (t.id) await be.del('invtx/' + t.id);
+    for (const x of items) await be.del('inv/' + x.id);
+    for (const id of pos) await be.update('pos/' + id, { invAt: null }).catch(() => {});
+    I.tx = I.tx.filter(t => !txs.includes(t)); I.items = I.items.filter(x => !ids.has(x.id));
+    toast(all ? 'Inventory cleared' : `${items[0].name} deleted`); const d = $('#invDlg'); if (d && d.open) d.close(); I.ctx.redraw && I.ctx.redraw();
+  } catch (e) { toast(errText(e), 'bad'); }
 }
 // Put unused parts back.
 export function returnForm(t, back) {
