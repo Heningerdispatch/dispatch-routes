@@ -619,3 +619,18 @@ header.top .hdswitch[hidden] { display: none }
 @media (max-width: 600px) { header.top .hdswitch.office { padding: 9px 10px; font-size: .95rem } header.top #homeBtn { padding-left: 9px; padding-right: 9px } }
 @media (max-width: 600px) { header.top .hdlogo { margin-right: 0 } }
 .mdtasks li.filing { opacity: 0; transform: translateX(30px); transition: all .4s ease } .mddone { margin-top: 10px }
+/* ===== Header: option B (logo, Heninger Landscaping, name, Office | Crew switch) ===== */
+body.app-office header.top { background: #17324f } body.app-crew header.top { background: #1f3d2b }
+.appk { display: none }
+header.top h1.hdwm { font-size: 1.02rem; font-weight: 700; letter-spacing: .01em; color: #fff }
+header.top .who { display: inline-flex; align-items: center; gap: 8px; opacity: 1; font-size: .9rem; color: #fff }
+.hdav { width: 30px; height: 30px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: .75rem; font-weight: 700; background: rgba(255,255,255,.16); color: #fff; letter-spacing: .03em; flex: none }
+.hdseg { display: inline-flex; padding: 3px; gap: 2px; border-radius: 9px; background: rgba(255,255,255,.14); flex: none }
+.hdseg[hidden] { display: none }
+.hdseg > * { padding: 7px 16px; border-radius: 7px; font-weight: 600; font-size: .9rem; color: rgba(255,255,255,.8); text-decoration: none; line-height: 1.2 }
+.hdseg > a:hover { background: rgba(255,255,255,.12); color: #fff }
+body.app-office .hdseg .on { background: #fff; color: #17324f } body.app-crew .hdseg .on { background: #fff; color: #1f3d2b }
+@media (max-width: 600px) {
+  header.top h1.hdwm { display: none } header.top .who { display: inline-flex !important } .hdnm { display: none }
+  .hdseg > * { padding: 7px 12px; font-size: .88rem }
+}

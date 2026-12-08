@@ -204,14 +204,24 @@ export function visitIndex(visits) {
   for (const k in by) by[k].sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
   return by;
 }
-// Office app and crew app look different (header colour and a label), so someone with both always knows where they are.
+// Header (both apps): logo, "Heninger Landscaping", the person's name with initials, and an Office | Crew switch for people who use both.
+// The side you're on is lit; office is navy, crew is deep green.
 export function appLook(kind) {
   document.body.classList.add('app-' + kind);
-  const lg = document.querySelector('header.top .hdlogo'); if (lg && !document.querySelector('.appk')) lg.insertAdjacentHTML('afterend', `<span class="appk">${kind === 'office' ? '🏢 Office' : '🚜 Crew'}</span>`);
-  // Phones: Account becomes a 👤 button so the header stays on one line.
-  const ac = document.getElementById('acctBtn'); if (ac && window.matchMedia('(max-width: 600px)').matches) { ac.setAttribute('aria-label', 'Account'); ac.title = 'Account'; ac.textContent = '👤'; }
-  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#173a63' : '#1f4d2c';
+  const h1 = document.querySelector('header.top h1'); if (h1) { h1.textContent = 'Heninger Landscaping'; h1.classList.add('hdwm'); }
+  const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#17324f' : '#1f3d2b';
+  const ac = document.getElementById('acctBtn'); if (ac && window.matchMedia('(max-width: 600px)').matches) { ac.setAttribute('aria-label', 'Account'); ac.title = 'Account'; ac.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>'; }
 }
+// The Office | Crew switch, put in place of the old single button (keeps its id so showing / hiding it works the same).
+export function appSwitch(el, kind) {
+  if (!el || el.classList.contains('hdseg')) return el;
+  const d = document.createElement('div'); d.id = el.id; d.className = 'hdseg'; d.hidden = el.hidden; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Switch app');
+  d.innerHTML = kind === 'office' ? '<span class="on" aria-current="page">Office</span><a href="index.html">Crew</a>' : '<a href="admin.html">Office</a><span class="on" aria-current="page">Crew</span>';
+  el.replaceWith(d); return d;
+}
+// Name with an initials circle (initials only on phones).
+export function whoHTML(name) { const n = String(name || '').trim(); if (!n) return ''; const ini = n.split(/\s+/).map(x => x[0]).slice(0, 2).join('').toUpperCase();
+  return `<span class="hdav">${esc(ini)}</span><span class="hdnm">${esc(n)}</span>`; }
 export function registerSW() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('./sw.js').catch(() => {});
   keepFresh();

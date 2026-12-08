@@ -16,7 +16,7 @@ export const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;colo
   .cklegend{display:flex;flex-wrap:wrap;gap:4px 16px;margin:2px 0 8px;font-size:11px}.cklegend .bx{width:13px;height:13px;line-height:12px}
   .ckgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 22px;align-items:start}.cksec{break-inside:avoid}.ckhead{display:flex;justify-content:space-between;align-items:center;background:#eef3ef;padding:3px 6px;border-bottom:2px solid #2f6b3a}
   .ckrow{display:flex;justify-content:space-between;align-items:center;gap:8px;border-bottom:1px solid #dde3e8;padding:4px 6px;min-height:20px}.wline{display:inline-block;width:150px;border-bottom:1px solid #999;height:12px}
-  .ftab{table-layout:fixed;margin:6px 0 4px}.ftab td{border:0;padding:12px 4px 2px;vertical-align:bottom}.ftab td.fl{font-weight:700;white-space:nowrap;width:1%;padding-right:6px}.ftab td.fv{border-bottom:1px solid #777;width:49%}.ftab td.gap{width:18px;padding:0}
+  .ftab{table-layout:auto;width:100%;margin:6px 0 4px}.ftab td{border:0;padding:12px 4px 2px;vertical-align:bottom}.ftab td.fl{font-weight:700;white-space:nowrap;width:1%;padding-right:6px}.ftab td.fv{border-bottom:1px solid #777;width:49%}.ftab td.gap{width:18px;padding:0}
   .pgw{width:100%;border-collapse:collapse;margin:0}.pgw>thead>tr>td,.pgw>tfoot>tr>td,.pgw>tbody>tr>td{padding:0;border:0}.pgw>tbody>tr{break-inside:auto}.pgw .sp{height:0}
   .foot{margin-top:14px;font-size:10px;color:#6b7a87}@page{size:letter;margin:0}@media print{.pg{padding:0 0.6in}.pgw .sp{height:0.6in}}`;
 // A form block at the top of a printout: label + a long line to write on (or the value), two per row, full page width.

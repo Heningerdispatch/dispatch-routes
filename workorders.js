@@ -14,7 +14,7 @@ import { clockInfo } from './timeclock.js';
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
 const PRI = { urgent: ['Urgent – unit down', 'red'], high: ['High', 'amber'], normal: ['Normal', 'blue'], low: ['Low', 'grey'] };
-const KIND = { repair: 'Repair', scheduled: 'Scheduled maintenance', inspection: 'Inspection' };
+const KIND = { repair: 'Repair', scheduled: 'Scheduled maintenance', inspection: 'Inspection', service: 'Service' };
 const SRC = { report: 'Repair request', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office' };
 const ASTAT = ['Operational', 'Operating with Defects', 'Non Operational', 'On Hold'];
 const W = { wos: [], pre: [], times: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', preDay: null };
@@ -514,9 +514,9 @@ export function printSheet(w, blankTpl) {
 export function woSheetHTML(w, blankCk = false) {
   const a = assetById(w.assetId), pos = allPOs().filter(p => p.woId === w.id), tplKey = (w.check && w.check.tpl) || maintFor(a);
   return (head(`Work order ${w.no}`, `${esc(w.unit)} · ${esc(a ? assetLabel(a) : '')} · ${esc((WO_ST[w.status] || [w.status])[0])}`)
-    + formTable([['Kind', esc(KIND[w.kind] || '')], ['Priority', esc((PRI[w.pri] || [''])[0])], ['From', esc(SRC[w.src] || '')], ['Opened', `${esc(day(w.at))} by ${esc(pn(w.by))}`],
+    + formTable([['Kind', esc(KIND[w.kind] || w.kind || '')], ['Priority', esc((PRI[w.pri] || [''])[0])], ['From', esc(SRC[w.src] || w.src || '')], ['Opened', `${esc(day(w.at))} by ${esc(pn(w.by))}`],
         ['Assigned to', esc(w.tech ? pn(w.tech) : '')], ['Target date', esc(w.due ? day(ymdMs(w.due)) : '')], ['Serial / VIN', esc(a && a.vin || '')], ['Plate', esc(a && a.plate || '')],
-        [a && a.cat === 'Trucks' ? 'Odometer' : 'Hours', esc((a && (a.cat === 'Trucks' ? a.odo : a.hours)) ?? '')]])
+        [a && a.cat === 'Trucks' ? 'Odometer' : 'Hours', esc((a && (a.cat === 'Trucks' ? (a.odo ?? a.meter) : (a.hours ?? a.meter))) ?? '')]])
     + `    <h2>${esc(w.title || 'Problem')}</h2><p style="white-space:pre-wrap">${esc(w.desc || '')}</p>
     <h2>Repairs</h2><table><tbody>${[...(w.repairs || []), ...Array(Math.max(0, 4 - (w.repairs || []).length)).fill(null)].map(r => `<tr><td class="r">${r && r.done ? '✓' : '☐'}</td><td>${r ? esc(r.t) : '&nbsp;'}</td></tr>`).join('')}</tbody></table>
     <h2>Parts</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th>Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td>$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}${pos.length ? '' : '<tr><td>&nbsp;</td><td></td><td></td><td></td></tr><tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'}</tbody></table>

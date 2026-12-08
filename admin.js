@@ -16,8 +16,8 @@ import { onbFirstDays, onbOf } from './onboarding.js';
 import { safetySummaryHTML, safetyFacts, openSafetyProfile } from './safetyforms.js';
 import { header as pkHeader, printDoc as pkPrint, formTable } from './printkit.js';
 const pkTable = pairs => formTable(pairs.map(([l, v]) => [l, esc(v)]));
-import { fmtPhone, registerSW, appLook } from './common.js';
-registerSW(); appLook('office');
+import { fmtPhone, registerSW, appLook, appSwitch, whoHTML } from './common.js';
+registerSW(); appLook('office'); appSwitch(document.getElementById('crewBtn'), 'office');
 import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
@@ -43,7 +43,7 @@ $('#outBtn').onclick = () => backend.signOut();
 $('#acctBtn').onclick = () => accountDialog();
 
 backend.onAuth(async user => {
-  clear(); S.user = user; $('#outBtn').hidden = $('#acctBtn').hidden = $('#crewBtn').hidden = !user; $('#who').textContent = user ? user.email || '' : '';
+  clear(); S.user = user; $('#outBtn').hidden = $('#acctBtn').hidden = $('#crewBtn').hidden = !user; $('#who').textContent = '';
   if (!user) return loginView();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (S.ident && S.ident.role === 'admin' && S.ident.active !== false) return start();
@@ -90,6 +90,7 @@ function loginView() {
 
 /* ---------- Data ---------- */
 function start() {
+  { const pe = (S.people || []).find(x => x.id === S.ident.personId); $('#who').innerHTML = whoHTML(pe ? pe.name : (S.user && S.user.email) || ''); if (!pe) setTimeout(() => { const q = (S.people || []).find(x => x.id === S.me); if (q) $('#who').innerHTML = whoHTML(q.name); }, 2500); }
   S.me = S.ident.personId; S.tab = 'my'; S.ohome = true; S.ohomeTab = 'my';   // every sign-in opens on the person's own My day
   // Face ID unlock is for phones only: on a computer the office app keeps the normal sign-in.
   if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));

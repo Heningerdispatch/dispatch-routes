@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, appLook, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
 import { startCrewSign } from './safetyforms.js';
@@ -34,7 +34,7 @@ function clearWatches() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); 
 backend.onAuth(async user => {
   clearWatches(); S.user = user; S.ident = null;
   view = null; $('#homeBtn').hidden = true;
-  $('#menuBtn').hidden = !user; if (!user && $('#offBtn')) $('#offBtn').hidden = true; $('#poBtn').hidden = $('#eqBtn').hidden = true; if (!user) $('#docBtn').hidden = $('#incBtn').hidden = true; $('#net').hidden = !user;
+  $('#menuBtn').hidden = !user; if (!user && $('#offBtn')) { $('#offBtn').hidden = true; $('#cwho').innerHTML = ''; } $('#poBtn').hidden = $('#eqBtn').hidden = true; if (!user) $('#docBtn').hidden = $('#incBtn').hidden = true; $('#net').hidden = !user;
   if (!user) return showLogin();
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (!S.ident || S.ident.active === false) {
@@ -42,14 +42,14 @@ backend.onAuth(async user => {
     $('#out').onclick = () => backend.signOut(); return;
   }
   // People who also use the office app get a big blue switch in the header (the office app has the green one back).
-  { let ob = $('#offBtn'); if (!ob) { $('#menuBtn').insertAdjacentHTML('beforebegin', '<a id="offBtn" class="hdswitch office" href="admin.html" hidden>🏢 Office app</a>'); ob = $('#offBtn'); }
-    ob.hidden = S.ident.role !== 'admin'; }
+  { let ob = $('#offBtn'); if (!ob) { $('#menuBtn').insertAdjacentHTML('beforebegin', '<span class="who" id="cwho"></span><a id="offBtn" href="admin.html" hidden></a>'); ob = appSwitch($('#offBtn'), 'crew'); }
+    ob.hidden = S.ident.role !== 'admin'; $('#cwho').innerHTML = whoHTML(personName(myId())); }
   startWatches();
 });
 
 /* ---------- Sign in ---------- */
 async function showLogin() {
-  $('#title').textContent = 'HL';
+  $('#title').textContent = 'Heninger Landscaping';
   app.innerHTML = `<div class="login">
     <div class="brand"><img src="logo.png" alt="Heninger Landscaping" style="height:96px;width:auto;display:block;margin:0 auto 8px"><b>Sign in</b><span class="muted">Heninger Landscaping</span></div>
     <div class="tabs" role="tablist"><button role="tab" aria-selected="true" data-t="crew">Crew</button><button role="tab" aria-selected="false" data-t="office">Office</button></div>
@@ -538,6 +538,7 @@ function crewMods() {
   const sf = CAN.sf; $('#incBtn').hidden = $('#docBtn').hidden = true; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
 function render() {
+  if ($('#cwho') && S.ident) $('#cwho').innerHTML = whoHTML(personName(myId()));
   crewMods();
   const meX = S.people.find(p => p.id === myId());
   if (meX && !isOwner(meX) && groupOf(groupsCfg(S.gmeta), meX).crew === false) {   // their group has the crew app switched off (Admin → Groups & access)
@@ -554,7 +555,7 @@ function render() {
   if (preview) { if (S.routes.some(r => r.id === preview && viewable(r))) return showPreview(); preview = null; }
   if (!S.active.length) {
     S.event = null; watchVisits();
-    $('#title').textContent = 'HL';
+    $('#title').textContent = 'Heninger Landscaping';
     app.innerHTML = `<div class="card" style="margin-top:20px"><h2>No snow event running</h2><p>The office starts each snow event. When it starts, your route shows here and you can start sites.</p><p class="muted small">Signed in as ${esc(personName(myId()))}.</p></div>` + browseHTML();
     wireBrowse();
     return;
