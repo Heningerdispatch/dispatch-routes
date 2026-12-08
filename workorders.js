@@ -16,9 +16,9 @@ const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
 const PRI = { urgent: ['Urgent – unit down', 'red'], high: ['High', 'amber'], normal: ['Normal', 'blue'], low: ['Low', 'grey'] };
 const KIND = { repair: 'Repair', scheduled: 'Scheduled maintenance', inspection: 'Inspection', service: 'Service' };
-const SRC = { report: 'Repair request', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office' };
+const SRC = { report: 'Repair request', preuse: 'Pre-use inspection', schedule: 'Service due', shop: 'Shop / office', inspection: 'Maintenance inspection' };
 const ASTAT = ['Operational', 'Operating with Defects', 'Non Operational', 'On Hold'];
-const W = { wos: [], pre: [], times: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', preDay: null };
+const W = { wos: [], pre: [], times: [], insp: [], gcfg: groupsCfg(null), unsubs: [], filter: 'open', q: '', preDay: null };
 let CX = null;
 const me = () => CX.me();
 const mePerson = () => CX.people().find(p => p.id === me()) || {};
@@ -46,6 +46,7 @@ function resub() {
   const be = CX.backend, after = () => { CX.changed && CX.changed(); const ae = document.activeElement; if (W.view && $('#woDlg') && $('#woDlg').open && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('#woDlg').contains(ae))) W.view(); };
   sub.push(be.watchList('wos', key === 'all' ? [['at', '>=', Date.now() - 400 * DAY]] : [['by', '==', me()]], ws => { W.wos = ws.sort(woSort); after(); }, () => {}));
   if (CX.app === 'crew' && canShop()) sub.push(startInv({ ...CX, redraw: after }));
+  if (canShop() || canCheck()) sub.push(be.watchList('minsp', [['at', '>=', Date.now() - 800 * DAY]], l => { W.insp = l; after(); }, () => {}));
   sub.push(be.watchList('wotime', key === 'all' ? [['startMs', '>=', Date.now() - 400 * DAY]] : [['pid', '==', me()]], ts => { W.times = ts; after(); try { window.dispatchEvent(new Event('hlwotime')); } catch (e) {} }, () => {}));
   sub.push(be.watchList('preuse', key === 'all' ? [['at', '>=', Date.now() - 45 * DAY]] : [['by', '==', me()]], ps => { W.pre = ps.sort((a, b) => b.at - a.at); after(); }, () => {}));
 }
@@ -239,23 +240,23 @@ async function createWO(d) {
 }
 export function newWOForm(pre = {}) {
   const techs = CX.people().filter(p => p.active !== false && groupOf(W.gcfg, p).assets);
-  dlg('New work order', `<label class="f" for="nwU">Unit</label>${unitInput('nwU', pre.unit)}
+  dlg('New work order', `<label class="f">Unit</label>${unitPick('nwU', pre.unit)}
     <div class="two"><div><label class="f" for="nwK">Kind</label><select id="nwK">${Object.entries(KIND).map(([k, l]) => `<option value="${k}" ${k === (pre.kind || 'repair') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="nwP">Priority</label><select id="nwP">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === (pre.pri || 'normal') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
     <label class="f" for="nwT">Title</label><input id="nwT" value="${esc(pre.title || '')}" placeholder="e.g. 250 hr service, replace cutting edge">
     <label class="f" for="nwD">Details</label><textarea id="nwD" rows="3">${esc(pre.desc || '')}</textarea>
     <div class="two"><div><label class="f" for="nwA">Assign to</label><select id="nwA"><option value="">–</option>${techs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>
       <div><label class="f" for="nwDue">Target date</label><input id="nwDue" type="date" value="${esc(pre.due || '')}"></div></div>
-    <label class="chk"><input type="checkbox" id="nwC" ${pre.kind === 'scheduled' || pre.kind === 'inspection' ? 'checked' : ''}> Add the maintenance inspection checklist for this kind of unit</label>`,
+    <p class="small muted">To check a unit over first, do a maintenance inspection: it makes the work order for you from anything that needs fixing.</p>`,
     [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', run: async () => {
       const a = assetByUnit($('#nwU').value), title = $('#nwT').value.trim(); if (!a) return toast('Pick the unit from the list', 'bad'); if (!title) return toast('Add a title', 'bad');
       try {
         const wo = await createWO({ assetId: a.id, unit: a.unit, kind: $('#nwK').value, src: pre.src || 'shop', pri: $('#nwP').value, title, desc: $('#nwD').value.trim(), tech: $('#nwA').value || null, due: $('#nwDue').value,
-          ...($('#nwC').checked ? { check: { tpl: maintFor(a), r: {}, misc: [] } } : {}), ...(pre.svc ? { svc: pre.svc } : {}) });
+          ...(pre.svc ? { svc: pre.svc } : {}) });
         toast(`${wo.no} created`); openWO(wo.id);
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  wireUnit('nwU', a => { if (a && !$('#nwT').value && pre.kind === 'scheduled') $('#nwT').value = 'Scheduled service'; });
+  wirePick('nwU'); wireUnit('nwU', a => { if (a && !$('#nwT').value && pre.kind === 'scheduled') $('#nwT').value = 'Scheduled service'; });
 }
 
 /* ---------- Service due (scheduled maintenance) ---------- */
@@ -294,10 +295,11 @@ export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
   const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}</div>
-    <button class="btn full" id="wlNew" type="button">+ New work order</button>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
+    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspection</button><button class="btn full" id="wlNew" type="button">+ New work order</button></div>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
   if ($('#wlNew')) $('#wlNew').onclick = () => newWOForm();
+  if ($('#wlIns')) $('#wlIns').onclick = () => inspStart();
   $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
 }
 
@@ -306,12 +308,12 @@ export function woTab(p) {
   const open = W.wos.filter(isOpen), due = serviceDue(), today = ymd(new Date()), dayKey = W.preDay || today, pre = W.pre.filter(x => x.day === dayKey), shop = canShop();
   const rows = filtered();
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Work orders</h2><div class="row" style="gap:6px">
-      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
+      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn" id="woIns" type="button">🔍 Maintenance inspection</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
       <input id="woQ" placeholder="Search WO #, unit, problem, person" value="${esc(W.q)}" style="flex:1 1 200px;width:auto"></div>
-    ${workingNowCard()}<div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
+    ${workingNowCard()}${inspCard()}<div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
     ${shopTimeCard()}
     <details class="card" ${due.length ? 'open' : ''}><summary><b>Scheduled maintenance: service due (${due.length})</b> <span class="small muted">from each unit’s next service date, hours or km</span></summary>
       ${due.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Why</th><th></th></tr></thead><tbody>${due.map(({ a, why, wo }) => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td class="small">${esc(why.join(' · '))}</td>
@@ -335,6 +337,8 @@ export function woTab(p) {
   $('#woPD').onchange = () => { W.preDay = $('#woPD').value || null; CX.draw(); };
   $('#woQ').oninput = () => { W.q = $('#woQ').value; $('#woRows').innerHTML = filtered().map(rowHTML).join('') || '<p class="muted">None.</p>'; $$('[data-wo]', $('#woRows')).forEach(b => b.onclick = () => openWO(b.dataset.wo)); };
   if ($('#woNew')) $('#woNew').onclick = () => newWOForm();
+  if ($('#woIns')) $('#woIns').onclick = () => inspStart();
+  $$('[data-insp]', p).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
   if ($('#woPre')) $('#woPre').onclick = () => preuseForm();
   if ($('#woRep')) $('#woRep').onclick = () => reportForm();
   $('#woRpt').onclick = () => woReportForm();
@@ -396,7 +400,7 @@ export function openWO(id) {
     <h3>Repairs to do</h3><div id="woR">${(w.repairs || []).map((r, i) => `<label class="chk" style="display:flex"><input type="checkbox" data-rd="${i}" ${r.done ? 'checked' : ''} ${shop && open ? '' : 'disabled'}> <span>${esc(r.t)}${r.from ? ` <span class="small muted">(${esc(r.from)})</span>` : ''}</span></label>`).join('') || '<p class="small muted">None listed.</p>'}</div>
     ${shop && open ? '<div class="row" style="gap:6px"><input id="woRn" placeholder="Add a repair" style="flex:1"><button class="btn sm" id="woRa" type="button">Add</button></div>' : ''}
     <h3>Checklist</h3>${ck ? `<p>${esc(tpl.name)}: <b>${rated} of ${total}</b> rated${rated ? ' · ' + RATINGS.map(([k]) => `${k} ${Object.values(ck.r).filter(v => v === k).length}`).join(' · ') : ''}</p>` : '<p class="small muted">No checklist on this work order.</p>'}
-    <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${!ck && shop && open ? `<button class="btn sm" id="woCkAdd" type="button">Add ${esc(MAINT[maintFor(a)].name.toLowerCase())}</button>` : ''}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${w.inspId ? `<button class="btn sm" type="button" data-insp="${esc(w.inspId)}">🔍 From ${esc(w.inspNo || 'maintenance inspection')}</button>` : ''}</div>
     <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
     ${shop && open && groupOf(W.gcfg, mePerson()).po ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
     ${woPartsHTML(w, shop && open)}
@@ -428,6 +432,7 @@ export function openWO(id) {
   const ca = $('#woCkAdd', d); if (ca) ca.onclick = async () => { await upd(w, { check: { tpl: maintFor(a), r: {}, misc: [] } }, 'Checklist added', true); checklistForm(w.id); };
   const pb = $('#woPo', d); if (pb) pb.onclick = () => newPO({ unit: w.unit, woId: w.id, woNo: w.no, cat: 'Parts & repairs', notes: `For ${w.no}: ${w.title || ''}` });
   $$('[data-po]', d).forEach(b => b.onclick = () => openPO(b.dataset.po));
+  $$('[data-insp]', d).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
   wireShopTime(d, w); wireWOParts(d, w, () => openWO(w.id));
 }
 async function upd(w, data, what, quiet) {
@@ -461,14 +466,16 @@ function checklistForm(id) {
 /* ---------- Record of work and finish ---------- */
 function finishForm(w) {
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', left = (w.repairs || []).filter(r => !r.done);
-  dlg(`Record work: ${w.no}`, `${left.length ? `<div class="banner warn small">${left.length} repair${left.length > 1 ? 's' : ''} not ticked off: ${esc(left.map(r => r.t).join(', '))}</div>` : ''}
+  const other = W.wos.filter(x => x.id !== w.id && x.assetId === w.assetId && isOpen(x) && x.status !== 'done'), downOther = other.filter(x => x.astat === 'Non Operational' || x.pri === 'urgent');
+  const defSt = downOther.length ? (a && a.status) || 'Non Operational' : other.length && a && a.status === 'Operating with Defects' ? 'Operating with Defects' : 'Operational';
+  dlg(`Record work: ${w.no}`, `${other.length ? `<div class="banner warn small">Unit ${esc(w.unit)} still has ${other.length} other open work order${other.length > 1 ? 's' : ''}: ${other.map(x => `<b>${esc(x.no)}</b> ${esc(x.title || '')}`).join('; ')}. Only mark it Operational if it’s really safe to use.</div>` : ''}${left.length ? `<div class="banner warn small">${left.length} repair${left.length > 1 ? 's' : ''} not ticked off: ${esc(left.map(r => r.t).join(', '))}</div>` : ''}
     <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0" value="${(h => h ? (Math.round(h * 4) / 4) : '')(woHrs(w.id))}"></div>
       <div><label class="f" for="fwM">${truck ? 'Odometer (km)' : 'Hours'} now</label><input id="fwM" type="number" inputmode="decimal" step="any" value="${esc((truck ? a.odo : a && a.hours) ?? '')}"></div></div>
     <label class="f" for="fwN">What was done</label><textarea id="fwN" rows="3"></textarea>
     <label class="f">Repair / invoice photos (up to 5)</label><input id="fwP" type="file" accept="image/*" capture="environment" multiple>
-    <label class="f" for="fwS">Back in service as</label><select id="fwS">${ASTAT.map(s => `<option ${s === 'Operational' ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+    <label class="f" for="fwS">Back in service as</label><select id="fwS">${ASTAT.map(s => `<option ${s === defSt ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
     <h3>Next service due</h3><div class="two"><div><label class="f" for="fwD">Date</label><input id="fwD" type="date"></div><div><label class="f" for="fwH">${truck ? 'At km' : 'At hours'}</label><input id="fwH" type="number" inputmode="decimal" step="any"></div></div>
-    <p class="small muted">The unit’s status, ${truck ? 'odometer' : 'hours'} and next service are updated when you save. The office checks it after.</p>`,
+    <p class="small muted">The unit’s status changes right away when you save, so Operations can see it’s back. Its ${truck ? 'odometer' : 'hours'} and next service update too. The office then checks the work order and closes it.</p>`,
     [{ label: 'Back', run: () => openWO(w.id) }, { label: 'Save & mark done', cls: 'primary', run: async () => {
       const tech = $('#fwT').value, m = $('#fwM').value, notes = $('#fwN').value.trim(), astat = $('#fwS').value, nd = $('#fwD').value, nh = $('#fwH').value;
       if (!notes) return toast('Say what was done', 'bad');
@@ -764,7 +771,7 @@ function shopTopHTML(w, shop) {
   const others = now.filter(t => t.pid !== me());
   const who = now.length ? `<div class="small" style="margin:6px 0">👷 Working on it now: ${now.map(t => `<b>${esc(t.pid === me() ? 'you' : pn(t.pid).split(' ')[0])}</b> since ${esc(t12(t.startMs))}`).join(', ')}</div>` : '';
   if (!(CX.app === 'crew' && shop)) return who;
-  return `<div class="wotop">${who}${mine ? `<button class="btn danger full big" id="wtStop" type="button">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button>`
+  return `<div class="wotop">${who}${mine ? `<button class="btn danger full big" id="wtStop" type="button">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button><div class="small muted" style="margin-top:4px">You can close this and use your phone or the app: your time keeps running. Stop it here or from the Home screen.</div>`
     : isOpen(w) ? `<button class="btn primary full big" id="wtStart" type="button">▶ Start work on unit ${esc(w.unit)}</button>${run ? `<div class="small muted" style="margin-top:4px">This stops your time on ${esc(run.woNo)} (unit ${esc(run.unit)}).</div>` : ''}${others.length ? `<div class="small muted" style="margin-top:4px">You can both work on it: each person’s time is kept separately.</div>` : ''}`
     : '<div class="small muted">This work order is closed. Ask the office to reopen it to add time.</div>'}</div>`;
 }
@@ -871,4 +878,86 @@ export function shopTimeCard() {
     ${list.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>WO / unit</th><th>Day</th><th>Start – stop</th><th>Hrs</th></tr></thead><tbody>${list.slice(0, 80).map(t => { const f = timeFlag(t);
       return `<tr><td>${esc(pn(t.pid))}</td><td><button class="link" data-wo="${t.woId}" type="button">${esc(t.woNo)}</button> · ${esc(t.unit)}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}</td><td>${hrsTxt(tMs(t) / 36e5)}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="small muted">Open the work order to fix a time.</p>` : '<p class="small muted">No shop time in the last 14 days. Mechanics tap ▶ Start on a work order in the crew app.</p>'}</details>`;
+}
+
+/* =====================================================================================
+   Maintenance inspection, on its own (not part of a work order): pick a unit, rate every item A–D, and anything rated A or B
+   becomes a work order's repairs with one tap. minsp/{id}:
+   { no, assetId, unit, tpl, r: { 'section.item': 'A'|'B'|'C'|'D' }, misc: [{ t, v }], notes, meter, by, at, status: 'draft'|'done', doneAt, woId, woNo }
+   ===================================================================================== */
+const inspNoOf = x => 'MI-' + ymd(new Date(x.at)).slice(2).replace(/-/g, '') + '-' + String(x.id || '').slice(-3).toUpperCase();
+const inspItems = x => { const tpl = MAINT[x.tpl] || { sections: [] }, out = [];
+  tpl.sections.forEach(([sec, items], si) => items.forEach((it, ii) => { const v = (x.r || {})[si + '.' + ii]; if (v) out.push({ sec, t: it, v }); }));
+  (x.misc || []).forEach(m => out.push({ sec: 'Other', t: m.t, v: m.v })); return out; };
+export const inspFor = assetId => W.insp.filter(x => x.assetId === assetId).sort((a, b) => b.at - a.at);
+function inspCard() {
+  const L = W.insp.slice().sort((a, b) => b.at - a.at).slice(0, 12); if (!L.length) return '';
+  return `<details class="card"><summary><b>🔍 Maintenance inspections</b> <span class="small muted">${L.filter(x => x.status !== 'done').length ? L.filter(x => x.status !== 'done').length + ' not finished · ' : ''}latest ${esc(day(L[0].at))}</span></summary>
+    <ul class="tclist">${L.map(x => { const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'); return `<li><button class="link" type="button" data-insp="${x.id}">${esc(inspNoOf(x))}</button> · <b>${esc(x.unit)}</b> · ${esc(day(x.at))} · ${esc(pn(x.by))}
+      ${x.status !== 'done' ? '<span class="tag amber">not finished</span>' : bad.length ? `<span class="tag ${bad.some(i => i.v === 'A') ? 'red' : 'amber'}">${bad.length} to fix</span>` : '<span class="tag green">all OK</span>'}${x.woNo ? ` → <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button>` : ''}</li>`; }).join('')}</ul></details>`;
+}
+export function inspStart(unit) {
+  dlg('🔍 Maintenance inspection', `<label class="f">Which unit?</label>${unitPick('miU', unit)}<div id="miT"></div>`,
+    [{ label: 'Cancel' }, { label: 'Start inspection', cls: 'primary', run: async () => {
+      const a = assetByUnit($('#miU').value); if (!a) return toast('Pick the unit', 'bad');
+      const tpl = $('#miTpl') ? $('#miTpl').value : maintFor(a), id = CX.backend.newId(), now = Date.now();
+      const x = { assetId: a.id, unit: a.unit, tpl, r: {}, misc: [], notes: '', meter: null, by: me(), at: now, status: 'draft' };
+      try { await CX.backend.set('minsp/' + id, x); W.insp = [...W.insp.filter(y => y.id !== id), { id, ...x }]; inspForm(id); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  wirePick('miU');
+  wireUnit('miU', a => { $('#miT').innerHTML = a ? `<label class="f" for="miTpl">Checklist</label><select id="miTpl">${Object.entries(MAINT).map(([k, t]) => `<option value="${k}" ${k === maintFor(a) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
+    ${inspFor(a.id)[0] ? `<p class="small muted">Last inspected ${esc(day(inspFor(a.id)[0].at))} by ${esc(pn(inspFor(a.id)[0].by))}.</p>` : ''}` : ''; });
+}
+function inspForm(id) {
+  const x = W.insp.find(y => y.id === id); if (!x) return;
+  const a = assetById(x.assetId), tpl = MAINT[x.tpl], r = { ...(x.r || {}) }, misc = [...(x.misc || [])], truck = a && a.cat === 'Trucks';
+  const total = tpl.sections.reduce((n, [, it]) => n + it.length, 0);
+  const d = dlg(`${x.unit} · ${tpl.name}`, `<p class="small">${RATINGS.map(([k, l, c]) => `<span class="tag ${c}" style="margin:2px">${k}</span> ${esc(l)}`).join(' &nbsp; ')}</p>
+    <div class="two"><div><label class="f" for="miM">${truck ? 'Odometer (km)' : 'Hours'}</label><input id="miM" type="number" inputmode="decimal" step="any" value="${esc(x.meter ?? (truck ? a && (a.odo ?? a.meter) : a && (a.hours ?? a.meter)) ?? '')}"></div>
+      <div style="align-self:end"><button class="btn sm" id="ckAllC" type="button">Mark the rest C (OK)</button></div></div>
+    <p class="small muted" id="miCnt"></p>
+    ${tpl.sections.map(([sec, items], si) => `<h3 style="margin:14px 0 4px">${esc(sec)}</h3>${items.map((it, ii) => { const k = si + '.' + ii; return `<div class="ckitem"><span>${esc(it)}</span><span class="ckr">${RATINGS.map(([v, , c]) => `<button type="button" data-ck="${k}" data-v="${v}" class="${r[k] === v ? 'on ' + c : ''}">${v}</button>`).join('')}</span></div>`; }).join('')}`).join('')}
+    <h3 style="margin:14px 0 4px">Other items</h3><div id="ckMisc">${misc.map(m => `<div class="small">${esc(m.t)}: <b>${esc(m.v)}</b></div>`).join('')}</div>
+    <div class="row" style="gap:6px"><input id="ckMt" placeholder="Other item checked" style="flex:1"><select id="ckMv" style="width:auto">${RATINGS.map(([v]) => `<option>${v}</option>`).join('')}</select><button class="btn sm" id="ckMa" type="button">Add</button></div>
+    <label class="f" for="ckN">Notes</label><textarea id="ckN" rows="2">${esc(x.notes || '')}</textarea>`,
+    [{ label: 'Save for later', run: () => save(false) }, { label: 'Finish inspection', cls: 'primary', run: () => save(true) }]);
+  const cnt = () => { $('#miCnt').textContent = `${Object.keys(r).length} of ${total} items rated`; }; cnt();
+  const paint = k => $$(`[data-ck="${k}"]`, d).forEach(b => b.className = r[k] === b.dataset.v ? 'on ' + RATINGS.find(y => y[0] === b.dataset.v)[2] : '');
+  $$('[data-ck]', d).forEach(b => b.onclick = () => { const k = b.dataset.ck; if (r[k] === b.dataset.v) delete r[k]; else r[k] = b.dataset.v; paint(k); cnt(); });
+  $('#ckAllC', d).onclick = () => { tpl.sections.forEach(([, items], si) => items.forEach((_, ii) => { const k = si + '.' + ii; if (!r[k]) { r[k] = 'C'; paint(k); } })); cnt(); };
+  $('#ckMa', d).onclick = () => { const t = $('#ckMt').value.trim(); if (!t) return; misc.push({ t, v: $('#ckMv').value }); $('#ckMisc').insertAdjacentHTML('beforeend', `<div class="small">${esc(t)}: <b>${esc($('#ckMv').value)}</b></div>`); $('#ckMt').value = ''; };
+  async function save(done) {
+    if (done && Object.keys(r).length < total) return toast(`Rate every item first (${total - Object.keys(r).length} left), or tap “Mark the rest C”`, 'bad');
+    const mv = $('#miM').value, data = { r, misc, notes: $('#ckN').value.trim(), meter: mv === '' ? null : +mv, ...(done ? { status: 'done', doneAt: Date.now() } : {}) };
+    try { await CX.backend.update('minsp/' + id, data); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data } : y); toast(done ? 'Inspection finished' : 'Saved: finish it later from Work orders'); }
+    catch (e) { return toast(errText(e), 'bad'); }
+    done ? viewInsp(id) : $('#woDlg').close();
+  }
+}
+export function viewInsp(id) {
+  const x = W.insp.find(y => y.id === id); if (!x) return toast('That inspection isn’t loaded', 'bad');
+  const items = inspItems(x), bad = items.filter(i => i.v === 'A' || i.v === 'B'), shop = canShop(), tpl = MAINT[x.tpl] || { name: 'Maintenance inspection' };
+  const d = dlg(`${inspNoOf(x)} · ${x.unit}`, `<p class="small muted" style="margin-top:0">${esc(tpl.name)} · ${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.meter != null ? ' · meter ' + esc(x.meter) : ''}</p>
+    ${x.status !== 'done' ? '<div class="banner warn">Not finished yet.</div>' : ''}
+    <h3>Needs work (${bad.length})</h3>${bad.length ? `<ul class="tclist">${bad.map(i => `<li><span class="tag ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="small muted">${esc(i.sec)}</span></li>`).join('')}</ul>` : '<p class="small">Nothing rated A or B. 👍</p>'}
+    ${x.notes ? `<p><b>Notes:</b> ${esc(x.notes)}</p>` : ''}
+    ${x.woNo ? `<p>Work order: <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button></p>` : ''}
+    <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
+    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))} · unit ${esc(x.unit)} · ${esc(day(x.at))} · ${esc(pn(x.by))}`) + formTable([['Unit', esc(x.unit)], ['Inspected by', esc(pn(x.by))], ['Date', esc(day(x.at))], ['Hours / km', esc(x.meter ?? '')], ['Work order', esc(x.woNo || '')], ['', '']]) + checklistHTML(x.tpl, { r: x.r, misc: x.misc }) + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '')) },
+      ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspForm(id) }] : []),
+      ...(x.status === 'done' && bad.length && !x.woId && shop ? [{ label: `🔧 Create work order (${bad.length} repair${bad.length > 1 ? 's' : ''})`, cls: 'primary', run: () => inspToWO(x, bad) }] : []),
+      ...(isOwner(mePerson()) || canCheck() ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async () => { try { await CX.backend.del('minsp/' + id); W.insp = W.insp.filter(y => y.id !== id); toast('Deleted'); $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }] : [])]);
+  $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+}
+async function inspToWO(x, bad) {
+  const a = assetById(x.assetId), crit = bad.some(i => i.v === 'A');
+  try {
+    const wo = await createWO({ assetId: x.assetId, unit: x.unit, kind: 'repair', src: 'inspection', pri: crit ? 'high' : 'normal', title: `Repairs from maintenance inspection ${inspNoOf(x)}`,
+      desc: bad.map(i => `${i.v}: ${i.t}`).join('\n'), repairs: bad.map(i => ({ t: i.t, done: false, from: 'inspection ' + i.v })), inspId: x.id, inspNo: inspNoOf(x) });
+    await CX.backend.update('minsp/' + x.id, { woId: wo.id, woNo: wo.no }); W.insp = W.insp.map(y => y.id === x.id ? { ...y, woId: wo.id, woNo: wo.no } : y);
+    toast(`${wo.no} created with ${bad.length} repair${bad.length > 1 ? 's' : ''}`);
+    if (crit && a && a.status !== 'Non Operational') return dlg('Take the unit out of service?', `<p>${esc(x.unit)} has ${bad.filter(i => i.v === 'A').length} item${bad.filter(i => i.v === 'A').length > 1 ? 's' : ''} rated <b>A (critical: must repair)</b>.</p>`,
+      [{ label: 'Leave it as is', run: () => openWO(wo.id) }, { label: 'Mark Non Operational', cls: 'danger', run: async () => { try { await CX.backend.update('assets/' + a.id, { status: 'Non Operational', statusAt: Date.now() }); toast(x.unit + ' marked Non Operational'); } catch (e) { toast(errText(e), 'bad'); } openWO(wo.id); } }]);
+    openWO(wo.id);
+  } catch (e) { toast(errText(e), 'bad'); }
 }

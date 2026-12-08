@@ -238,6 +238,11 @@ service cloud.firestore {
       allow read, create, update: if isCrew();
       allow delete: if isAdmin();
     }
+    // Maintenance inspections (separate from work orders; an inspection can make a work order).
+    match /minsp/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
     // Inventory: stock items and their movements (in / used / returned / count fixes). Movements are a record: only the office can change or remove one.
     match /inv/{id} {
       allow read, create, update: if isCrew();

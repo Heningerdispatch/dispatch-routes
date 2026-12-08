@@ -5,6 +5,7 @@ import { $, $$, esc, day, toast, errText, slug, twoTap, docWin } from './common.
 import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { putFile, getFileBlob, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
+import { catIcon } from './caticons.js';
 
 const BASE_CATS = ['Trucks', 'Trailers', 'Heavy equipment', 'Tractors', 'Sweepers', 'Mowers', 'Attachments', 'Small equipment'];
 // Asset categories: the built-in ones plus any the office adds (meta/assets.cats). Kept as one live list so every screen sees added ones.
@@ -12,7 +13,7 @@ export const CATS = [...BASE_CATS];
 const setCats = custom => { CATS.splice(0, CATS.length, ...BASE_CATS, ...(custom || []).filter(c => c && !BASE_CATS.includes(c))); };
 export const STATUS = { 'Operational': 'green', 'Operating with Defects': 'amber', 'Non Operational': 'red', 'On Hold': 'grey', 'Sold / retired': 'grey' };
 const DAY = 864e5;
-const A = { list: [], gcfg: groupsCfg(null), unsubs: [], cat: '', st: '', q: '', only: '', sel: new Set(), custom: [] };
+const A = { list: [], gcfg: groupsCfg(null), unsubs: [], cat: '', st: '', q: '', only: '', sel: new Set(), custom: [], open: new Set() };
 let CX = null;
 export const assetList = () => A.list;
 export const assetLabel = a => [a.year, a.make, a.model].filter(Boolean).join(' ') || a.desc || a.type || '';
@@ -145,7 +146,7 @@ const tag = (c, l) => `<span class="tag ${c}" style="margin:2px 4px 2px 0">${esc
 /* ---------- Office: Assets tab ---------- */
 function filtered() {
   const q = A.q.toLowerCase();
-  return A.list.filter(a => a.active !== false || A.st === 'Sold / retired').filter(a => !A.cat || a.cat === A.cat).filter(a => !A.st || (a.status || '') === A.st)
+  return A.list.filter(a => a.active !== false || A.st === 'Sold / retired').filter(a => !A.catOn || (A.cat ? a.cat === A.cat : !CATS.includes(a.cat))).filter(a => !A.st || (a.status || '') === A.st)
     .filter(a => !A.only || dueAlerts(a).length)
     .filter(a => !q || [a.unit, a.type, a.desc, a.make, a.model, a.year, a.vin, a.plate, a.loc, a.sup].join(' ').toLowerCase().includes(q));
 }
@@ -156,12 +157,17 @@ export function assetsTab(p) {
       ${ed ? `<label class="btn">Import Nektar CSV<input type="file" id="asImp" accept=".csv,text/csv" multiple hidden></label><button class="btn" id="asCats" type="button">Categories</button><button class="btn primary" id="asNew" type="button">+ Add asset</button>` : ''}<button class="btn" id="asPrint" type="button">🖨 Print</button><button class="btn" id="asCsv" type="button">Export CSV</button></div></div>
     <div class="astiles">${[['', `${L.length}`, 'Assets'], ['Operational', cnt('Operational'), 'Operational'], ['Operating with Defects', cnt('Operating with Defects'), 'With defects'], ['Non Operational', cnt('Non Operational'), 'Down'], ['On Hold', cnt('On Hold'), 'On hold'], ['alerts', alerts, 'Service / registration due']]
       .map(([k, n, l]) => `<button type="button" class="astile ${(k === 'alerts' ? A.only === 'alerts' : !A.only && A.st === k) ? 'on' : ''}" data-ast="${esc(k)}"><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><button class="btn sm ${!A.cat ? 'primary' : ''}" data-acat="" type="button">All</button>${CATS.map(c => `<button class="btn sm ${A.cat === c ? 'primary' : ''}" data-acat="${esc(c)}" type="button">${esc(c)} (${L.filter(a => a.cat === c).length})</button>`).join('')}
-      <input id="asQ" placeholder="Search unit, make, model, VIN, plate, location" value="${esc(A.q)}" style="flex:1 1 220px;width:auto"></div>
+    <div class="ascats">${CATS.concat(L.some(a => !CATS.includes(a.cat)) ? [''] : []).map(c => { const g = L.filter(a => c ? a.cat === c : !CATS.includes(a.cat)); if (!g.length && c) return '';
+        const dn = g.filter(a => a.status === 'Non Operational').length, df = g.filter(a => a.status === 'Operating with Defects').length, du = g.filter(a => dueAlerts(a).length).length;
+        return `<button type="button" class="ascat ${A.catOn && A.cat === c ? 'on' : ''}" data-acat="${esc(c)}"><span class="upic">${catIcon(c || 'Other', 34)}</span><b>${esc(c || 'No category')}</b><small>${g.length} unit${g.length === 1 ? '' : 's'}</small>
+          <span class="ascnt">${dn ? `<i class="red">${dn} down</i>` : ''}${df ? `<i class="amber">${df} defects</i>` : ''}${du ? `<i class="blue">${du} due</i>` : ''}</span></button>`; }).join('')}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${A.catOn ? `<button class="btn sm" data-acat="__all" type="button">‹ All categories</button>` : `<button class="btn sm" id="asExp" type="button">${grpsOpen() ? 'Collapse all' : 'Expand all'}</button>`}
+      <input id="asQ" type="search" placeholder="🔍 Search unit, make, model, VIN, plate, location" value="${esc(A.q)}" style="flex:1 1 220px;width:auto"></div>
     ${ed ? `<div class="asbulk" id="asBulk" ${A.sel.size ? '' : 'hidden'}><b id="asSelN">${A.sel.size} selected</b><select id="asMove" style="width:auto"><option value="">Move to category…</option>${CATS.map(c => `<option>${esc(c)}</option>`).join('')}</select><button class="btn sm" id="asSelClr" type="button">Clear</button></div>` : ''}
     <div class="tscroll"><table class="t"><thead><tr>${ed ? '<th style="width:28px"><input type="checkbox" id="asSelAll" aria-label="Select all shown"></th>' : ''}<th>Unit</th><th>Asset</th><th>Type</th><th>Status</th><th>Hours / km</th><th>Location</th><th>Next service</th><th>Registration</th><th></th></tr></thead><tbody id="asRows">${rowsHTML(rows)}</tbody></table></div>
     ${!A.list.length ? `<p class="muted">No assets yet. ${ed ? 'Tap <b>Import Nektar CSV</b> and pick the AssetsList files exported from Nektar (you can pick them all at once).' : ''}</p>` : ''}`;
-  $$('[data-acat]', p).forEach(b => b.onclick = () => { A.cat = b.dataset.acat; CX.draw(); });
+  $$('[data-acat]', p).forEach(b => b.onclick = () => { const c = b.dataset.acat; if (c === '__all' || (A.catOn && A.cat === c)) { A.cat = ''; A.catOn = false; } else { A.cat = c; A.catOn = true; } A.sel.clear(); CX.draw(); });
+  if ($('#asExp')) $('#asExp').onclick = () => { if (grpsOpen()) A.open.clear(); else CATS.concat(['']).forEach(c => A.open.add(c)); CX.draw(); };
   $$('[data-ast]', p).forEach(b => b.onclick = () => { const k = b.dataset.ast; if (k === 'alerts') { A.only = A.only === 'alerts' ? '' : 'alerts'; A.st = ''; } else { A.only = ''; A.st = A.st === k ? '' : k; } CX.draw(); });
   $('#asQ').oninput = () => { A.q = $('#asQ').value; $('#asRows').innerHTML = rowsHTML(filtered()); wireRows(p); };
   if ($('#asImp')) $('#asImp').onchange = () => { const fs = [...$('#asImp').files]; $('#asImp').value = ''; if (fs.length) importFiles(fs).catch(e => toast(errText(e), 'bad')); };
@@ -187,10 +193,14 @@ function rowsHTML(rows) {
     <td class="small">${esc(a.loc || '')}</td><td class="small">${a.svcNext ? esc(day(ymdMs(a.svcNext))) : ''}${a.svcNextHrs ? `<div>at ${esc(a.svcNextHrs)} h</div>` : ''}</td><td class="small">${a.regExp ? esc(day(ymdMs(a.regExp))) : ''}</td>
     <td>${al.length ? al.map(x => tag(x[0], x[1].split(' ')[0] === 'Registration' ? 'Reg.' : x[1].split(' ')[0] === 'Insurance' ? 'Ins.' : 'Service')).join('') : ''} <button class="btn sm" data-asset="${a.id}" type="button">Open</button></td></tr>`; };
   if (!rows.length) return '<tr><td colspan="9" class="muted">None match.</td></tr>';
-  if (A.cat) return rows.map(one).join('');
-  return CATS.concat(['']).map(c => { const g = rows.filter(a => (c ? a.cat === c : !CATS.includes(a.cat))); return g.length ? `<tr class="asgrp"><th colspan="${cols}">${esc(c || 'No category')} <span class="muted">(${g.length})</span></th></tr>` + g.map(one).join('') : ''; }).join('');
+  if (A.catOn) return rows.map(one).join('');
+  const auto = !!(A.q || A.st || A.only);
+  return CATS.concat(['']).map(c => { const g = rows.filter(a => (c ? a.cat === c : !CATS.includes(a.cat))); if (!g.length) return ''; const op = auto || A.open.has(c);
+    return `<tr class="asgrp" data-agrp="${esc(c)}" style="cursor:pointer"><th colspan="${cols}">${op ? '▾' : '▸'} ${esc(c || 'No category')} <span class="muted">(${g.length})</span></th></tr>` + (op ? g.map(one).join('') : ''); }).join('');
 }
-const wireRows = root => $$('[data-asset]', root).forEach(b => b.onclick = () => openAsset(b.dataset.asset));
+const grpsOpen = () => A.open.size > 0;
+const wireRows = root => { $$('[data-asset]', root).forEach(b => b.onclick = () => openAsset(b.dataset.asset));
+  $$('[data-agrp]', root).forEach(r => r.onclick = () => { if (A.q || A.st || A.only) return; const c = r.dataset.agrp; A.open.has(c) ? A.open.delete(c) : A.open.add(c); CX.draw(); }); };
 
 /* ---------- One asset ---------- */
 const FIELDS = [['unit', 'Unit #'], ['cat', 'Category'], ['type', 'Type'], ['desc', 'Description'], ['year', 'Year'], ['make', 'Make'], ['model', 'Model'], ['color', 'Colour'], ['vin', 'Serial / VIN'],
