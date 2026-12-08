@@ -2630,7 +2630,7 @@ function reports(p, grp) {
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
-  if ($('#rprint')) $('#rprint').onclick = () => window.print();
+  if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : window.print();
   if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
