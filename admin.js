@@ -2413,7 +2413,10 @@ function reports(p, grp) {
   p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${rtypes().filter(x => rgOf(x) === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}</div></div>`).join('')}
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
       <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn" id="rtk" type="button">🧾 ${RP.out.flhaPrint ? 'Print FLHAs' : 'Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
-    <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>`;
+    <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>
+    ${!grp || grp === 'Safety' || grp === 'Snow & sites' ? `<div class="card noprint"><h3 style="margin-top:0">📚 Nektar records</h3><p class="small muted" style="margin-top:0">Records brought over from Nektar. Search by date, site or person, then print one or all.</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" type="button" data-nkr="daily">🧾 Daily logs (print as field tickets)</button><button class="btn" type="button" data-nkr="flha">FLHAs</button><button class="btn" type="button" data-nkr="toolbox">Toolbox meetings</button></div></div>` : ''}`;
+  $$('[data-nkr]', p).forEach(b => b.onclick = () => nektarBrowse(b.dataset.nkr).catch(e => toast(errText(e), 'bad')));
   const set = (k, v, rerun) => { RP[k] = v; if (rerun) { RP.out = null; drawNowForce(); } };
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
