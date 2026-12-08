@@ -336,9 +336,9 @@ service cloud.firestore {
     }
     // Documents (HSE manual, policies) and their file pieces: everyone signed in can read; the office uploads.
     match /sdocs/{id} { allow read: if isCrew(); allow write: if isAdmin(); }
-    // Files: safety documents (office) and asset photos, pink cards and registrations (office and the shop foreman).
-    match /sfiles/{id} { allow read: if isCrew() || (isAuditor() && id in packFiles()); allow write: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']); }
-    match /sfileparts/{id} { allow read: if isCrew() || (isAuditor() && resource.data.fid in packFiles()); allow write: if isAdmin() || (isCrew() && grp() in ['owner', 'office', 'ops', 'shop']); }
+    // Files: safety documents (office), asset photos, pink cards and registrations, and work order PDFs (office, the shop foreman and mechanics).
+    match /sfiles/{id} { allow read: if isCrew() || (isAuditor() && id in packFiles()); allow write: if isAdmin() || (isCrew() && (grp() in ['owner', 'office', 'ops', 'shop'] || shopX())); }
+    match /sfileparts/{id} { allow read: if isCrew() || (isAuditor() && resource.data.fid in packFiles()); allow write: if isAdmin() || (isCrew() && (grp() in ['owner', 'office', 'ops', 'shop'] || shopX())); }
     // Training, tickets & certificates: office only.
     // Tickets & certificates: the office, plus a crew member adding their own from their phone (My profile).
     match /sfcerts/{id} { allow read: if isAdmin() || (isCrew() && resource.data.pid == me());

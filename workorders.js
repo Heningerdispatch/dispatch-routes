@@ -11,6 +11,7 @@ import { CATS, assetPapers, alertsOf } from './assets.js';
 import { catIcon } from './caticons.js';
 import { clockInfo } from './timeclock.js';
 import { woPartsHTML, wireWOParts, woPartsPrint, startInv } from './inventory.js';
+import { putFile, fileURL } from './filestore.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -394,6 +395,8 @@ export function openWO(id) {
     <div class="small muted">${esc(KIND[w.kind] || '')} · ${esc(SRC[w.src] || '')} · opened by ${esc(pn(w.by))} ${esc(day(w.at))} ${esc(t12(w.at))}${w.astat ? ' · reported as ' + esc(w.astat) : ''}</div>
     ${shopTopHTML(w, shop)}
     ${w.nPhotos ? `<div class="wophotos" id="woPh">${Array.from({ length: w.nPhotos }, () => '<span class="small muted">Loading photo…</span>').join('')}</div>` : ''}
+    ${(w.files || []).length ? `<div class="wofiles">${w.files.map((f, i) => `<button type="button" class="btn sm" data-wof="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button>`).join('')}</div>` : ''}
+    ${canShop() || CX.app !== 'crew' ? `<label class="btn sm" style="cursor:pointer;margin-top:6px">📎 Add photos or PDF<input type="file" id="woAtt" accept="image/*,application/pdf,.pdf" multiple hidden></label> <span class="small muted" id="woAttMsg"></span>` : ''}
     ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done'].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="woA">Assigned to</label><select id="woA"><option value="">–</option>${techs.map(p => `<option value="${p.id}" ${p.id === w.tech ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div><label class="f" for="woPr">Priority</label><select id="woPr">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === w.pri ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
@@ -425,6 +428,20 @@ export function openWO(id) {
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Work order ${w.no}`, body, btns); W.view = () => openWO(id);
   if (w.nPhotos) Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`))).then(ps => { const el = $('#woPh'); if (el) el.innerHTML = ps.filter(Boolean).map(p => `<img src="${p.img}" alt="">`).join(''); }).catch(() => {});
+  // Attachments: photos go with the work order's photos; PDFs (invoices, manuals, quotes) are kept as private files.
+  $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });
+  const att = $('#woAtt', d); if (att) att.onchange = async () => {
+    const fs = [...att.files]; att.value = ''; if (!fs.length) return; const msg = $('#woAttMsg', d);
+    const imgs = fs.filter(f => /^image\//.test(f.type)), docs = fs.filter(f => !/^image\//.test(f.type));
+    if (docs.some(f => f.size > 15e6)) return toast('A file is over 15 MB. Save a smaller copy and try again.', 'bad');
+    try {
+      let nP = w.nPhotos || 0; const files = [...(w.files || [])];
+      for (const f of imgs) { if (msg) msg.textContent = 'Saving photo…'; const img = await shrinkPhoto(f, `${w.unit || ''} · ${w.no} · ${new Date().toLocaleDateString()}`); nP++; await CX.backend.set(`wophotos/${w.id}~${nP}`, { img, by: me(), at: Date.now() }); }
+      for (const f of docs) { const fid = `wo-${w.id}-${Date.now().toString(36)}`; const up = await putFile(CX.backend, fid, f, p => { if (msg) msg.textContent = `Uploading ${f.name}… ${Math.round(p * 100)}%`; }); files.push({ id: fid, name: f.name || 'file.pdf', type: f.type || 'application/pdf', size: up.size, parts: up.parts, by: me(), at: Date.now() }); }
+      await upd(w, { nPhotos: nP, files }, `Added ${[imgs.length ? imgs.length + ' photo' + (imgs.length > 1 ? 's' : '') : '', docs.length ? docs.length + ' file' + (docs.length > 1 ? 's' : '') : ''].filter(Boolean).join(' and ')}`);
+      toast('Added to the work order');
+    } catch (e) { toast(errText(e), 'bad'); if (msg) msg.textContent = ''; }
+  };
   const ch = (sel, key, what) => { const el = $(sel, d); if (el) el.onchange = () => upd(w, { [key]: el.value || (key === 'tech' ? null : '') }, what(el)); };
   ch('#woS', 'status', el => 'Status: ' + WO_ST[el.value][0]); ch('#woA', 'tech', el => el.value ? 'Assigned to ' + pn(el.value) : 'Unassigned'); ch('#woPr', 'pri', el => 'Priority: ' + PRI[el.value][0]); ch('#woDue', 'due', el => 'Target date ' + (el.value || 'cleared'));
   $$('[data-rd]', d).forEach(c => c.onchange = () => { const r = (w.repairs || []).map((x, i) => i === +c.dataset.rd ? { ...x, done: c.checked } : x); upd(w, { repairs: r }, (c.checked ? 'Done: ' : 'Not done: ') + r[+c.dataset.rd].t, true); });
@@ -546,6 +563,7 @@ export function woSheetHTML(w, blankCk = false) {
     <h2>Record of work</h2>${w.work ? `<p class="pre" style="margin:4px 0">${esc(w.work.notes || '')}</p><div class="info"><div><span>Tech hours</span>${esc(w.work.tech ?? '–')}</div><div><span>${truck ? 'Km' : 'Hours'} at finish</span>${esc(w.work.meter ?? '–')}</div><div><span>Back in service as</span>${esc(w.work.astat || '')}</div>
         <div><span>Finished</span>${esc(day(w.work.at))}</div><div><span>Next service</span>${esc(w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '–')}</div><div><span>Next at</span>${esc(w.work.nextHrs ?? w.work.nextKm ?? '–')}</div></div>`
       : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Back in service as', ''], ['Next service', '']])}
+    ${(w.files || []).length ? `<p style="margin:6px 0"><b>Attached files:</b> ${w.files.map(f => esc(f.name)).join(', ')}</p>` : ''}
     ${insp ? `<h2>From maintenance inspection ${esc(inspNoOf(insp))}</h2><p style="margin:4px 0">${esc(day(insp.at))} by ${esc(pn(insp.by))}. Items rated A or B: ${inspItems(insp).filter(i => i.v === 'A' || i.v === 'B').map(i => `<b>${i.v}</b> ${esc(i.t)}`).join(' · ') || 'none'}.</p>` : ''}
     ${w.check ? `<div class="ckc">${checklistHTML(tplKey, w.check, 3)}</div>` : ''}
     ${formTable([['Mechanic', esc(w.work && w.work.by ? pn(w.work.by) : '')], ['Date', esc(w.work ? day(w.work.at) : '')], ['Office check', esc(w.checked ? pn(w.checked.by) + ' ' + day(w.checked.at) : '')], ['Signature', '']])}`;

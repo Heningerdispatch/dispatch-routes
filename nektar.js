@@ -173,7 +173,7 @@ export async function importNektar(files) {
 }
 
 /* ---------- Office: Nektar history (daily logs, FLHAs, toolbox meetings) ---------- */
-const H = { kind: 'daily', q: '', from: '', to: '', list: null, sort: 'new', job: '', client: '' };
+const H = { kind: 'daily', q: '', from: '', to: '', list: null, sort: 'new', job: '', client: '', pack: true };
 const SORTS = [['new', 'Newest first'], ['old', 'Oldest first'], ['job', 'By job code'], ['site', 'By site'], ['client', 'By client'], ['by', 'By person']];
 const siteOfLog = x => (x.siteId && CX.sites && (CX.sites() || {})[x.siteId]) || null;
 const clientOf = x => { const s = siteOfLog(x); return (s && (s.billTo || s.owner)) || ''; };
@@ -205,12 +205,14 @@ export async function browse(kind) {
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0"><input type="date" id="hkF" value="${H.from}" style="width:auto"><input type="date" id="hkT" value="${H.to}" style="width:auto"><input id="hkQ" placeholder="Search site, job #, person, task" value="${esc(H.q)}" style="flex:1 1 160px;width:auto"></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px"><select id="hkJ" style="width:auto;max-width:260px"><option value="">All job codes</option>${jobs.map(([j, n]) => `<option value="${esc(j)}" ${j === H.job ? 'selected' : ''}>${esc(j)} · ${esc(n || '')}</option>`).join('')}</select>
       ${clients.length ? `<select id="hkC" style="width:auto;max-width:220px"><option value="">All clients</option>${clients.map(c => `<option ${c === H.client ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>` : ''}
+      ${H.kind === 'daily' ? `<label class="chk small"><input type="checkbox" id="hkPk" ${H.pack ? 'checked' : ''}> Fit as many as possible on each page</label>` : ''}
       <label class="small">Order <select id="hkS" style="width:auto">${SORTS.map(([k, l]) => `<option value="${k}" ${k === H.sort ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px">${H.kind === 'daily' ? '<button class="btn sm primary" id="hkTk" type="button">🧾 Print as field tickets</button>' : ''}<button class="btn sm" id="hkPr1" type="button">🖨 Print these (one page each)</button><button class="btn sm" id="hkPrL" type="button">🖨 Print list</button><button class="btn sm" id="hkCsv" type="button">CSV</button></div>
     <p class="small muted">${rows.length} shown${rows.length > 300 ? ' (first 300)' : ''}</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Date</th><th>Site / job</th><th>By</th><th>Details</th></tr></thead><tbody>${rows.slice(0, 300).map((x, i, a) => `${groupOf(x) && (i === 0 || groupOf(a[i - 1]) !== groupOf(x)) ? `<tr class="asgrp"><th colspan="4">${esc(groupOf(x))} <span class="muted">(${rows.filter(y => groupOf(y) === groupOf(x)).length})</span></th></tr>` : ''}<tr><td style="white-space:nowrap"><button class="link small" type="button" data-hkp="${esc(x.id)}" title="Print">🖨</button>${x.kind === 'daily' ? ` <button class="link small" type="button" data-hkt="${esc(x.id)}" title="Print as a field ticket">🧾</button>` : ''}${CX.owner && CX.owner() ? ` <button class="link small" type="button" data-hkd="${esc(x.id)}" title="Delete">🗑</button>` : ''} ${esc(day(x.at))}${x.kind === 'daily' ? '<div class="small muted">' + esc(t12(x.at)) + '</div>' : ''}</td><td>${esc(x.job || '')}<div class="small muted">${esc(x.jobNo || '')}</div></td><td>${esc(x.by)}</td>
       <td class="small">${esc(sum(x))}${x.d.crew && x.d.crew.length ? `<div class="muted">Crew: ${esc(x.d.crew.join(', '))}</div>` : ''}${x.d.comments || x.d.notes ? `<div>${esc(x.d.comments || x.d.notes)}</div>` : ''}</td></tr>`).join('') || '<tr><td colspan="4" class="muted">None. Import the Nektar exports first.</td></tr>'}</tbody></table></div>`, [{ label: 'Close' }]);
   $$('[data-hk]', d).forEach(b => b.onclick = () => { H.kind = b.dataset.hk; H.job = ''; H.client = ''; browse(); });
+  if ($('#hkPk', d)) $('#hkPk', d).onchange = e => { H.pack = e.target.checked; };
   $('#hkJ', d).onchange = e => { H.job = e.target.value; browse(); }; $('#hkS', d).onchange = e => { H.sort = e.target.value; browse(); }; if ($('#hkC', d)) $('#hkC', d).onchange = e => { H.client = e.target.value; browse(); };
   $('#hkF', d).onchange = () => { H.from = $('#hkF', d).value; browse(); }; $('#hkT', d).onchange = () => { H.to = $('#hkT', d).value; browse(); };
   $('#hkQ', d).onchange = () => { H.q = $('#hkQ', d).value; browse(); };
@@ -255,8 +257,23 @@ function logTicket(x) {
     ${d.comments ? `<h2>Notes</h2><p class="pre">${esc(d.comments)}</p>` : ''}
     <p class="foot">* From Nektar: this ticket was recorded in Nektar (before the HL app) by ${esc(x.by || '')}${d.supervisor ? ' · supervisor ' + esc(d.supervisor) : ''}. Photos and signatures are kept in Nektar.</p></section>`;
 }
-function printLogTickets(list) { if (!list.length) return; printDoc(list.length === 1 ? `Field ticket ${list[0].day} ${list[0].job || ''}` : `Field tickets (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, list.map(logTicket).join('')); }
-export function printLogs(list) { if (!list.length) return; printDoc(list.length === 1 ? `${KT[list[0].kind]} ${list[0].day}` : KT[list[0].kind] + 's', list.map(logPage).join('')); }
+// Compact: many tickets per page (the logo header once per printout), each ticket kept whole on its page.
+function logTicketMini(x) {
+  const d = x.d || {}, s = (x.siteId && CX.sites && (CX.sites() || {})[x.siteId]) || null, no = `FT-${x.day.replace(/-/g, '').slice(2)}-${x.jobNo || (s && s.jobCode) || 'NK'}`;
+  const addr = s ? (Array.isArray(s.addresses) ? s.addresses : String(s.addresses || '').split(/\n|;/)).map(a => String(a).trim()).filter(Boolean).join(' / ') : '';
+  return `<div class="nkc"><div class="nkh"><b>${esc(no)}*</b> <span class="nktag">FROM NEKTAR</span> · ${esc(new Date(x.day + 'T12:00').toLocaleDateString('en-CA', { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' }))} · ${esc(t12(x.at))}</div>
+    <div><b>${esc(s ? s.name : x.job || '')}</b>${s && (s.billTo || s.owner) ? ' · ' + esc(s.billTo || s.owner) : ''}${addr ? ' · ' + esc(addr) : ''}${x.jobNo ? ' · Job <b>' + esc(x.jobNo) + '</b>' : ''}</div>
+    <div><b>${esc(d.task || 'Snow & ice service')}</b>${d.material ? ' · ' + esc(d.material) : ''}${d.weather ? ' · ' + esc(/°|c$/i.test(d.weather) ? d.weather : d.weather + '°C') : ''} · Crew: ${esc((d.crew || []).join(', ') || x.by || '')}</div>
+    ${d.comments ? `<div class="nkn">${esc(d.comments)}</div>` : ''}</div>`;
+}
+const MINI_CSS = '<style>.nkc{border:1px solid #c9d3cb;border-radius:4px;padding:5px 8px;margin:0 0 5px;font-size:10.5px;line-height:1.35;break-inside:avoid;page-break-inside:avoid}.nkh{font-size:11px;margin-bottom:1px}.nktag{display:inline-block;padding:0 5px;border:1px solid #b5651d;border-radius:8px;color:#8a4a10;font-size:8.5px;font-weight:700}.nkn{color:#333;font-style:italic}</style>';
+function printLogTickets(list, title = 'Field tickets') {
+  if (!list.length) return;
+  if (H.pack && list.length > 1) return printDoc(`${title} (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, `${MINI_CSS}<section class="pg">${header(title, `${list.length} from Nektar${H.job ? ' · job ' + esc(H.job) : ''}${H.client ? ' · ' + esc(H.client) : ''}`, CX.company ? CX.company() : {})}
+    ${list.map((x, i) => `${groupOf(x) && (i === 0 || groupOf(list[i - 1]) !== groupOf(x)) ? `<h2 style="margin:8px 0 4px">${esc(groupOf(x))}</h2>` : ''}${logTicketMini(x)}`).join('')}
+    <p class="foot">* From Nektar: recorded in Nektar before the HL app. Photos and signatures are kept in Nektar.</p></section>`);
+  printDoc(list.length === 1 ? `Field ticket ${list[0].day} ${list[0].job || ''}` : `Field tickets (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, list.map(logTicket).join('')); }
+export function printLogs(list) { if (!list.length) return; if (H.pack && list[0].kind === 'daily' && list.length > 1) return printLogTickets(list, 'Daily logs'); printDoc(list.length === 1 ? `${KT[list[0].kind]} ${list[0].day}` : KT[list[0].kind] + 's', list.map(logPage).join('')); }
 function printLogList(list) {
   const k = H.kind, sub = `${list.length} records${H.from ? ' from ' + dl(H.from) : ''}${H.to ? ' to ' + dl(H.to) : ''}${H.job ? ' · job ' + H.job : ''}${H.client ? ' · ' + H.client : ''}${H.q ? ' · “' + H.q + '”' : ''}${H.sort !== 'new' && H.sort !== 'old' ? ' · ' + SORTS.find(x => x[0] === H.sort)[1].toLowerCase() : ''}`;
   const cols = k === 'flha' ? ['Date', 'Site / job', 'By', 'Task', 'Hazards', 'Crew', 'Reviewed'] : k === 'toolbox' ? ['Date', 'Site / job', 'By', 'Topics', 'Reviewed'] : ['Date', 'Site / job', 'By', 'Task', 'Crew'];

@@ -677,3 +677,4 @@ table tr.snowday td { background: var(--st-blb, #e1ecf9) }
 details.dgrp > summary { cursor: pointer; padding: 8px 4px; list-style: revert } details.dgrp { border-bottom: 1px solid var(--line) } #evCard details.dgrp .checks { margin-bottom: 8px }
 .dcard[hidden] { display: none }
 .tag[hidden] { display: none }
+.wofiles { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px }
