@@ -620,13 +620,20 @@ const tplName = r => (PREUSE[r.kind] || [r.kind || 'Pre-use'])[0];
 const woOf = r => r.woId ? W.wos.find(w => w.id === r.woId) : null;
 const dLong = k => k ? new Date(ymdMs(k)).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
 function preSheetHTML(r) {
-  const a = assetById(r.assetId), w = woOf(r), def = preDefects(r);
-  return `<section class="pg page">${head('PRE-USE INSPECTION', `${esc(r.unit || '')} · ${esc(a ? assetLabel(a) : '')} · ${esc(dLong(r.day))}`)}
-    <div class="meta"><div><b>Date / time:</b> ${esc(dLong(r.day))}${r.imported ? '' : ' ' + esc(t12(r.at))}</div><div><b>Operator:</b> ${esc(who(r.by))}</div><div><b>${r.meterKind === 'km' ? 'Odometer' : 'Hours'}:</b> ${esc(r.meter ?? '')}</div>
-      <div><b>Checklist:</b> ${esc(tplName(r))}</div><div><b>Job / location:</b> ${esc(r.job || '')}</div><div><b>Serial / VIN:</b> ${esc(a && a.vin || '')}</div></div>
-    <table><thead><tr><th>Item</th><th class="r">✓</th><th class="r">✗</th></tr></thead><tbody>${(r.items || []).map(i => `<tr><td>${esc(i.t)}</td><td class="r ${i.ok === true ? 'on' : ''}">${i.ok === true ? '✓' : ''}</td><td class="r" style="${i.ok === false ? 'background:#a2410f;color:#fff;font-weight:700' : ''}">${i.ok === false ? '✗' : ''}</td></tr>`).join('')}</tbody></table>
-    <h2>Defects</h2><p class="pre">${def.length ? esc((r.fails || []).join(', ') + (r.defects ? (r.fails && r.fails.length ? ' · ' : '') + r.defects : '')) : 'None reported.'}</p>
-    <div class="meta"><div><b>Operational status:</b> <span class="${r.status && r.status !== 'Operational' ? 'red' : 'ok'}">${esc(r.status || 'Operational')}</span></div><div><b>Work order:</b> ${esc(r.woNo || '')}${w ? ' · ' + esc((WO_ST[w.status] || [w.status])[0]) : ''}</div><div>${r.imported ? '<span class="muted">From Nektar</span>' : ''}</div></div></section>`;
+  const a = assetById(r.assetId), w = woOf(r), def = preDefects(r), items = r.items || [], bad = items.filter(i => i.ok === false), st = r.status || 'Operational';
+  const stc = st === 'Operational' ? 'green' : st === 'Non Operational' ? 'red' : 'amber', half = Math.ceil(items.length / 2);
+  const col = L => `<div class="cksec">${L.map(i => `<div class="ckrow"><span>${esc(i.t)}</span><span class="pmk ${i.ok === true ? 'ok' : i.ok === false ? 'no' : ''}">${i.ok === true ? '✓' : i.ok === false ? '✗' : '–'}</span></div>`).join('')}</div>`;
+  return `<section class="pg page">${head('Pre-use inspection', `${esc(tplName(r))} · ${esc(dLong(r.day))}${r.imported ? '' : ' · ' + esc(t12(r.at))}`)}
+    <div class="sumbar"><div><span>Unit</span><b>${esc(r.unit || '')}</b><div class="muted">${esc(a ? assetLabel(a) : '')}</div></div>
+      <div><span>Result</span><span class="pill ${def.length ? 'red' : 'green'}">${def.length ? `${Math.max(bad.length, 1)} defect${Math.max(bad.length, 1) > 1 ? 's' : ''}` : 'All OK'}</span></div>
+      <div><span>Can it be used?</span><span class="pill ${stc}">${esc(st)}</span></div>
+      <div><span>Operator</span><b style="font-size:12px">${esc(who(r.by))}</b></div></div>
+    <div class="info"><div><span>${r.meterKind === 'km' ? 'Odometer' : 'Hours'}</span>${esc(r.meter ?? '–')}</div><div><span>Job / location</span>${esc(r.job || '–')}</div><div><span>Serial / VIN</span>${esc(a && a.vin || '–')}</div>
+      <div><span>Plate</span>${esc(a && a.plate || '–')}</div><div><span>Work order</span>${esc(r.woNo || '–')}${w ? ' · ' + esc((WO_ST[w.status] || [w.status])[0]) : ''}</div><div><span>Items checked</span>${items.length}</div></div>
+    ${def.length ? `<div class="defbox"><b>Defects found</b>${bad.length ? `<ul>${bad.map(i => `<li>${esc(i.t)}</li>`).join('')}</ul>` : ''}${r.defects ? `<p class="pre">${esc(r.defects)}</p>` : ''}</div>` : ''}
+    <h2>Checklist</h2><div class="ckc"><div class="pre2">${col(items.slice(0, half))}${col(items.slice(half))}</div></div>
+    ${r.imported ? '<p class="muted">Imported from Nektar.</p>' : ''}
+    ${formTable([['Operator', esc(who(r.by))], ['Date', esc(dLong(r.day))], ['Reviewed by', ''], ['Signature', '']])}</section>`;
 }
 export function printInspection(r) { printDoc(`Pre-use ${r.unit} ${r.day}`, preSheetHTML(r)); }
 async function preIn(from, to) { const rs = await CX.backend.list('preuse', [['day', '>=', from], ['day', '<=', to]]); return rs.sort((a, b) => a.at - b.at); }
@@ -653,7 +660,7 @@ export function preReportForm() {
 }
 async function runPreReport(kind, from, to, cat, unitId, days) {
   const inCat = r => !cat || ((assetById(r.assetId) || {}).cat === cat), range = `${esc(dLong(from))}${from !== to ? ' to ' + esc(dLong(to)) : ''}${cat ? ' · ' + esc(cat) : ''}`;
-  const pg = (t, sub, body, opt) => printDoc(t, `<section class="pg">${head(t.toUpperCase(), sub)}${body}</section>`, opt);
+  const pg = (t, sub, body, opt) => printDoc(t, `<section class="pg">${head(t, sub)}${body}</section>`, opt);
   if (kind === 'late') {
     const since = k2(Date.now() - days * DAY), rs = await preIn(k2(Date.now() - 400 * DAY), k2(Date.now()));
     const last = {}; rs.forEach(r => { if (!last[r.assetId] || r.at > last[r.assetId].at) last[r.assetId] = r; });
@@ -688,8 +695,10 @@ async function runPreReport(kind, from, to, cat, unitId, days) {
   const byU = {}, byP = {}; rs.forEach(r => { const u = byU[r.assetId] = byU[r.assetId] || { r: [], days: new Set() }; u.r.push(r); u.days.add(r.day); const pk = who(r.by) || '—'; byP[pk] = byP[pk] || { n: 0, def: 0, units: new Set() }; byP[pk].n++; if (preDefects(r).length) byP[pk].def++; byP[pk].units.add(r.unit); });
   const def = rs.filter(r => preDefects(r).length), openDef = def.filter(r => { const w = woOf(r); return w && isOpen(w); }).length, noWO = def.filter(r => !woOf(r)).length, fixedN = def.length - openDef - noWO;
   const units = Object.entries(byU).map(([id, u]) => ({ a: assetById(id), unit: u.r[0].unit, ...u })).sort((x, y) => String(x.unit).localeCompare(String(y.unit), undefined, { numeric: true }));
-  pg('Pre-use inspection summary', range, `<div class="meta"><div><b>${rs.length}</b> inspections</div><div><b>${units.length}</b> units inspected</div><div><b>${Object.keys(byP).length}</b> operators</div>
-      <div><b>${rs.length ? Math.round((rs.length - def.length) / rs.length * 100) : 0}%</b> with no defects</div><div><b>${def.length}</b> with defects found</div><div><b>${fixedN}</b> fixed${openDef ? ` · <span class="red">${openDef} open</span>` : ''}${noWO ? ` · ${noWO} with no work order` : ''}</div></div>
+  const kpi = (n, l, c) => `<div class="kpi ${c || ''}"><b>${n}</b><span>${l}</span></div>`;
+  pg('Pre-use inspection summary', range, `<div class="kpis">${kpi(rs.length, 'Inspections')}${kpi(units.length, 'Units inspected')}${kpi(Object.keys(byP).length, 'Operators')}${kpi((rs.length ? Math.round((rs.length - def.length) / rs.length * 100) : 0) + '%', 'With no defects', 'green')}${kpi(def.length, 'With defects found', def.length ? 'amber' : '')}${kpi(fixedN, 'Fixed')}${kpi(openDef, 'Still open', openDef ? 'red' : '')}</div>
+      ${noWO ? `<p class="muted" style="margin:2px 0">${noWO} defect${noWO > 1 ? 's' : ''} with no work order linked (e.g. from Nektar, or fixed on the spot).</p>` : ''}
+      ${def.length ? `<h2>Defects found</h2><table><thead><tr><th>Date</th><th>Unit</th><th>Found by</th><th>Defects</th><th>Work order</th><th>Status</th></tr></thead><tbody>${def.map(r => { const w = woOf(r); return `<tr><td>${esc(dLong(r.day))}</td><td><b>${esc(r.unit)}</b></td><td>${esc(who(r.by))}</td><td>${esc(preDefects(r).join(', '))}</td><td>${esc(r.woNo || '')}</td><td class="${w && isOpen(w) ? 'red' : 'ok'}">${w ? esc((WO_ST[w.status] || [w.status])[0]) : ''}</td></tr>`; }).join('')}</tbody></table>` : ''}
     <h2>By unit</h2><table><thead><tr><th>Unit</th><th>Asset</th><th>Category</th><th class="n">Inspections</th><th class="n">Days inspected</th><th>Last inspected</th><th class="n">Defects found</th><th class="n">Still open</th></tr></thead><tbody>
       ${units.map(u => { const d2 = u.r.filter(r => preDefects(r).length), op = d2.filter(r => { const w = woOf(r); return w && isOpen(w); }).length; return `<tr><td><b>${esc(u.unit)}</b></td><td>${esc(u.a ? assetLabel(u.a) : '')}</td><td>${esc(u.a ? u.a.cat || '' : '')}</td><td class="n">${u.r.length}</td><td class="n">${u.days.size}</td><td>${esc(dLong(u.r[u.r.length - 1].day))}</td><td class="n">${d2.length || ''}</td><td class="n ${op ? 'red' : ''}">${op || ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">None in this period.</td></tr>'}</tbody></table>
     <h2>By operator</h2><table><thead><tr><th>Operator</th><th class="n">Inspections</th><th class="n">With defects</th><th>Units</th></tr></thead><tbody>
