@@ -922,8 +922,8 @@ function routeTime(r) {
   return `${st.length} stop${st.length === 1 ? '' : 's'}${timed.length ? ` · <b>${fmtH(lo)}${hi !== lo ? '–' + fmtH(hi) : ''} hr${hi === 1 ? '' : 's'}</b>` : ''}${timed.length && timed.length < st.length ? ` <span title="Sites with no planned hours">(${st.length - timed.length} not timed)</span>` : ''}`;
 }
 // Route dispatch, site checks and quick jobs each have their own colour and icon, so they don't blend together.
-const DKIND = { routes: ['🚚', 'Route dispatch', '#1d5fa8'], checks: ['🔍', 'Site checks', '#0f8a7a'], quick: ['⚡', 'Quick job', '#7c3aed'] };
-const kindOf = e => e.quick ? 'quick' : e.checks ? 'checks' : 'routes';
+const DKIND = { routes: ['🚚', 'Route dispatch', '#1d5fa8'], touch: ['🧹', 'Site checks & touch-ups', '#b8620e'], checks: ['👀', 'Follow-behind checks', '#0f8a7a'], quick: ['⚡', 'Quick job', '#7c3aed'] };
+const kindOf = e => e.quick ? 'quick' : e.checks ? 'checks' : e.touch ? 'touch' : 'routes';
 const kindTag = k => `<span class="dtag" style="--dc:${DKIND[k][2]}">${DKIND[k][0]} ${DKIND[k][1]}</span>`;
 const dHead = (k, title, sub) => `<div class="dhead" style="--dc:${DKIND[k][2]}"><span class="dicon">${DKIND[k][0]}</span><div><h2>${title}</h2><div class="small">${sub}</div></div></div>`;
 
@@ -937,11 +937,15 @@ function events(p) {
   p.innerHTML = `<div class="djump noprint">${Object.entries({ evCard: 'routes', ckCard: 'checks', qjCard: 'quick' }).map(([id, k]) => `<button type="button" data-jump="${id}" style="--dc:${DKIND[k][2]}">${DKIND[k][0]} ${DKIND[k][1]}</button>`).join('')}${canEditTickets() ? '<button type="button" id="mtNew" style="--dc:#6b4fa8">🧾 Manual field ticket</button>' : ''}</div>
     ${run.length ? `<h2>Running now</h2>${run.map(e => `<div class="card dcard" style="--dc:${DKIND[kindOf(e)][2]}"><div class="row" style="justify-content:space-between"><div>${kindTag(kindOf(e))}<br><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">Started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).map(r => esc(r.label)).join(', ')}</div></div>
-        <div class="row"><button class="btn" data-evd="${e.id}" type="button">Event details</button><button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these site checks' : 'End this snow event'}</button></div></div></div>`).join('')}
+        <div class="row"><button class="btn" data-evd="${e.id}" type="button">Event details</button><button class="btn danger" data-end="${e.id}" type="button">${e.quick ? 'End this quick job' : e.checks ? 'End these follow-behind checks' : e.touch ? 'End these site checks & touch-ups' : 'End this snow event'}</button></div></div></div>`).join('')}
       <p class="small muted">Save its report first if you want a copy (Reports tab).</p>` : ''}
     <div class="card dcard" id="evCard" style="--dc:${DKIND.routes[2]}">${dHead('routes', 'Dispatch a Job', 'Send out whole routes for a snow event')}
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
       ${(soon => soon.length ? `<div class="banner info" style="margin:6px 0">📅 ${soon.map(x => `<b>${esc(x.name)}</b> ${Date.now() < x.startsOn ? 'starts' : 'started'} ${esc(day(x.startsOn))}${routesOfSite(x.id).length ? '' : ' <span class="small">(not on a route yet)</span>'}`).join(' · ')}</div>` : '')(Object.values(S.sites).filter(x => x.startsOn && x.startsOn > Date.now() - 3 * 864e5 && x.startsOn < Date.now() + 7 * 864e5))}
+      <label class="f">What are they doing?</label><div class="row" style="gap:6px;flex-wrap:wrap" id="evKind">
+        <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="snow" checked> <b>Snow event</b> <span class="small muted">· clearing, plowing, sanding</span></label>
+        <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="touch"> <b>Site checks & touch-ups</b> <span class="small muted">· a day or two later: check each site, fix what’s needed</span></label></div>
+      <p class="small muted" style="margin:2px 0 0" id="evKHelp">Crews do the FLHA and at least 2 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
       <label class="f" for="evn">Name</label><input id="evn" value="${esc(def)}">
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
@@ -960,15 +964,17 @@ function events(p) {
     ${S.events.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(dayTime(e.startMs))}</td><td>${e.active === true ? '<b>Running</b>' : esc(dayTime(e.endMs))}</td><td>${evRoutes(e).length}</td>
       <td><button class="link" data-view="${e.id}" type="button">View</button> · <button class="link" data-rep="${e.id}" type="button">Report</button>${canDeleteEvents() ? ` · <button class="link" data-editev="${e.id}" type="button">Edit</button>` : ''}${canDeleteEvents() && e.active !== true ? ` · <button class="link" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet</td></tr>'}</tbody></table></div>`;
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; });
+  const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
+  $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; });
   twoTap($('#startEv'), 'Tap again to start it', async () => {
-    const routes = $$('input[data-plan]:checked', p).map(i => i.value);
+    const routes = $$('input[data-plan]:checked', p).map(i => i.value), touch = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
     if (!routes.length) { $('#everr').textContent = 'Tick at least one route.'; return; }
     const id = backend.newId('events');
     try {
       const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
       for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
       const nt = $('#evNote').value.trim();
-      await backend.set('events/' + id, { name: $('#evn').value.trim() || def, routes, startMs: Date.now(), startedBy: S.me, active: true, callMs, callBy, ...readReason('evRs'), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
+      await backend.set('events/' + id, { name: $('#evn').value.trim() || (touch ? defTouch : def), routes, startMs: Date.now(), startedBy: S.me, active: true, ...(touch ? { touch: true } : {}), callMs, callBy, ...readReason('evRs'), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
       ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job started · crews start ' + whenTxt(callMs) : 'Job started'); drawNow();
     } catch (e) { toast(errText(e), 'bad'); }
   });
@@ -998,16 +1004,16 @@ function checksCard(busy) {
   const groups = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day'].map(pl => [pl, crewRs.filter(r => r.plan === pl)]).filter(g => g[1].length);
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   const lbl = r => `<label><input type="checkbox" data-ckf value="${esc(r.id)}">${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''} <span class="small muted">· ${routeTime(r)}</span>${outNow.has(r.id) ? ' <span class="flag green">Out now</span>' : ''}</label>`;
-  return `<div class="card dcard" id="ckCard" style="--dc:${DKIND.checks[2]}">${dHead('checks', 'Send out site checks', 'Check behind the crews (no plowing)')}
+  return `<div class="card dcard" id="ckCard" style="--dc:${DKIND.checks[2]}">${dHead('checks', 'Follow behind the crews (same day)', 'See which sites the crews have finished so you can check them. No photos.')}
     <p class="muted small">Pick the crew routes to check behind. The checker gets all their sites in one list; on their phone, sites the crews have finished show as ready to check, in the order the crews finished them. Works with no snow event running too.</p>
-    <label class="f" for="ckN">Name</label><input id="ckN" value="${esc('Site checks – ' + day(Date.now()))}">
+    <label class="f" for="ckN">Name</label><input id="ckN" value="${esc('Follow-behind checks – ' + day(Date.now()))}">
     <h3 class="row" style="justify-content:space-between">Follow these crew routes ${outNow.size ? '<button class="link" id="ckOut" type="button">Tick the routes out now</button>' : ''}</h3>
     ${groups.map(([pl, rs]) => `<div class="small muted" style="margin-top:6px">${esc(PLANS[pl].label)}</div><div class="checks">${rs.map(lbl).join('')}</div>`).join('') || '<p class="small muted">No routes yet.</p>'}
     ${saved.length ? `<h3>Saved check routes</h3><div class="checks">${saved.map(r => `<label style="${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-ckr value="${esc(r.id)}" ${busy[r.id] ? 'disabled' : ''}>${esc(r.label)} <span class="small muted">· ${(r.stops || []).length} sites${busy[r.id] ? ` · out now in ${esc(busy[r.id].name)}` : ''}</span></label>`).join('')}</div>` : ''}
     <h3>Who’s checking</h3><div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-ckp value="${esc(x.id)}">${esc(x.name)}</label>`).join('')}</div>
     <p class="small muted">They see it at the top of their list on the crew app. Anyone signed in can also pick it from “All routes running now”.</p>
     ${whenField('ckCall', null)}
-    <div class="err" id="ckErr"></div><button class="btn go" id="ckGo" type="button">Send out site checks</button></div>`;
+    <div class="err" id="ckErr"></div><button class="btn go" id="ckGo" type="button">Send out follow-behind checks</button></div>`;
 }
 function wireChecks(p) {
   const go = $('#ckGo', p); if (!go) return;
@@ -1017,7 +1023,7 @@ function wireChecks(p) {
   twoTap(go, 'Tap again to send it out', async () => {
     const follow = $$('[data-ckf]:checked', p).map(x => x.value), saved = $$('[data-ckr]:checked', p).map(x => x.value), who = $$('[data-ckp]:checked', p).map(x => x.value);
     if (!follow.length && !saved.length) { $('#ckErr').textContent = 'Tick at least one route to check.'; return; }
-    const name = $('#ckN').value.trim() || 'Site checks – ' + day(Date.now()), id = backend.newId('events'), ops = [], routes = [...saved];
+    const name = $('#ckN').value.trim() || 'Follow-behind checks – ' + day(Date.now()), id = backend.newId('events'), ops = [], routes = [...saved];
     if (follow.length) {
       const fr = follow.map(rid => S.routes.find(r => r.id === rid)).filter(Boolean), seen = new Set(), stops = [];
       for (const r of fr) for (const st of r.stops || []) if (S.sites[st.siteId] && !seen.has(st.siteId)) { seen.add(st.siteId); stops.push({ siteId: st.siteId, lo: null, hi: null }); }
@@ -1028,7 +1034,7 @@ function wireChecks(p) {
     }
     if (who.length) saved.forEach(rid => ops.push({ op: 'update', path: 'routes/' + rid, data: { members: who, crewLabel: crewText(who) } }));
     ops.push({ op: 'set', path: 'events/' + id, data: { name, routes, startMs: Date.now(), startedBy: S.me, active: true, checks: true, callMs: readWhen('ckCall') } });
-    try { await backend.batch(ops); ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast('Site checks sent out'); drawNow(); } catch (e) { toast(errText(e), 'bad'); }
+    try { await backend.batch(ops); ensureVisits(id); S.viewEventId = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast('Follow-behind checks sent out'); drawNow(); } catch (e) { toast(errText(e), 'bad'); }
   });
 }
 
@@ -1670,7 +1676,7 @@ function jobCodesCard() {
 
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
-const SVC_LONG = { plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Snow & ice service' };
+const SVC_LONG = { touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Snow & ice service' };
 const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
   : r.plan === 'quick' ? (r.svc ? [SVC_LONG[r.svc]] : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
 /* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
@@ -1702,7 +1708,7 @@ function ticketHTML(vs) {
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th class="cst" style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
-        return `<tr><td><b>${(r ? svcLines(r) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+        return `<tr><td><b>${(ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>

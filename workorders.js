@@ -3,7 +3,7 @@
 // It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, and the office check.
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote, YARD } from './common.js';
 import { groupsCfg, groupOf, groupId, isOwner } from './groups.js';
-import { assetList, assetByUnit, assetLabel } from './assets.js';
+import { assetList, assetByUnit, assetLabel, newAssets, setupMissing, markSetup, assetAdded } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
 import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc, formTable } from './printkit.js';
@@ -730,14 +730,17 @@ export function fleetDash(p) {
   const down = L.filter(a => ['Non Operational', 'On Hold'].includes(a.status)), defects = L.filter(a => a.status === 'Operating with Defects');
   const back = backInService(7), due = serviceDue(), soon = L.map(a => ({ a, al: alertsOf(a).filter(x => /^(Registration|Insurance)/.test(x[1])) })).filter(x => x.al.length);
   const open = W.wos.filter(isOpen), preToday = W.pre.filter(x => x.day === today), defToday = preToday.filter(r => preDefects(r).length);
-  const woFor = a => open.filter(w => w.assetId === a.id);
+  const woFor = a => open.filter(w => w.assetId === a.id), fresh = newAssets();
   const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-fgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
   const unitRow = (a, extra) => `<li><button class="link" type="button" data-fa="${a.id}"><b>${esc(a.unit)}</b></button> ${esc(assetLabel(a))} ${extra || ''}</li>`;
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Fleet & Shop dashboard</h2><button class="btn" type="button" id="fdPre">🖨 Pre-use reports</button></div>
     <div class="sdtiles" style="margin-top:10px">${tile(down.length, 'Out of service', down.length ? 'red' : 'green', 'down')}${tile(defects.length, 'Operating with defects', defects.length ? 'amber' : 'green', 'def')}
       ${tile(back.length, 'Back in service (last 7 days)', back.length ? 'blue' : 'green', 'back')}${tile(due.length, 'Service due', due.length ? 'amber' : 'green', 'due')}${tile(soon.length, 'Registration / insurance due', soon.some(x => x.al.some(y => y[0] === 'red')) ? 'red' : soon.length ? 'amber' : 'green', 'papers')}
-      ${tile(open.length, `Open work orders${open.filter(w => w.pri === 'urgent').length ? ` (${open.filter(w => w.pri === 'urgent').length} urgent)` : ''}`, open.some(w => w.pri === 'urgent') ? 'red' : 'blue', 'wo')}${tile(preToday.length, `Pre-use today${defToday.length ? ` · ${defToday.length} with defects` : ''}`, defToday.length ? 'amber' : 'green', 'pre')}</div></div>
+      ${fresh.length ? tile(fresh.length, 'New assets to set up', 'blue', 'new') : ''}${tile(open.length, `Open work orders${open.filter(w => w.pri === 'urgent').length ? ` (${open.filter(w => w.pri === 'urgent').length} urgent)` : ''}`, open.some(w => w.pri === 'urgent') ? 'red' : 'blue', 'wo')}${tile(preToday.length, `Pre-use today${defToday.length ? ` · ${defToday.length} with defects` : ''}`, defToday.length ? 'amber' : 'green', 'pre')}</div></div>
     ${workingNowCard()}
+    ${fresh.length ? `<div class="card" id="fd_new"><h3 style="margin-top:0">🆕 New assets to set up (${fresh.length})</h3><p class="small muted" style="margin-top:0">Added lately. Fill in what’s missing, then mark it set up.</p><ul class="tclist">${fresh.map(a => { const m = setupMissing(a), ad = assetAdded(a);
+      return unitRow(a, `<span class="tag blue">NEW</span> <span class="small muted">added ${esc(day(ad.at))}${ad.by ? ' by ' + esc(who(ad.by)) : ''}</span>${m.length ? `<div class="small">Missing: ${m.map(x => `<span class="tag amber">${esc(x)}</span>`).join(' ')}</div>` : '<div class="small" style="color:var(--ok)">✓ Everything filled in</div>'}
+        <button class="btn sm ${m.length ? '' : 'primary'}" type="button" data-fsu="${a.id}">✓ Set up</button>`); }).join('')}</ul></div>` : ''}
     ${back.length ? `<div class="card" id="fd_back"><h3 style="margin-top:0">✅ Back in service: ready to dispatch</h3><ul class="tclist">${back.map(x => unitRow(x.a, `<span class="tag green">back ${esc(ago(x.at))}</span> <span class="small muted">was ${esc(x.was)} since ${esc(day(x.downAt))}${x.by ? ' · by ' + esc(who(x.by)) : ''}</span>`)).join('')}</ul></div>` : ''}
     <div class="card" id="fd_down"><h3 style="margin-top:0">⛔ Out of service (${down.length})</h3>${down.length ? `<ul class="tclist">${down.map(a => { const ds = downSince(a), ws = woFor(a); return unitRow(a, `<span class="tag ${a.status === 'On Hold' ? 'grey' : 'red'}">${esc(a.status)}</span>${ds ? ` <span class="small muted">since ${esc(day(ds))} (${esc(ago(ds))})</span>` : ''}${ws.map(w => ` <button class="btn sm" type="button" data-wo="${w.id}">${esc(w.no)} · ${esc((WO_ST[w.status] || [w.status])[0])}</button>`).join('')}`); }).join('')}</ul>` : '<p class="muted small" style="margin:0">Everything is in service.</p>'}</div>
     ${defects.length ? `<div class="card" id="fd_def"><h3 style="margin-top:0">⚠️ Operating with defects (${defects.length})</h3><ul class="tclist">${defects.map(a => unitRow(a, woFor(a).map(w => `<button class="btn sm" type="button" data-wo="${w.id}">${esc(w.no)}</button>`).join(' '))).join('')}</ul></div>` : ''}
@@ -747,6 +750,7 @@ export function fleetDash(p) {
   $('#fdPre', p).onclick = () => preReportForm();
   $$('[data-fgo]', p).forEach(b => b.onclick = () => { const g = b.dataset.fgo; if (g === 'wo') return CX.go && CX.go('wo'); const el = $('#fd_' + g, p); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   $$('[data-fa]', p).forEach(b => b.onclick = () => CX.openAsset && CX.openAsset(b.dataset.fa));
+  $$('[data-fsu]', p).forEach(b => { const a = assetList().find(x => x.id === b.dataset.fsu); if (a) twoTap(b, setupMissing(a).length ? 'Tap again: mark set up anyway' : 'Tap again to confirm', () => markSetup(a)); });
   $$('[data-wo]', p).forEach(b => b.onclick = () => openWO(b.dataset.wo));
   $$('[data-due]', p).forEach(b => b.onclick = () => { const x = serviceDue().find(y => y.a.id === b.dataset.due); if (x) createDue([x]); });
 }

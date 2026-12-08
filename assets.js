@@ -15,6 +15,19 @@ const DAY = 864e5;
 const A = { list: [], gcfg: groupsCfg(null), unsubs: [], cat: '', st: '', q: '', only: '', sel: new Set(), custom: [], open: new Set() };
 let CX = null;
 export const assetList = () => A.list;
+// New assets: added by hand (not the Nektar import) in the last 60 days and not yet marked "set up" by the office.
+const addedAt = a => a.addedAt || ((a.log || [])[0] && a.log[0].what === 'Added' ? a.log[0].at : 0);
+export const newAssets = () => A.list.filter(a => a.active !== false && !a.setupOk && addedAt(a) > Date.now() - 60 * 864e5).sort((a, b) => addedAt(b) - addedAt(a));
+export const assetAdded = a => ({ at: addedAt(a), by: a.addedBy || ((a.log || [])[0] || {}).by });
+// What's still missing on a new unit (road units need plate, registration and insurance).
+export function setupMissing(a) {
+  const road = ['Trucks', 'Trailers'].includes(a.cat), m = [];
+  if (!a.photoId) m.push('photo'); if (!a.vin) m.push('serial / VIN');
+  if (road && !a.plate) m.push('plate'); if (road && !a.regExp) m.push('registration expiry'); if (road && !a.insExp && !a.pinkId) m.push('insurance');
+  if (!a.svcNext && !a.svcNextHrs && !a.svcNextKm) m.push('service schedule'); if (a.hours == null && a.odo == null) m.push(a.cat === 'Trucks' ? 'odometer' : 'hours');
+  return m;
+}
+export async function markSetup(a) { try { await CX.backend.update('assets/' + a.id, { setupOk: { by: me(), at: Date.now() }, log: [...(a.log || []), { by: me(), at: Date.now(), what: 'Marked set up' }] }); toast(`${a.unit} marked set up`); } catch (e) { toast(errText(e), 'bad'); } }
 export const assetLabel = a => [a.year, a.make, a.model].filter(Boolean).join(' ') || a.desc || a.type || '';
 export const assetByUnit = u => A.list.find(a => (a.unit || '').toLowerCase() === String(u || '').trim().toLowerCase()) || null;
 
@@ -189,7 +202,7 @@ export function assetsTab(p) {
 }
 function rowsHTML(rows) {
   const ed = canEdit(), cols = ed ? 10 : 9;
-  const one = a => { const al = alertsOf(a).filter(x => !STATUS[x[1]]); return `<tr>${ed ? `<td><input type="checkbox" data-asel="${a.id}" ${A.sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.unit)}"></td>` : ''}<td style="white-space:nowrap"><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}${a.desc && a.desc !== a.type ? `<div class="small muted">${esc(a.desc)}</div>` : ''}</td><td class="small">${esc(a.type || '')}<div class="muted">${esc(a.cat || '')}</div></td>
+  const one = a => { const al = alertsOf(a).filter(x => !STATUS[x[1]]); return `<tr>${ed ? `<td><input type="checkbox" data-asel="${a.id}" ${A.sel.has(a.id) ? 'checked' : ''} aria-label="Select ${esc(a.unit)}"></td>` : ''}<td style="white-space:nowrap"><b>${esc(a.unit)}</b>${!a.setupOk && addedAt(a) > Date.now() - 60 * 864e5 ? ' <span class="tag blue" title="Added lately, not marked set up yet">NEW</span>' : ''}</td><td>${esc(assetLabel(a))}${a.desc && a.desc !== a.type ? `<div class="small muted">${esc(a.desc)}</div>` : ''}</td><td class="small">${esc(a.type || '')}<div class="muted">${esc(a.cat || '')}</div></td>
     <td>${a.status ? tag(STATUS[a.status] || 'grey', a.status) : '<span class="muted small">–</span>'}</td><td>${[a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join('<br>')}</td>
     <td class="small">${esc(a.loc || '')}</td><td class="small">${a.svcNext ? esc(day(ymdMs(a.svcNext))) : ''}${a.svcNextHrs ? `<div>at ${esc(a.svcNextHrs)} h</div>` : ''}</td><td class="small">${a.regExp ? esc(day(ymdMs(a.regExp))) : ''}</td>
     <td>${al.length ? al.map(x => tag(x[0], x[1].split(' ')[0] === 'Registration' ? 'Reg.' : x[1].split(' ')[0] === 'Insurance' ? 'Ins.' : 'Service')).join('') : ''} <button class="btn sm" data-asset="${a.id}" type="button">Open</button></td></tr>`; };
@@ -256,7 +269,7 @@ function editAsset(a) {
       if (A.list.some(x => x.unit === data.unit && x.id !== a.id)) return toast(`${data.unit} is already used`, 'bad');
       if (!isNew) { data.active = !$('#ae_off').checked; if (!data.active) data.status = 'Sold / retired'; }
       const id = isNew ? slug(data.unit) : a.id;
-      try { await CX.backend.set('assets/' + id, { ...data, ...(isNew ? { active: true, status: 'Operational' } : {}), log: [...(a.log || []), { by: me(), at: Date.now(), what: isNew ? 'Added' : 'Details edited' }] }, { merge: true }); toast('Saved'); openAsset(id); }
+      try { await CX.backend.set('assets/' + id, { ...data, ...(isNew ? { active: true, status: 'Operational', addedAt: Date.now(), addedBy: me() } : {}), log: [...(a.log || []), { by: me(), at: Date.now(), what: isNew ? 'Added' : 'Details edited' }] }, { merge: true }); toast('Saved'); openAsset(id); }
       catch (e) { toast(errText(e), 'bad'); }
     } }]);
 }

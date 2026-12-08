@@ -405,6 +405,7 @@ export async function mapViewer(title, load) {
    Two per visit (before / after). Shrunk to a small JPEG on the phone (about 100–250 KB) and stamped with the site and time,
    so they fit in the database without a paid storage plan. */
 export const PHOTO_SLOTS = [['before', 'Photo 1'], ['after', 'Photo 2'], ['p3', 'Photo 3'], ['p4', 'Photo 4']];   // four photo spots per site visit (the first two keep their old before/after names)
+export const PHOTO_MIN = 2;   // photos needed before a site can be completed (any 2 of the 4 spots)
 export async function shrinkPhoto(file, stamp) {
   const url = URL.createObjectURL(file);
   try {
