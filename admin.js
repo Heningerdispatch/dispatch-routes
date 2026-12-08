@@ -113,6 +113,7 @@ function start() {
   S.flhaRaw = null; S.flha = flhaCfg(null);
   S.unsubs.push(backend.watch('meta/flha', d => { S.flhaRaw = d; S.flha = flhaCfg(d); if (S.tab === 'flha') draw(); }, () => {}));
   const m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  S.ctOn = null; S.unsubs.push(backend.watch('meta/crewtk', d => { S.ctOn = d; if (S.tab === 'events') draw(); }, () => {}));
   S.crewTk = []; S.unsubs.push(backend.watchList('visits', [['review', '==', 'new']], vs => { S.crewTk = vs.sort((a, b) => b.startMs - a.startMs); if (['my', 'events', 'dash'].includes(S.tab)) draw(); }, () => {}));
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
@@ -744,7 +745,18 @@ function crewTkHTML() {
   return `<div class="card noprint ctbk"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">🧾 ${L.length === 1 ? 'A crew entered a field ticket' : L.length + ' field tickets entered by crews'} to check</h3>
     <p class="small muted" style="margin:2px 0 0">Work done off a route, or when the app was giving them trouble. Look each over, then mark it checked.</p></div><button class="btn" type="button" data-ctk="all">Check them</button></div></div>`;
 }
-function wireCrewTk(root) { $$('[data-ctk]', root).forEach(b => b.onclick = () => crewTkList()); }
+function wireCrewTk(root) { $$('[data-ctk]', root).forEach(b => b.onclick = () => crewTkList());
+  $$('[data-cton]', root).forEach(b => b.onclick = async () => { const k = b.dataset.cton, eod = new Date(); eod.setHours(23, 59, 59, 999);
+    try { await backend.set('meta/crewtk', { on: k !== 'off', until: k === 'today' ? eod.getTime() : null, by: S.me, at: Date.now() }); toast(k === 'off' ? 'Crews can’t enter their own field tickets now' : k === 'today' ? 'Crews can enter field tickets until midnight' : 'Crews can enter field tickets until you turn it off'); } catch (e) { toast(errText(e), 'bad'); } }); }
+// Is the crew app's Field ticket tile turned on? (Dispatch tab switch; "today" turns itself off at midnight.)
+const ctLive = () => !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()));
+function ctSwitchHTML() {
+  const on = ctLive(), c = S.ctOn || {};
+  return `<div class="card noprint" style="padding:10px 14px"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
+    <div><b>🧾 Crew field tickets: ${on ? '<span class="tag green">ON</span>' : '<span class="tag grey">OFF</span>'}</b>
+      <div class="small muted">${on ? `Crews see a Field ticket button in their app${c.until ? ' until midnight tonight' : ' until you turn it off'}${c.by ? ' · turned on by ' + esc(first(c.by)) : ''}.` : 'Crews have to use their route. Turn this on if they’re off route or the app is giving them trouble.'}</div></div>
+    <div class="row" style="gap:6px">${on ? '<button class="btn sm danger" type="button" data-cton="off">Turn off</button>' : '<button class="btn sm" type="button" data-cton="today">On for today</button><button class="btn sm" type="button" data-cton="on">On until I turn it off</button>'}</div></div></div>`;
+}
 function crewTkList() {
   const L = S.crewTk || []; if (!L.length) { $('#dlg').close(); return toast('All checked'); }
   const d = dialog('🧾 Field tickets entered by crews', `<p class="small muted" style="margin-top:0">FLHA and photos were optional on these. Open the ticket to look it over (✏️ Edit ticket in Dispatch fixes times or crew), then mark it checked.</p>
@@ -976,7 +988,7 @@ function events(p) {
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
     ['checks', '👀', 'Follow behind the crews', 'Same day: check sites as crews finish', DKIND.checks[2]], ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
-  p.innerHTML = `${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
+  p.innerHTML = `${crewTkHTML()}${ctSwitchHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">${DKIND[kindOf(e)][0]} ${esc(DKIND[kindOf(e)][1])} · started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).length} route${evRoutes(e).length === 1 ? '' : 's'}${prog(e) ? ' · <b>' + prog(e) + '</b>' : ''}</div></div>
         <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
     <div class="small muted" style="margin:10px 0 6px">Send something out</div>

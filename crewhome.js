@@ -36,7 +36,7 @@ export function showHome() {
     ${group('Today', [
       ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : '',
       tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
-      tile('tk', '🧾', 'Field ticket', 'Record work off your route'),
+      c.tk ? tile('tk', '🧾', 'Field ticket', 'Record work off your route') : '',
       tile('addr', '📍', 'Address Book', 'Find a site, open the map')])}
     ${group('Equipment', [
       c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : '',
