@@ -159,7 +159,7 @@ export function wxTab(p) {
         ${R.map(r => `<tr class="${isSnow(r) ? 'snowday' : ''}"><td><b>${esc(dLong(r.k).slice(0, -6))}</b>${r.diff ? ' <span class="tag amber" title="The two sources differ by ' + DIFF + ' cm or more of snow">⚑ differ</span>' : ''}</td>
           ${C.map(m => L.map(x => { const v = r[x] && r[x][m[0]], c = cell(v, m, true);
             return `<td class="n">${m[0] === 'snow' && v != null ? `<b>${c}</b>${r[x].est ? '<sup title="Estimated from precipitation">est</sup>' : ''}` : m[0] === 'gust' && x === 'ec' && v != null && r[x].gdir != null ? c + ' ' + DIRS[Math.round(r[x].gdir * 10 / 22.5) % 16] : c}</td>`; }).join('')).join('')}
-          <td>${L.includes('ec') && r.ec ? `<button class="link small" type="button" data-wh="${r.k}">by hour</button>` : ''}</td></tr>
+          <td><button class="link small" type="button" data-wh="${r.k}">by hour</button></td></tr>
           ${W.hourly[r.k] ? `<tr><td colspan="${ncol}">${W.hourly[r.k]}</td></tr>` : ''}`).join('')}</tbody></table></div>
         ${(W.ec || []).some(r => r.est) && L.includes('ec') ? '<p class="small muted"><sup>est</sup> = the station didn’t measure snow that day, so it’s estimated from the precipitation (1 mm of water ≈ 1 cm of snow).</p>' : ''}
         ${two ? `<p class="small muted">⚑ = Environment Canada and Open-Meteo differ by ${DIFF} cm or more of snow that day. EC is measured at a station that can be several km away; Open-Meteo is a model estimate for the exact spot.</p>` : ''}`
@@ -186,20 +186,39 @@ export function wxTab(p) {
   if ($('#wxP', p)) $('#wxP', p).onclick = () => printWx();
   $$('[data-wh]', p).forEach(b => b.onclick = async () => { const k = b.dataset.wh; if (W.hourly[k]) { delete W.hourly[k]; return wxTab(p); } W.hourly[k] = '<span class="muted small">Getting the hours…</span>'; wxTab(p); W.hourly[k] = await hourlyHTML(k); wxTab(p); });
 }
-// Hour by hour for one day, from the nearest station with hourly records (often the airport: hourly stations are fewer).
+// Hour by hour for one day: Environment Canada's hourly record (nearest station with hourly data, often the airport) for temperature,
+// weather, wind and visibility, with Open-Meteo's snowfall for the site's pin (EC doesn't report snow by the hour).
+async function ecHours(k) {
+  const cand = [stnOf(), ...(W.stns || [])].filter(Boolean).filter((s, i, a) => a.indexOf(s) === i && (!s.hLast || s.hLast >= k));
+  for (const s of cand.slice(0, 4)) {
+    const rows = ((await get(`${GEO}climate-hourly/items?f=json&lang=en&limit=30&CLIMATE_IDENTIFIER=${encodeURIComponent(s.id)}&LOCAL_YEAR=${+k.slice(0, 4)}&LOCAL_MONTH=${+k.slice(5, 7)}&LOCAL_DAY=${+k.slice(8, 10)}`)).features || []).map(f => f.properties || {})
+      .filter(r => r.TEMP != null || r.WEATHER_ENG_DESC);
+    if (rows.length) return { s, rows };
+  }
+  return null;
+}
+async function omHours(k, pl) {
+  const q = `latitude=${pl.lat.toFixed(4)}&longitude=${pl.lon.toFixed(4)}&start_date=${k}&end_date=${k}&timezone=America%2FEdmonton&hourly=temperature_2m,snowfall,wind_speed_10m,wind_direction_10m`;
+  const j = await get(W.omKey ? `${OM_PAID}?${q}&apikey=${encodeURIComponent(W.omKey)}` : `${OM_FREE}?${q}`, 'Open-Meteo'), h = j.hourly || {};
+  return (h.time || []).map((t, i) => ({ h: +t.slice(11, 13), t: num((h.temperature_2m || [])[i]), sn: num((h.snowfall || [])[i]), ws: num((h.wind_speed_10m || [])[i]), wd: num((h.wind_direction_10m || [])[i]) }));
+}
 async function hourlyHTML(k) {
   try {
-    const pl = here(), cand = [stnOf(), ...(W.stns || [])].filter(Boolean).filter((s, i, a) => a.indexOf(s) === i && (!s.hLast || s.hLast >= k));
-    for (const s of cand.slice(0, 4)) {
-      const rows = ((await get(`${GEO}climate-hourly/items?f=json&lang=en&limit=30&CLIMATE_IDENTIFIER=${encodeURIComponent(s.id)}&LOCAL_YEAR=${+k.slice(0, 4)}&LOCAL_MONTH=${+k.slice(5, 7)}&LOCAL_DAY=${+k.slice(8, 10)}`)).features || []).map(f => f.properties || {})
-        .filter(r => r.TEMP != null || r.WEATHER_ENG_DESC).sort((a, b) => (+a.LOCAL_HOUR || 0) - (+b.LOCAL_HOUR || 0));
-      if (!rows.length) continue;
-      const hr = h => { h = +h || 0; return `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`; };
-      return `<div class="small muted" style="margin:2px 0 4px">Hour by hour at ${esc(s.name)} (${fx(s.km, 0)} km from ${esc(pl.name)})</div><div class="tscroll"><table class="t" style="font-size:.85rem"><thead><tr><th>Time</th><th class="n">Temp</th><th>Weather</th><th class="n">Wind</th><th class="n">Wind chill</th><th class="n">Precip</th><th class="n">Visibility</th></tr></thead><tbody>
-        ${rows.map(r => `<tr class="${/snow/i.test(r.WEATHER_ENG_DESC || '') ? 'snowday' : ''}"><td>${hr(r.LOCAL_HOUR)}</td><td class="n">${r.TEMP == null ? '–' : fx(+r.TEMP) + '°'}</td><td>${esc(r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC) ? r.WEATHER_ENG_DESC : '')}</td>
-          <td class="n">${r.WIND_SPEED == null ? '–' : `${r.WIND_DIRECTION != null && +r.WIND_SPEED ? DIRS[Math.round(+r.WIND_DIRECTION * 10 / 22.5) % 16] + ' ' : ''}${+r.WIND_SPEED} km/h`}</td><td class="n">${r.WINDCHILL == null ? '' : fx(+r.WINDCHILL, 0)}</td><td class="n">${r.PRECIP_AMOUNT == null ? '' : fx(+r.PRECIP_AMOUNT) + ' mm'}</td><td class="n">${r.VISIBILITY == null ? '' : fx(+r.VISIBILITY) + ' km'}</td></tr>`).join('')}</tbody></table></div>`;
-    }
-    return '<span class="small muted">No hourly records near there for that day yet.</span>';
+    const pl = here();
+    if (!W.stns && useEC()) W.stns = await findStations(pl).catch(() => []);
+    const [ec, om] = await Promise.all([ecHours(k).catch(() => null), omHours(k, pl).catch(() => null)]);
+    if (!ec && !(om && om.length)) return '<span class="small muted">No hourly records near there for that day yet.</span>';
+    const byH = {}; (ec ? ec.rows : []).forEach(r => { byH[+r.LOCAL_HOUR || 0] = r; });
+    const omH = {}; (om || []).forEach(x => { omH[x.h] = x; });
+    const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`, dir = d => d == null ? '' : DIRS[Math.round(d * 10 / 22.5) % 16] + ' ';
+    const snowTot = (om || []).reduce((a, x) => a + (x.sn || 0), 0), hasOM = om && om.length;
+    const rows = Array.from({ length: 24 }, (_, h) => h).filter(h => byH[h] || omH[h]).map(h => { const r = byH[h] || {}, o = omH[h] || {}, desc = r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC) ? r.WEATHER_ENG_DESC : '';
+      const t = r.TEMP != null ? +r.TEMP : o.t, ws = r.WIND_SPEED != null ? +r.WIND_SPEED : o.ws, wd = r.WIND_SPEED != null ? (r.WIND_DIRECTION != null ? +r.WIND_DIRECTION * 10 : null) : o.wd;
+      return `<tr class="${(o.sn || 0) > 0 || /snow/i.test(desc) ? 'snowday' : ''}"><td>${hr(h)}</td><td class="n">${t == null ? '–' : fx(t) + '°'}</td><td>${esc(desc)}</td>
+        <td class="n">${ws == null ? '–' : `${ws ? dir(wd) : ''}${fx(ws, 0)} km/h`}</td><td class="n">${r.WINDCHILL == null ? '' : fx(+r.WINDCHILL, 0)}</td>
+        <td class="n">${o.sn == null ? '–' : (o.sn > 0 ? `<b>${fx(o.sn)} cm</b>` : '0')}</td><td class="n">${r.VISIBILITY == null ? '' : fx(+r.VISIBILITY) + ' km'}</td></tr>`; }).join('');
+    return `<div class="small muted" style="margin:2px 0 4px">Hour by hour · ${ec ? `temperature, weather, wind and visibility from ${esc(ec.s.name)} (${fx(ec.s.km, 0)} km away)` : 'Environment Canada has no hourly record near there for that day, so temperature and wind are Open-Meteo’s'}${hasOM ? ` · snow is Open-Meteo’s estimate for ${esc(pl.name)}${snowTot ? ` (<b>${fx(snowTot)} cm</b> that day)` : ''}` : ''}</div>
+      <div class="tscroll"><table class="t" style="font-size:.85rem"><thead><tr><th>Time</th><th class="n">Temp</th><th>Weather</th><th class="n">Wind</th><th class="n">Wind chill</th><th class="n">Snow</th><th class="n">Visibility</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   } catch (e) { return `<span class="small" style="color:var(--st-rd)">${esc(e.message)}</span>`; }
 }
 function printWx() {
