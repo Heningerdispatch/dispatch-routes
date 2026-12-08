@@ -266,7 +266,7 @@ export function openPO(id) {
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
   if ((po.photo || po.nPh) && $('#poPh')) Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])
-    .then(ps => { const el = $('#poPh'); if (el) el.innerHTML = ps.filter(p => p && p.img).map(p => `<a href="${p.img}" target="_blank" rel="noopener"><img src="${p.img}" alt="Receipt or invoice"></a>`).join('') || 'No photos'; }).catch(() => {});
+    .then(ps => { const el = $('#poPh'); if (el) el.innerHTML = ps.filter(p => p && p.img).map(p => `<a href="${p.img}" data-img="${esc(po.no)} receipt" target="_blank" rel="noopener"><img src="${p.img}" alt="Receipt or invoice"></a>`).join('') || 'No photos'; }).catch(() => {});
 }
 // Owner only: erase a PO and its photos (for test POs and mistakes). Nothing is kept.
 async function delPO(po) { try { const ids = [...(po.photo ? ['pophotos/' + po.id] : []), ...Array.from({ length: po.nPh || 0 }, (_, i) => `pophotos/${po.id}~${i + 1}`)];

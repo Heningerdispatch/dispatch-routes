@@ -383,6 +383,7 @@ function editPreuse(x) {
 
 /* ---------- One work order ---------- */
 export function openWO(id) {
+  if (String(id).startsWith('insp:')) return viewInsp(String(id).slice(5));
   const w = W.wos.find(x => x.id === id); if (!w) { dlg('Work order', '<p class="muted">Loading…</p>', [{ label: 'Close' }]); W.view = () => openWO(id); return; }
   const a = assetById(w.assetId), shop = canShop(), open = isOpen(w), pos = allPOs().filter(p => p.woId === w.id);
   const parts = pos.filter(p => ['approved', 'received', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0);
@@ -803,7 +804,7 @@ export function lateReminder() {
   const t = runningWork(); if (!t || !(t.late || t.long) || $('#woDlg') && $('#woDlg').open) return;
   const k = 'hl-late-' + t.id + '-' + new Date().toDateString(); try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch (e) {}
   dlg('Still working?', `<p>It’s after ${LATE_HR > 12 ? LATE_HR - 12 : LATE_HR}:00 pm and your shop time on <b>${esc(t.woNo)} · unit ${esc(t.unit)}</b> is still running (since ${esc(t12(t.startMs))}).</p>`,
-    [{ label: 'Yes, keep it running' }, { label: '■ Stop now', cls: 'danger', run: () => { const w = W.wos.find(x => x.id === t.woId); if (w) { openWO(w.id); setTimeout(() => $('#wtStop') && $('#wtStop').click(), 300); } else stopWork(myRun()); } }]);
+    [{ label: 'Yes, keep it running' }, { label: '■ Stop now', cls: 'danger', run: () => stopFlow(myRun()) }]);
 }
 const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const atTime = (dayStr, hm) => { const [y, mo, dd] = dayStr.split('-').map(Number), [h, mi] = hm.split(':').map(Number); return new Date(y, mo - 1, dd, h, mi).getTime(); };
@@ -824,7 +825,7 @@ function shopTimeHTML(w, shop) {
   const btn = '';   // Start / Stop is at the top of the work order now (shopTopHTML)
   return `<h3>Shop time${tot ? ` · ${hrsTxt(tot / 36e5)}` : ''}</h3>${btn}
     ${tl.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hrs</th><th></th></tr></thead><tbody>${tl.map(t => { const f = timeFlag(t);
-      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}${offTag(t)}${t.note ? `<div class="small">📝 ${esc(t.note)}</div>` : ''}</td>
+      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}${offTag(t)}${t.note ? `<div class="small">📝 ${esc(t.note)}</div>` : ''}${t.photo ? `<div><button class="link small" type="button" data-wtph="${t.id}">📷 Photo of the work</button></div>` : ''}</td>
         <td>${hrsTxt(tMs(t) / 36e5)}</td><td>${canEditTime() ? `<button class="btn sm" data-wt="${t.id}" type="button">Fix</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="small muted">No shop time on this work order yet.</p>'}
     ${canEditTime() ? '<button class="btn sm" id="wtAdd" type="button">+ Add shop time</button>' : ''}
@@ -832,40 +833,74 @@ function shopTimeHTML(w, shop) {
 }
 function wireShopTime(d, w) {
   const st = $('#wtStart', d); if (st) st.onclick = () => startWork(w);
-  const sp = $('#wtStop', d); if (sp) sp.onclick = () => { const t = myRun(); if (!t) return;
-    // Stopping: a quick optional note of what they did, kept on the work order's history.
-    dlg('Stop work', `<p>${esc(w.no)} · unit ${esc(w.unit)} · ${hm2(Date.now() - t.startMs)} so far.</p><label class="f" for="wsNote">What did you get done?</label><textarea id="wsNote" rows="2" placeholder="e.g. Replaced the hose, still need to bleed the system"></textarea>`,
-      [{ label: 'Keep working', run: () => openWO(w.id) }, { label: '■ Stop', cls: 'danger', run: async () => { const note = $('#wsNote').value.trim(); if (note.length < 3) { toast('Write a few words about what you did', 'bad'); $('#wsNote').focus(); return; }
-        if (note) { try { await upd(w, { }, `${pn(me())}: ${note}`, true); } catch (e) {} }
-        stopWork(t, () => openWO(w.id), note); } }]); };
+  const sp = $('#wtStop', d); if (sp) sp.onclick = () => { const t = myRun(); if (t) stopFlow(t, () => openWO(w.id)); };
+  wireTimePhotos(d);
   $$('[data-wt]', d).forEach(b => b.onclick = () => editTime(W.times.find(t => t.id === b.dataset.wt), w));
   const ad = $('#wtAdd', d); if (ad) ad.onclick = () => editTime(null, w);
 }
 export async function startWork(w, ok) {
+  return startTimer({ woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', reopen: () => openWO(w.id) }, ok, async () => {
+    const ch = {}; if (w.status === 'new') ch.status = 'progress'; if (!w.tech) ch.tech = me();
+    if (Object.keys(ch).length) await upd(w, ch, 'Work started by ' + pn(me()), true);
+    toast(`Started on ${w.no} · unit ${w.unit}`); openWO(w.id); });
+}
+// Shop time on a work order or a maintenance inspection (tg: { woId, inspId?, woNo, assetId, unit, reopen }).
+async function startTimer(tg, ok, done) {
+  // Already running on something else: stop that first (with its photo), then start this.
+  const run = myRun();
+  if (run && !(ok && ok.stopped)) return stopFlow(run, () => startTimer(tg, { ...(ok || {}), stopped: true }, done), { back: () => openTimeItem(run), why: `To start on ${tg.woNo}, first stop your time on ${run.woNo} (unit ${run.unit}).` });
   // Safeguard: someone on the time clock should be clocked in before starting shop time (it still doesn't change their pay).
   const ck = (() => { try { return clockInfo(); } catch (e) { return {}; } })();
   if (!(ok && ok.clockOk) && ck.user && !ck.salary && !ck.on) return dlg('You’re not clocked in', `<p>You’re not clocked in on the time clock. Shop time shows where your hours went; your pay comes from the time clock.</p><p class="small muted">Clock in from the bar at the top of the home screen.</p>`,
-    [{ label: 'Cancel', run: () => openWO(w.id) }, { label: 'Start anyway', cls: 'primary', run: () => startWork(w, { ...(ok || {}), clockOk: true }) }]);
+    [{ label: 'Cancel', run: () => tg.reopen() }, { label: 'Start anyway', cls: 'primary', run: () => startTimer(tg, { ...(ok || {}), clockOk: true }, done) }]);
   // Safeguard: is the phone at the shop? If not (more than ~400 m away), they confirm they're working somewhere else; the entry is marked.
   let where = ok && ok.where !== undefined ? ok.where : undefined;
   if (where === undefined) { toast('Checking your location…'); const g = await getGeo(); const km = g ? kmTo(g.lat, g.lon, YARD.lat, YARD.lon) : null;
     where = g ? { lat: g.lat, lon: g.lon, acc: g.acc, km: Math.round(km * 10) / 10, off: km > 0.4 } : { none: true };
-    if (where.off) return dlg('You’re not at the shop', `<p>Your phone shows you about <b>${where.km} km</b> from the shop.</p><p>Are you working on unit ${esc(w.unit)} somewhere else (a job site, roadside)?</p>`,
-      [{ label: 'Cancel', run: () => openWO(w.id) }, { label: 'Yes, I’m working away from the shop', cls: 'primary', run: () => startWork(w, { where }) }]); }
-  const now = Date.now(), run = myRun();
+    if (where.off) return dlg('You’re not at the shop', `<p>Your phone shows you about <b>${where.km} km</b> from the shop.</p><p>Are you working on unit ${esc(tg.unit)} somewhere else (a job site, roadside)?</p>`,
+      [{ label: 'Cancel', run: () => tg.reopen() }, { label: 'Yes, I’m working away from the shop', cls: 'primary', run: () => startTimer(tg, { ...(ok || {}), where }, done) }]); }
+  const now = Date.now();
   try {
-    if (run) await CX.backend.update('wotime/' + run.id, { endMs: now });
-    const id = CX.backend.newId(), t = { woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [], where };
-    await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => x.id !== id && !(run && x.id === run.id)), ...(run ? [{ ...run, endMs: now }] : []), { id, ...t }];
-    const ch = {}; if (w.status === 'new') ch.status = 'progress'; if (!w.tech) ch.tech = me();
-    if (Object.keys(ch).length) await upd(w, ch, 'Work started by ' + pn(me()), true);
-    toast(`Started on ${w.no} · unit ${w.unit}`); openWO(w.id);
+    const id = CX.backend.newId(), t = { woId: tg.woId || '', ...(tg.inspId ? { inspId: tg.inspId } : {}), woNo: tg.woNo, assetId: tg.assetId || '', unit: tg.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [], where };
+    await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => x.id !== id), { id, ...t }];
+    window.dispatchEvent(new Event('hlwotime'));
+    await done();
   } catch (e) { toast(errText(e), 'bad'); }
 }
+// Stopping shop time (crew app): a photo of the work is required (Shop Foreman's rule), plus a note on work orders.
+// The photo is kept in wophotos/wt-{timeId}; the time entry gets photo: true.
+export function stopFlow(t, after, opt = {}) {
+  if (!t) return; const isWO = !t.inspId, w = isWO ? W.wos.find(x => x.id === t.woId) : null; let img = null, busy = false;
+  const back = opt.back || (() => (isWO ? openWO(t.woId) : viewInsp(t.inspId)));
+  const d = dlg('Stop work', `${opt.why ? `<div class="banner info small">${esc(opt.why)}</div>` : ''}<p>${esc(t.woNo)} · unit ${esc(t.unit)} · ${hm2(Date.now() - t.startMs)} so far.</p>
+    <label class="f">📷 Photo of your work <span class="small muted">(needed to stop)</span></label><div id="wsPh"></div>
+    <label class="f" for="wsNote">What did you get done?${isWO ? '' : ' <span class="small muted">(optional)</span>'}</label><textarea id="wsNote" rows="2" placeholder="${isWO ? 'e.g. Replaced the hose, still need to bleed the system' : 'e.g. Inspection done, A items written up'}"></textarea>`,
+    [{ label: 'Keep working', run: () => back() }, { label: '■ Stop', cls: 'danger', run: async () => {
+      if (busy) return; const note = $('#wsNote').value.trim();
+      if (!img) { toast('Take a photo of your work first', 'bad'); return; }
+      if (isWO && note.length < 3) { toast('Write a few words about what you did', 'bad'); $('#wsNote').focus(); return; }
+      busy = true; toast('Saving photo…');
+      try { await CX.backend.set('wophotos/wt-' + t.id, { img, by: me(), at: Date.now(), timeId: t.id, woId: t.woId || '', inspId: t.inspId || '', unit: t.unit || '' }); }
+      catch (e) { busy = false; return toast(errText(e), 'bad'); }
+      if (isWO && note && w) { try { await upd(w, {}, `${pn(me())}: ${note}`, true); } catch (e) {} }
+      stopWork(t, after, note, true); } }]);
+  const box = $('#wsPh', d), paint = () => { box.innerHTML = img ? `<div style="position:relative;display:inline-block"><img src="${img}" alt="Photo of the work" style="max-height:160px;border-radius:8px;display:block"><button type="button" class="btn sm" id="wsPx" style="position:absolute;top:4px;right:4px">Retake</button></div>`
+      : '<label class="btn primary full" style="cursor:pointer;text-align:center">📷 Take a photo<input type="file" accept="image/*" capture="environment" id="wsPf" hidden></label>';
+    const pf = $('#wsPf', box); if (pf) pf.onchange = async () => { const file = pf.files && pf.files[0]; if (!file) return;
+      try { img = await shrinkPhoto(file, `${t.unit || ''} · ${t.woNo} · ${new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}`); } catch (e) { toast(e.message || 'Couldn’t use that photo', 'bad'); } paint(); };
+    const px = $('#wsPx', box); if (px) px.onclick = () => { img = null; paint(); }; };
+  paint();
+}
+// "📷 Photo of the work" links in shop time lists: load the photo in place.
+function wireTimePhotos(root) {
+  $$('[data-wtph]', root).forEach(b => b.onclick = async () => { b.disabled = true; const p = await CX.backend.get('wophotos/wt-' + b.dataset.wtph).catch(() => null);
+    b.outerHTML = p && p.img ? `<img src="${p.img}" alt="Photo of the work" style="max-width:100%;max-height:260px;border-radius:6px;display:block;margin-top:4px">` : '<span class="small muted">Photo not found</span>'; });
+}
+export const openTimeItem = t => t && (t.inspId ? viewInsp(t.inspId) : openWO(t.woId));
 // Stop: straight away, unless it's been running a long time or since another day, then ask when they really stopped.
-export function stopWork(t, after, note) {
+export function stopWork(t, after, note, photo) {
   if (!t) return; const now = Date.now(), long = now - t.startMs > LONG || new Date(t.startMs).toDateString() !== new Date(now).toDateString();
-  const save = async (endMs, late) => { try { await CX.backend.update('wotime/' + t.id, { endMs, ...(note ? { note } : {}), ...(late ? { late: { by: me(), at: now } } : {}) }); W.times = W.times.map(x => x.id === t.id ? { ...x, endMs } : x);
+  const save = async (endMs, late) => { try { await CX.backend.update('wotime/' + t.id, { endMs, ...(note ? { note } : {}), ...(photo ? { photo: true } : {}), ...(late ? { late: { by: me(), at: now } } : {}) }); W.times = W.times.map(x => x.id === t.id ? { ...x, endMs, ...(note ? { note } : {}), ...(photo ? { photo: true } : {}) } : x);
     toast(`Stopped ${t.woNo} · ${hm2(endMs - t.startMs)}`); window.dispatchEvent(new Event('hlwotime')); after ? after() : $('#woDlg') && $('#woDlg').open && $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } };
   if (!long) return save(now);
   const sd = ymd(new Date(t.startMs));
@@ -879,7 +914,7 @@ export function stopWork(t, after, note) {
 function clockedOut() {
   const t = myRun(); if (!t) return;
   setTimeout(() => dlg('Stop your shop time too?', `<p>You’re clocked out, but your time on <b>${esc(t.woNo)} · unit ${esc(t.unit)}</b> is still running (since ${esc(t12(t.startMs))}).</p>`,
-    [{ label: 'Keep it running' }, { label: 'Stop it now', cls: 'primary', run: () => stopWork(t) }]), 400);
+    [{ label: 'Keep it running' }, { label: 'Stop it now', cls: 'primary', run: () => stopFlow(t) }]), 400);
 }
 // Office / Shop Foreman: fix or add an entry.
 function editTime(t, w) {
@@ -911,7 +946,7 @@ function editTime(t, w) {
 // Office: who's on the clock in the shop right now (live; updates as they start and stop).
 export function workingNowCard() {
   const run = W.times.filter(t => !t.endMs).sort((a, b) => a.startMs - b.startMs);
-  return `<div class="card"><h3 style="margin-top:0">🔧 In the shop right now ${run.length ? `<span class="tag blue">${run.length}</span>` : ''}</h3>${run.length ? `<ul class="tclist">${run.map(t => `<li><b>${esc(pn(t.pid))}</b> on <button class="link" type="button" data-wo="${t.woId}">${esc(t.woNo)}</button> · unit ${esc(t.unit)} · since ${esc(t12(t.startMs))} <span class="small muted">(${hm2(Date.now() - t.startMs)})</span>${offTag(t)}${timeFlag(t) ? ` <span class="tag amber">⚠️ ${esc(timeFlag(t))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted" style="margin:0">Nobody has shop time running.</p>'}</div>`;
+  return `<div class="card"><h3 style="margin-top:0">🔧 In the shop right now ${run.length ? `<span class="tag blue">${run.length}</span>` : ''}</h3>${run.length ? `<ul class="tclist">${run.map(t => `<li><b>${esc(pn(t.pid))}</b> on <button class="link" type="button" data-wo="${t.inspId ? 'insp:' + t.inspId : t.woId}">${esc(t.woNo)}</button> · unit ${esc(t.unit)} · since ${esc(t12(t.startMs))} <span class="small muted">(${hm2(Date.now() - t.startMs)})</span>${offTag(t)}${timeFlag(t) ? ` <span class="tag amber">⚠️ ${esc(timeFlag(t))}</span>` : ''}</li>`).join('')}</ul>` : '<p class="small muted" style="margin:0">Nobody has shop time running.</p>'}</div>`;
 }
 export function shopTimeCard() {
   const since = Date.now() - 14 * DAY, list = W.times.filter(t => t.startMs >= since).sort((a, b) => (!!timeFlag(b) - !!timeFlag(a)) || b.startMs - a.startMs), flagged = list.filter(t => timeFlag(t));
@@ -919,7 +954,7 @@ export function shopTimeCard() {
   return `<details class="card" ${flagged.length ? 'open' : ''}><summary><b>Shop time</b> <span class="small muted">last 14 days: ${hrsTxt(list.reduce((a, t) => a + tMs(t), 0) / 36e5)}${flagged.length ? ` · <span class="tag amber">${flagged.length} to check</span>` : ''}</span></summary>
     ${Object.keys(byP).length ? `<p class="small">${Object.entries(byP).map(([p, ms]) => `${esc(pn(p))} ${hrsTxt(ms / 36e5)}`).join(' · ')}</p>` : ''}
     ${list.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>WO / unit</th><th>Day</th><th>Start – stop</th><th>Hrs</th></tr></thead><tbody>${list.slice(0, 80).map(t => { const f = timeFlag(t);
-      return `<tr><td>${esc(pn(t.pid))}</td><td><button class="link" data-wo="${t.woId}" type="button">${esc(t.woNo)}</button> · ${esc(t.unit)}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}</td><td>${hrsTxt(tMs(t) / 36e5)}</td></tr>`; }).join('')}</tbody></table></div>
+      return `<tr><td>${esc(pn(t.pid))}</td><td><button class="link" data-wo="${t.inspId ? 'insp:' + t.inspId : t.woId}" type="button">${esc(t.woNo)}</button> · ${esc(t.unit)}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}</td><td>${hrsTxt(tMs(t) / 36e5)}</td></tr>`; }).join('')}</tbody></table></div>
       <p class="small muted">Open the work order to fix a time.</p>` : '<p class="small muted">No shop time in the last 14 days. Mechanics tap ▶ Start on a work order in the crew app.</p>'}</details>`;
 }
 
@@ -932,6 +967,10 @@ const inspNoOf = x => 'MI-' + ymd(new Date(x.at)).slice(2).replace(/-/g, '') + '
 const inspItems = x => { const tpl = MAINT[x.tpl] || { sections: [] }, out = [];
   tpl.sections.forEach(([sec, items], si) => items.forEach((it, ii) => { const v = (x.r || {})[si + '.' + ii]; if (v) out.push({ sec, t: it, v }); }));
   (x.misc || []).forEach(m => out.push({ sec: 'Other', t: m.t, v: m.v })); return out; };
+// Start = when "Start inspection" was tapped; finish = when it was signed and finished.
+const inspEnd = x => x.status === 'done' ? (x.doneAt || x.sigAt || null) : null;
+const inspTimes = x => { const e = inspEnd(x), same = e && new Date(e).toDateString() === new Date(x.at).toDateString();
+  return e ? `${t12(x.at)} – ${same ? t12(e) : day(e) + ' ' + t12(e)} (${hm2(e - x.at)})` : `started ${t12(x.at)}, not finished`; };
 export const inspFor = assetId => W.insp.filter(x => x.assetId === assetId).sort((a, b) => b.at - a.at);
 const IF = { f: 'open', q: '' };
 const INSP_F = [['open', 'Not finished'], ['fix', 'Needs work, no WO yet'], ['done', 'Finished'], ['all', 'All']];
@@ -942,7 +981,7 @@ function inspRows() {
 }
 function inspRowHTML(x) {
   const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), a = assetById(x.assetId);
-  return `<button type="button" class="porow" data-insp="${x.id}" style="text-align:left;display:block;width:100%"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(inspNoOf(x))} · ${esc(x.unit)}</b><span class="small">${esc(day(x.at))}</span></div>
+  return `<button type="button" class="porow" data-insp="${x.id}" style="text-align:left;display:block;width:100%"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(inspNoOf(x))} · ${esc(x.unit)}</b><span class="small">${esc(day(x.at))} · ${esc(inspTimes(x))}</span></div>
     <div class="small">${esc(a ? assetLabel(a) : '')} · ${esc(pn(x.by))}</div>
     <div>${x.status !== 'done' ? '<span class="tag amber">not finished</span>' : bad.length ? `<span class="tag ${bad.some(i => i.v === 'A') ? 'red' : 'amber'}">${bad.length} to fix</span>` : '<span class="tag green">all OK</span>'}${x.woNo ? ` <span class="tag blue">→ ${esc(x.woNo)}</span>` : x.status === 'done' && bad.length ? ' <span class="tag grey">no work order yet</span>' : ''}</div></button>`;
 }
@@ -973,17 +1012,24 @@ export function inspStart(unit) {
       const a = assetByUnit($('#miU').value); if (!a) return toast('Pick the unit', 'bad');
       const tpl = $('#miTpl') ? $('#miTpl').value : maintFor(a), id = CX.backend.newId(), now = Date.now();
       const x = { assetId: a.id, unit: a.unit, tpl, r: {}, misc: [], notes: '', meter: null, by: me(), at: now, status: 'draft' };
-      try { await CX.backend.set('minsp/' + id, x); W.insp = [...W.insp.filter(y => y.id !== id), { id, ...x }]; inspForm(id); } catch (e) { toast(errText(e), 'bad'); }
+      try { await CX.backend.set('minsp/' + id, x); W.insp = [...W.insp.filter(y => y.id !== id), { id, ...x }]; inspGo(id); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   wirePick('miU');
   wireUnit('miU', a => { $('#miT').innerHTML = a ? `<label class="f" for="miTpl">Checklist</label><select id="miTpl">${Object.entries(MAINT).map(([k, t]) => `<option value="${k}" ${k === maintFor(a) ? 'selected' : ''}>${esc(t.name)}</option>`).join('')}</select>
     ${inspFor(a.id)[0] ? `<p class="small muted">Last inspected ${esc(day(inspFor(a.id)[0].at))} by ${esc(pn(inspFor(a.id)[0].by))}.</p>` : ''}` : ''; });
 }
+// Crew app (shop people): opening an inspection to work on it starts shop time on that unit, like ▶ Start on a work order.
+const inspTimed = () => CX.app === 'crew' && canShop();
+function inspGo(id) {
+  const x = W.insp.find(y => y.id === id); if (!x) return;
+  const run = myRun(); if (!inspTimed() || (run && run.inspId === id)) return inspForm(id);
+  startTimer({ woId: '', inspId: id, woNo: inspNoOf({ ...x, id }), assetId: x.assetId, unit: x.unit, reopen: () => viewInsp(id) }, null, () => { toast(`Shop time started · ${x.unit}`); inspForm(id); });
+}
 function inspForm(id) {
   const x = W.insp.find(y => y.id === id); if (!x) return;
   const a = assetById(x.assetId), tpl = MAINT[x.tpl], r = { ...(x.r || {}) }, misc = [...(x.misc || [])], truck = a && a.cat === 'Trucks';
   const total = tpl.sections.reduce((n, [, it]) => n + it.length, 0);
-  const d = dlg(`${x.unit} · ${tpl.name}`, `<p class="small">${RATINGS.map(([k, l, c]) => `<span class="tag ${c}" style="margin:2px">${k}</span> ${esc(l)}`).join(' &nbsp; ')}</p>
+  const d = dlg(`${x.unit} · ${tpl.name}`, `<p class="small" style="margin:0 0 4px">🕒 Started <b>${esc(day(x.at))} ${esc(t12(x.at))}</b>. The finish time is stamped when you sign and finish.</p><p class="small">${RATINGS.map(([k, l, c]) => `<span class="tag ${c}" style="margin:2px">${k}</span> ${esc(l)}`).join(' &nbsp; ')}</p>
     <div class="two"><div><label class="f" for="miM">${truck ? 'Odometer (km)' : 'Hours'}</label><input id="miM" type="number" inputmode="decimal" step="any" value="${esc(x.meter ?? (truck ? a && (a.odo ?? a.meter) : a && (a.hours ?? a.meter)) ?? '')}"></div>
       <div style="align-self:end"><button class="btn sm" id="ckAllC" type="button">Mark the rest C (OK)</button></div></div>
     <p class="small muted" id="miCnt"></p>
@@ -1008,10 +1054,15 @@ function inspForm(id) {
   async function save(done) {
     if (done && Object.keys(r).length < total) return toast(`Rate every item first (${total - Object.keys(r).length} left), or tap “Mark the rest C”`, 'bad');
     if (done && !sc.dataset.ink) { sc.scrollIntoView({ block: 'center' }); return toast('Sign in the box to finish', 'bad'); }
-    const mv = $('#miM').value, data = { r, misc, notes: $('#ckN').value.trim(), meter: mv === '' ? null : +mv, ...(done ? { status: 'done', doneAt: Date.now(), sig: sc.toDataURL('image/png'), sigBy: me(), sigAt: Date.now() } : {}) };
-    try { await CX.backend.update('minsp/' + id, data); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data } : y); toast(done ? 'Inspection finished' : 'Saved: finish it later from Maintenance inspections'); }
-    catch (e) { return toast(errText(e), 'bad'); }
-    done ? inspStatus(id) : $('#woDlg').close();
+    const mv = $('#miM').value, data = { r, misc, notes: $('#ckN').value.trim(), meter: mv === '' ? null : +mv }, sig = done ? sc.toDataURL('image/png') : null;
+    const fin = async () => { const f = done ? { status: 'done', doneAt: Date.now(), sig, sigBy: me(), sigAt: Date.now() } : {};
+      try { if (done) await CX.backend.update('minsp/' + id, f); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data, ...f } : y); toast(done ? 'Inspection finished' : 'Saved: finish it later from Maintenance inspections'); }
+      catch (e) { return toast(errText(e), 'bad'); }
+      done ? inspStatus(id) : $('#woDlg').close(); };
+    try { await CX.backend.update('minsp/' + id, data); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data } : y); } catch (e) { return toast(errText(e), 'bad'); }
+    // Shop time running on this inspection: stop it (photo of the work required) before saving / finishing.
+    const run = myRun(); if (inspTimed() && run && run.inspId === id) return stopFlow(run, fin, { back: () => inspForm(id), why: done ? 'Finishing the inspection stops your shop time.' : 'Saving for later stops your shop time. It starts again when you continue.' });
+    fin();
   }
 }
 // After finishing: any A (critical) or B items → ask what the unit's status is now, so Operations sees it right away.
@@ -1031,19 +1082,21 @@ function inspStatus(id) {
 export function viewInsp(id) {
   const x = W.insp.find(y => y.id === id); if (!x) return toast('That inspection isn’t loaded', 'bad');
   const items = inspItems(x), bad = items.filter(i => i.v === 'A' || i.v === 'B'), shop = canShop(), tpl = MAINT[x.tpl] || { name: 'Maintenance inspection' };
-  const d = dlg(`${inspNoOf(x)} · ${x.unit}`, `<p class="small muted" style="margin-top:0">${esc(tpl.name)} · ${esc(day(x.at))} ${esc(t12(x.at))} · ${esc(pn(x.by))}${x.meter != null ? ' · meter ' + esc(x.meter) : ''}</p>
+  const d = dlg(`${inspNoOf(x)} · ${x.unit}`, `<p class="small muted" style="margin-top:0">${esc(tpl.name)} · ${esc(day(x.at))} · 🕒 ${esc(inspTimes(x))} · ${esc(pn(x.by))}${x.meter != null ? ' · meter ' + esc(x.meter) : ''}</p>
     ${x.status !== 'done' ? '<div class="banner warn">Not finished yet.</div>' : ''}
+    ${(tl => tl.length ? `<h3>Shop time · ${hrsTxt(tl.reduce((a, t) => a + tMs(t), 0) / 36e5)}</h3><ul class="tclist">${tl.map(t => `<li>${esc(pn(t.pid))} · ${esc(day(t.startMs))} ${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'} (${hrsTxt(tMs(t) / 36e5)})${t.note ? ` · 📝 ${esc(t.note)}` : ''}${t.photo ? ` · <button class="link small" type="button" data-wtph="${t.id}">📷 Photo of the work</button>` : ''}</li>`).join('')}</ul>` : '')(W.times.filter(t => t.inspId === x.id).sort((a, b) => a.startMs - b.startMs))}
     <h3>Needs work (${bad.length})</h3>${bad.length ? `<ul class="tclist">${bad.map(i => `<li><span class="tag ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="small muted">${esc(i.sec)}</span></li>`).join('')}</ul>` : '<p class="small">Nothing rated A or B. 👍</p>'}
     ${x.notes ? `<p><b>Notes:</b> ${esc(x.notes)}</p>` : ''}
     ${x.woNo ? `<p>Work order: <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button></p>` : ''}
     <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
-    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
+    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Started</span>${esc(t12(x.at))}</div><div><span>Finished</span>${inspEnd(x) ? esc((new Date(inspEnd(x)).toDateString() === new Date(x.at).toDateString() ? '' : day(inspEnd(x)) + ' ') + t12(inspEnd(x))) : '–'}</div><div><span>Shop time</span>${(tl => tl.length ? esc(hm2(tl.reduce((a, t) => a + tMs(t), 0))) : inspEnd(x) ? esc(hm2(inspEnd(x) - x.at)) : '–')(W.times.filter(t => t.inspId === x.id))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
         <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
         <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + `<div class="sigline"><div>${x.sig ? `<img src="${x.sig}" alt="">` : '<span class="sigblank"></span>'}<span>Inspector: ${esc(pn(x.sigBy || x.by))}${x.sigAt ? ' · signed ' + esc(day(x.sigAt)) + ' ' + esc(t12(x.sigAt)) : ''}</span></div>${x.astat ? `<div><b>Unit status after inspection:</b> ${esc(x.astat)}</div>` : ''}</div>`) },
-      ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspForm(id) }] : []),
+      ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspGo(id) }] : []),
       ...(x.status === 'done' && bad.length && !x.woId && shop ? [{ label: `🔧 Create work order (${bad.length} repair${bad.length > 1 ? 's' : ''})`, cls: 'primary', run: () => inspToWO(x, bad) }] : []),
       ...(isOwner(mePerson()) || canCheck() ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async () => { try { await CX.backend.del('minsp/' + id); W.insp = W.insp.filter(y => y.id !== id); toast('Deleted'); $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }] : [])]);
   $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+  wireTimePhotos(d);
 }
 async function inspToWO(x, bad) {
   const a = assetById(x.assetId), crit = bad.some(i => i.v === 'A');

@@ -507,6 +507,13 @@ if (typeof document !== 'undefined') document.addEventListener('input', e => { c
 export const phoneDocs = () => { try { return (matchMedia('(pointer: coarse)').matches && Math.min(innerWidth, screen.width) < 1000) || matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; } };
 const PDF_LIB = 'https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js';
 const noAutoPrint = h => String(h).replace(/<script>([\s\S]*?)<\/script>/gi, (m, js) => '<script>' + js.replace(/\b(window\.)?print\(\)/g, '0') + '</script>');
+// Picture links (receipts, invoices kept as pictures): browsers won't open a picture's data in a new tab on its own,
+// so tapping one shows it full size in a page instead (a new tab on a computer, a full-screen view with Share on a phone).
+export function openImg(src, title = 'Photo') {
+  const w = docWin(title); if (!w) return toast('Allow pop-ups for this page to see the picture', 'bad');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title></head><body style="margin:0;background:#fff"><img src="${src}" alt="" style="width:100%;display:block"></body></html>`); w.document.close();
+}
+if (typeof document !== 'undefined') document.addEventListener('click', e => { const a = e.target && e.target.closest && e.target.closest('a[data-img]'); if (!a) return; e.preventDefault(); openImg(a.getAttribute('href'), a.dataset.img || 'Photo'); });
 export function docWin(title = '') {
   if (!phoneDocs()) return window.open('', '_blank');
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
