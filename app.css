@@ -669,3 +669,11 @@ tr.asgrp th { background: var(--bg2, #f3f5f8); font-size: .95rem }
 table tr.snowday td { background: var(--st-blb, #e1ecf9) }
 /* Header refresh button */
 #rfBtn { padding: 6px 9px; display: inline-flex; align-items: center } #rfBtn.spin svg { animation: rfspin .8s linear infinite } @keyframes rfspin { to { transform: rotate(360deg) } }
+/* Dispatch tab: running list and action cards */
+.drun { display: flex; justify-content: space-between; align-items: center; gap: 10px; border-left: 4px solid var(--dc); padding: 6px 10px; margin: 4px 0; background: color-mix(in srgb, var(--dc) 5%, var(--panel)); border-radius: 0 6px 6px 0 }
+.dacts { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin-bottom: 10px }
+.dact { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; padding: 12px; border: 1px solid var(--line); border-top: 4px solid var(--dc); border-radius: 6px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer }
+.dact b { font-size: .95rem } .dact span { font-size: .78rem; color: var(--muted) } .dact:hover { border-color: var(--dc) } .dact.on { background: color-mix(in srgb, var(--dc) 10%, var(--panel)); border-color: var(--dc) }
+details.dgrp > summary { cursor: pointer; padding: 8px 4px; list-style: revert } details.dgrp { border-bottom: 1px solid var(--line) } #evCard details.dgrp .checks { margin-bottom: 8px }
+.dcard[hidden] { display: none }
+.tag[hidden] { display: none }
