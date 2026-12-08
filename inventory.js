@@ -1,0 +1,237 @@
+// Inventory: parts and supplies kept in stock (tires, filters, oil, ice melt…).
+// Purchases are still expensed when bought (coding stays 5000/6000); this tracks quantities on the shelf and which unit or job used them.
+//   inv/{id}   = { name, partNo, cat, uom, loc, min, qty, cost (average), vendor, active, by, at }
+//   invtx/{id} = { itemId, item, kind: 'in'|'use'|'return'|'adjust', qty, cost, value, assetId, unit, woId, woNo, poId, poNo, job, note, by, at }
+//     in = into stock (from a PO or by hand), use = taken out for a unit / work order / job, return = back on the shelf, adjust = count fix (+/-)
+import { $, $$, esc, t12, day, toast, errText, twoTap } from './common.js';
+import { assetList, assetLabel } from './assets.js';
+const assetById = id => assetList().find(a => a.id === id) || null;
+import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
+
+export const INV_CATS = ['Tires', 'Filters', 'Oils & fluids', 'Blades & cutting edges', 'Parts', 'Ice melt & sand', 'Shop supplies', 'Other'];
+const guessCat = t => { t = String(t || '').toLowerCase(); return /tire|tyre/.test(t) ? 'Tires' : /filter/.test(t) ? 'Filters' : /oil|fluid|grease|coolant|antifreeze|def\b|hydraulic/.test(t) ? 'Oils & fluids' : /blade|edge|tine|chain/.test(t) ? 'Blades & cutting edges' : /salt|ice ?melt|sand|grit/.test(t) ? 'Ice melt & sand' : /glove|rag|shop|towel|cleaner/.test(t) ? 'Shop supplies' : 'Parts'; };
+const LOCS = ['Shop', 'Yard', 'Sand yard', 'Truck'];
+const I = { ctx: null, items: [], tx: [], unsubs: [], q: '', cat: '' };
+const money = n => '$' + (Math.round((n || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const num = n => (Math.round((+n || 0) * 100) / 100).toString();
+const me = () => I.ctx.me(), pn = id => (I.ctx.pname ? I.ctx.pname(id) : id) || '';
+const byName = (a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true });
+export const invItems = () => I.items.filter(x => x.active !== false).sort(byName);
+export const lowStock = () => invItems().filter(x => +x.min > 0 && (+x.qty || 0) <= +x.min);
+export const invForWO = woId => I.tx.filter(t => t.woId === woId && (t.kind === 'use' || t.kind === 'return')).sort((a, b) => a.at - b.at);
+export const invForUnit = assetId => I.tx.filter(t => t.assetId === assetId && (t.kind === 'use' || t.kind === 'return'));
+
+export function startInv(ctx) {
+  stopInv(); I.ctx = ctx; const be = ctx.backend, re = () => { if (ctx.redraw) ctx.redraw(); };
+  I.unsubs.push(be.watchList('inv', [], l => { I.items = l; re(); }, () => {}));
+  I.unsubs.push(be.watchList('invtx', [['at', '>=', Date.now() - 400 * 864e5]], l => { I.tx = l; re(); }, () => {}));
+  return stopInv;
+}
+export const invReady = () => !!(I.ctx && I.unsubs.length);
+export function stopInv() { I.unsubs.forEach(u => { try { u(); } catch (e) {} }); I.unsubs = []; }
+
+function dlg(title, body, buttons) {
+  let d = $('#invDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'invDlg'; d.className = 'podlg'; d.innerHTML = '<div class="dh"></div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
+  const dh = $('.dh', d); if (I.ctx.app === 'crew') { dh.innerHTML = `<button type="button" class="dback">‹ Back</button><span>${esc(title)}</span>`; $('.dback', dh).onclick = () => d.close(); } else dh.textContent = title;
+  $('.db', d).innerHTML = body; const f = $('.df', d); f.innerHTML = '';
+  for (const b of buttons) { const el = document.createElement('button'); el.type = 'button'; el.className = 'btn ' + (b.cls || ''); el.textContent = b.label; if (b.two) twoTap(el, b.two, () => b.run(d)); else el.onclick = () => b.run ? b.run(d) : d.close(); f.appendChild(el); }
+  if (!d.open) d.showModal(); $('.db', d).scrollTop = 0; return d;
+}
+const itemOpts = (sel, withNew) => `${withNew ? '<option value="">Pick an item…</option><option value="__new">＋ New item</option>' : '<option value="">Pick an item…</option>'}${INV_CATS.map(c => { const l = invItems().filter(x => (x.cat || 'Other') === c); return l.length ? `<optgroup label="${esc(c)}">${l.map(x => `<option value="${x.id}" ${x.id === sel ? 'selected' : ''}>${esc((x.partNo ? x.partNo + ' · ' : '') + x.name)} (${num(x.qty)} ${esc(x.uom || 'each')} on hand)</option>`).join('')}</optgroup>` : ''; }).join('')}`;
+const unitOpts = sel => { const all = assetList().filter(a => a.active !== false && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  return `<option value="">No unit</option>${[...new Set(all.map(a => a.cat || 'Other'))].sort().map(c => `<optgroup label="${esc(c)}">${all.filter(a => (a.cat || 'Other') === c).map(a => `<option value="${a.id}" ${a.id === sel ? 'selected' : ''}>${esc(a.unit + ' · ' + assetLabel(a))}</option>`).join('')}</optgroup>`).join('')}`; };
+
+// One movement: writes the transaction and updates the item's quantity (and average cost when stock comes in).
+async function move(item, kind, q, extra = {}) {
+  const be = I.ctx.backend, now = Date.now(), qty0 = +item.qty || 0, cost0 = +item.cost || 0;
+  const delta = kind === 'in' || kind === 'return' ? q : kind === 'use' ? -q : q;
+  const cost = kind === 'in' && extra.cost != null ? +extra.cost : cost0;
+  const newCost = kind === 'in' && qty0 + q > 0 ? ((Math.max(0, qty0) * cost0) + q * cost) / (Math.max(0, qty0) + q) : cost0;
+  const tx = { itemId: item.id, item: item.name, kind, qty: q, cost, value: Math.round(Math.abs(q) * cost * 100) / 100, by: me(), at: now, ...extra, cost };
+  Object.keys(tx).forEach(k => tx[k] === undefined && delete tx[k]);
+  await be.set('invtx/' + be.newId(), tx);
+  await be.update('inv/' + item.id, { qty: Math.round((qty0 + delta) * 1000) / 1000, cost: Math.round(newCost * 10000) / 10000, lastAt: now });
+  I.items = I.items.map(x => x.id === item.id ? { ...x, qty: Math.round((qty0 + delta) * 1000) / 1000, cost: newCost } : x);
+}
+
+/* ---------- Office: Purchasing → Inventory ---------- */
+export function invTab(p) {
+  const all = invItems(), low = lowStock(), w = I.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const list = all.filter(x => (!I.cat || (x.cat || 'Other') === I.cat) && w.every(t => [x.name, x.partNo, x.cat, x.loc, x.vendor].join(' ').toLowerCase().includes(t)));
+  const value = all.reduce((s, x) => s + Math.max(0, +x.qty || 0) * (+x.cost || 0), 0);
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Inventory</h2>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="ivIn" type="button">📥 Receive</button><button class="btn" id="ivOut" type="button">📤 Take out</button><button class="btn" id="ivCount" type="button">🔢 Count</button><button class="btn" id="ivRep" type="button">🖨 Reports</button><button class="btn primary" id="ivAdd" type="button">+ Add item</button></div></div>
+    <div class="astiles" style="margin-top:10px"><div class="astile"><b>${all.length}</b><span>Items</span></div><button type="button" class="astile ${low.length ? 'on' : ''}" id="ivLow"><b>${low.length}</b><span>At or below minimum</span></button><div class="astile"><b>${money(value)}</b><span>Value on hand (avg cost)</span></div></div>
+    <p class="small muted" style="margin:6px 0 0">Parts are still expensed when bought. This keeps count of what’s on the shelf and which unit or job used it.</p></div>
+    <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><input id="ivQ" type="search" placeholder="🔍 Part #, name, location, vendor" value="${esc(I.q)}" style="flex:1 1 200px;width:auto">
+      <select id="ivC" style="width:auto"><option value="">All categories</option>${INV_CATS.map(c => `<option ${c === I.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+    ${list.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Part #</th><th>Item</th><th>Location</th><th style="text-align:right">On hand</th><th style="text-align:right">Min</th><th style="text-align:right">Avg cost</th><th style="text-align:right">Value</th></tr></thead><tbody>
+      ${list.map(x => `<tr data-iv="${x.id}" style="cursor:pointer"><td>${esc(x.partNo || '')}</td><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.cat || '')}</div></td><td>${esc(x.loc || '')}</td>
+        <td style="text-align:right"><b>${num(x.qty)}</b> ${esc(x.uom || 'each')} ${+x.min > 0 && (+x.qty || 0) <= +x.min ? '<span class="tag red">low</span>' : ''}</td><td style="text-align:right">${x.min ? num(x.min) : ''}</td><td style="text-align:right">${money(x.cost)}</td><td style="text-align:right">${money(Math.max(0, +x.qty || 0) * (+x.cost || 0))}</td></tr>`).join('')}</tbody></table></div>`
+      : `<p class="muted">${all.length ? 'Nothing matches.' : 'No items yet. Tap <b>+ Add item</b>, or open a received PO and tap <b>📦 Put into inventory</b>.'}</p>`}</div>
+    <div class="card"><h3 style="margin-top:0">Latest movements</h3>${txTable(I.tx.slice().sort((a, b) => b.at - a.at).slice(0, 25), true)}</div>`;
+  $('#ivAdd', p).onclick = () => itemForm(null);
+  $('#ivIn', p).onclick = () => receiveForm();
+  $('#ivOut', p).onclick = () => useForm({});
+  $('#ivCount', p).onclick = () => countForm();
+  $('#ivRep', p).onclick = () => reportForm();
+  $('#ivLow', p).onclick = () => { I.q = ''; I.cat = ''; lowView(); };
+  const q = $('#ivQ', p); q.oninput = () => { I.q = q.value; const pos = q.selectionStart; invTab(p); const n = $('#ivQ', p); n.focus(); n.setSelectionRange(pos, pos); };
+  $('#ivC', p).onchange = e => { I.cat = e.target.value; invTab(p); };
+  $$('[data-iv]', p).forEach(r => r.onclick = () => itemView(r.dataset.iv));
+}
+const KTXT = { in: ['In', 'green'], use: ['Used', 'blue'], return: ['Returned', 'green'], adjust: ['Count fix', 'amber'] };
+function txTable(L, withItem) {
+  if (!L.length) return '<p class="small muted">None yet.</p>';
+  return `<div class="tscroll"><table class="t"><thead><tr><th>When</th>${withItem ? '<th>Item</th>' : ''}<th>What</th><th style="text-align:right">Qty</th><th>Unit / WO / job</th><th>Who</th></tr></thead><tbody>${L.map(t => `<tr><td class="small">${esc(day(t.at))} ${esc(t12(t.at))}</td>${withItem ? `<td>${esc(t.item || '')}</td>` : ''}
+    <td><span class="tag ${(KTXT[t.kind] || ['', ''])[1]}">${esc((KTXT[t.kind] || [t.kind])[0])}</span>${t.poNo ? ` <span class="small">${esc(t.poNo)}</span>` : ''}${t.note ? `<div class="small muted">${esc(t.note)}</div>` : ''}</td>
+    <td style="text-align:right">${t.kind === 'use' || t.qty < 0 ? '−' : '+'}${num(Math.abs(t.qty))}</td><td class="small">${esc([t.unit, t.woNo, t.job].filter(Boolean).join(' · '))}</td><td class="small">${esc(pn(t.by).split(' ')[0])}</td></tr>`).join('')}</tbody></table></div>`;
+}
+function lowView() {
+  const L = lowStock();
+  dlg('At or below minimum', L.length ? `<ul class="tclist">${L.map(x => `<li><b>${esc(x.name)}</b> ${x.partNo ? `<span class="small muted">${esc(x.partNo)}</span>` : ''}: ${num(x.qty)} on hand (min ${num(x.min)})${x.vendor ? ` · usually from ${esc(x.vendor)}` : ''}</li>`).join('')}</ul><p class="small muted">Order these with a purchase order; when it comes in, open the PO and tap 📦 Put into inventory.</p>` : '<p>Everything is above its minimum.</p>', [{ label: 'Close' }]);
+}
+export function itemView(id) {
+  const x = I.items.find(y => y.id === id); if (!x) return;
+  const L = I.tx.filter(t => t.itemId === id).sort((a, b) => b.at - a.at).slice(0, 60);
+  dlg(x.name, `<p class="small muted" style="margin-top:0">${esc([x.partNo, x.cat, x.loc, x.vendor && 'from ' + x.vendor].filter(Boolean).join(' · '))}</p>
+    <div class="astiles"><div class="astile"><b>${num(x.qty)}</b><span>${esc(x.uom || 'each')} on hand</span></div><div class="astile"><b>${x.min ? num(x.min) : '–'}</b><span>Minimum</span></div><div class="astile"><b>${money(x.cost)}</b><span>Average cost</span></div></div>
+    <h3>History</h3>${txTable(L, false)}`,
+    [{ label: 'Close' }, { label: 'Edit', run: () => itemForm(x) }, { label: '🔢 Count', run: () => countOne(x) }, { label: '📤 Take out', run: () => useForm({ itemId: x.id }) }, { label: '📥 Receive', cls: 'primary', run: () => receiveForm({ itemId: x.id }) }]);
+}
+function itemForm(x, after) {
+  const isNew = !x; x = x || { uom: 'each', loc: 'Shop', cat: 'Parts', min: '' };
+  dlg(isNew ? 'Add an inventory item' : 'Edit ' + x.name, `<label class="f" for="ifN">Item</label><input id="ifN" value="${esc(x.name || '')}" placeholder="e.g. Tire LT275/70R18">
+    <div class="two"><div><label class="f" for="ifP">Part # <span class="small muted">(optional)</span></label><input id="ifP" value="${esc(x.partNo || '')}"></div>
+      <div><label class="f" for="ifC">Category</label><select id="ifC">${INV_CATS.map(c => `<option ${c === x.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
+      <div><label class="f" for="ifU">Counted in</label><input id="ifU" list="ifUL" value="${esc(x.uom || 'each')}"><datalist id="ifUL">${['each', 'litre', 'jug', 'pail', 'bag', 'box', 'case', 'pair', 'set', 'tonne'].map(u => `<option value="${u}">`).join('')}</datalist></div>
+      <div><label class="f" for="ifL">Kept at</label><input id="ifL" list="ifLL" value="${esc(x.loc || '')}"><datalist id="ifLL">${LOCS.map(u => `<option value="${u}">`).join('')}</datalist></div>
+      <div><label class="f" for="ifM">Minimum to keep <span class="small muted">(low-stock alert)</span></label><input id="ifM" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.min ?? '')}"></div>
+      <div><label class="f" for="ifV">Usual vendor</label><input id="ifV" value="${esc(x.vendor || '')}"></div></div>
+    ${isNew ? `<div class="two"><div><label class="f" for="ifQ">On hand now</label><input id="ifQ" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div><div><label class="f" for="ifK">Cost each</label><input id="ifK" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></div></div>` : ''}`,
+    [{ label: 'Cancel', run: d => { d.close(); if (after) after(null); } }, ...(isNew || !(I.ctx.canDelete && I.ctx.canDelete()) ? [] : [{ label: 'Remove item', cls: 'danger', two: 'Tap again to remove it from the list', run: async d => { await I.ctx.backend.update('inv/' + x.id, { active: false }); toast('Removed'); d.close(); } }]),
+      { label: 'Save', cls: 'primary', run: async d => {
+        const name = $('#ifN').value.trim(); if (!name) return toast('Name the item', 'bad');
+        const data = { name, partNo: $('#ifP').value.trim(), cat: $('#ifC').value, uom: $('#ifU').value.trim() || 'each', loc: $('#ifL').value.trim(), min: $('#ifM').value === '' ? null : +$('#ifM').value, vendor: $('#ifV').value.trim() };
+        try {
+          if (isNew) { const id = I.ctx.backend.newId(), q = +$('#ifQ').value || 0, c = +$('#ifK').value || 0, it = { ...data, qty: 0, cost: c, active: true, by: me(), at: Date.now() };
+            await I.ctx.backend.set('inv/' + id, it); const full = { id, ...it }; I.items = [...I.items, full];
+            if (q) await move(full, 'adjust', q, { note: 'Starting count', cost: c });
+            toast('Item added'); return after ? after(full) : itemView(id); }
+          await I.ctx.backend.update('inv/' + x.id, data); toast('Saved'); itemView(x.id);
+        } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+// Into stock by hand (a PO uses poReceive below).
+function receiveForm(pre = {}) {
+  dlg('📥 Receive into stock', `<label class="f" for="rvI">Item</label><select id="rvI">${itemOpts(pre.itemId, true)}</select>
+    <div class="two"><div><label class="f" for="rvQ">Quantity</label><input id="rvQ" type="number" inputmode="decimal" min="0" step="any"></div><div><label class="f" for="rvK">Cost each</label><input id="rvK" type="number" inputmode="decimal" min="0" step="0.01"></div></div>
+    <label class="f" for="rvN">Note</label><input id="rvN" placeholder="e.g. Found in the back shed; came with the truck">`,
+    [{ label: 'Cancel' }, { label: 'Receive', cls: 'primary', run: async d => {
+      let id = $('#rvI').value; if (id === '__new') return itemForm(null, it => it ? receiveForm({ itemId: it.id }) : receiveForm());
+      const it = I.items.find(x => x.id === id), q = +$('#rvQ').value; if (!it) return toast('Pick the item', 'bad'); if (!(q > 0)) return toast('Enter the quantity', 'bad');
+      try { await move(it, 'in', q, { cost: $('#rvK').value === '' ? +it.cost || 0 : +$('#rvK').value, note: $('#rvN').value.trim() }); toast(`${num(q)} ${it.uom || 'each'} added`); itemView(it.id); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  $('#rvI').onchange = () => { const it = I.items.find(x => x.id === $('#rvI').value); if (it && it.cost) $('#rvK').placeholder = money(it.cost).slice(1); };
+}
+// Take out of stock for a unit, a work order, or a job. Also used from a work order (pre has woId/woNo/assetId/unit).
+export function useForm(pre = {}, back) {
+  const fromWO = !!pre.woId;
+  dlg('📤 Take parts from stock', `${fromWO ? `<p class="small muted" style="margin-top:0">For ${esc(pre.woNo)} · unit ${esc(pre.unit || '')}</p>` : ''}
+    <label class="f" for="usI">Item</label><select id="usI">${itemOpts(pre.itemId, false)}</select><div class="small muted" id="usH"></div>
+    <label class="f" for="usQ">Quantity</label><input id="usQ" type="number" inputmode="decimal" min="0" step="any">
+    ${fromWO ? '' : `<label class="f" for="usU">For unit</label><select id="usU">${unitOpts(pre.assetId)}</select>
+      <label class="f" for="usJ">Or a job / site <span class="small muted">(if not for a unit)</span></label><input id="usJ" placeholder="e.g. Bearspaw ice melt, shop use">`}
+    <label class="f" for="usN">Note</label><input id="usN" placeholder="Optional">`,
+    [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Take out', cls: 'primary', run: async d => {
+      const it = I.items.find(x => x.id === $('#usI').value), q = +$('#usQ').value; if (!it) return toast('Pick the item', 'bad'); if (!(q > 0)) return toast('Enter the quantity', 'bad');
+      const aId = fromWO ? pre.assetId : $('#usU').value, a = aId ? assetById(aId) : null, job = fromWO ? '' : $('#usJ').value.trim();
+      if (!fromWO && !a && !job) return toast('Pick the unit, or say which job it’s for', 'bad');
+      if (q > (+it.qty || 0)) { if (!d._over) { d._over = 1; return toast(`Only ${num(it.qty)} on hand. Tap Take out again if the count is wrong and you really have them.`, 'bad'); } }
+      try { await move(it, 'use', q, { assetId: a ? a.id : '', unit: a ? a.unit : (pre.unit || ''), woId: pre.woId || '', woNo: pre.woNo || '', job, note: $('#usN').value.trim() });
+        toast(`${num(q)} ${it.uom || 'each'} of ${it.name} taken out`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  const h = () => { const it = I.items.find(x => x.id === $('#usI').value); $('#usH').textContent = it ? `${num(it.qty)} ${it.uom || 'each'} on hand${it.loc ? ' · ' + it.loc : ''}` : ''; }; $('#usI').onchange = h; h();
+}
+// Put unused parts back.
+export function returnForm(t, back) {
+  const it = I.items.find(x => x.id === t.itemId); if (!it) return;
+  dlg('↩ Back into stock', `<p>${esc(it.name)} from ${esc([t.unit, t.woNo, t.job].filter(Boolean).join(' · '))}</p><label class="f" for="rtQ">How many go back on the shelf?</label><input id="rtQ" type="number" inputmode="decimal" min="0" step="any" value="${esc(t.qty)}">`,
+    [{ label: 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Put back', cls: 'primary', run: async d => { const q = +$('#rtQ').value; if (!(q > 0)) return toast('Enter the quantity', 'bad');
+      try { await move(it, 'return', q, { assetId: t.assetId || '', unit: t.unit || '', woId: t.woId || '', woNo: t.woNo || '', job: t.job || '' }); toast('Back in stock'); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+function countOne(x) {
+  dlg('🔢 Count ' + x.name, `<p>The app says <b>${num(x.qty)} ${esc(x.uom || 'each')}</b>.</p><label class="f" for="coQ">How many are actually there?</label><input id="coQ" type="number" inputmode="decimal" min="0" step="any"><label class="f" for="coN">Why it’s different <span class="small muted">(if it is)</span></label><input id="coN" placeholder="e.g. used on a job and not recorded">`,
+    [{ label: 'Cancel', run: () => itemView(x.id) }, { label: 'Save count', cls: 'primary', run: async () => { if ($('#coQ').value === '') return toast('Enter the count', 'bad'); const diff = +$('#coQ').value - (+x.qty || 0);
+      try { if (diff) await move(x, 'adjust', diff, { note: $('#coN').value.trim() || 'Count' }); else await I.ctx.backend.update('inv/' + x.id, { countAt: Date.now() }); toast(diff ? `Adjusted ${diff > 0 ? '+' : ''}${num(diff)}` : 'Count matches 👍'); itemView(x.id); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+// Count everything at once (a shelf count); only the differences are saved.
+function countForm() {
+  const L = invItems(); if (!L.length) return toast('No items yet', 'bad');
+  dlg('🔢 Count the shelf', `<p class="small muted" style="margin-top:0">Enter what’s actually there. Leave a line blank if you didn’t count it. Only differences are saved, as count fixes.</p>
+    <div class="tscroll"><table class="t"><thead><tr><th>Item</th><th>Kept at</th><th style="text-align:right">App says</th><th>Counted</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.name)}<div class="small muted">${esc(x.partNo || '')}</div></td><td class="small">${esc(x.loc || '')}</td><td style="text-align:right">${num(x.qty)} ${esc(x.uom || '')}</td><td><input data-cnt="${x.id}" type="number" inputmode="decimal" min="0" step="any" style="width:90px"></td></tr>`).join('')}</tbody></table></div>
+    <button class="btn sm" type="button" id="cnPrint" style="margin-top:6px">🖨 Print a count sheet</button>`,
+    [{ label: 'Cancel' }, { label: 'Save count', cls: 'primary', run: async d => { let n = 0;
+      try { for (const el of $$('[data-cnt]', d)) { if (el.value === '') continue; const x = I.items.find(y => y.id === el.dataset.cnt), diff = +el.value - (+x.qty || 0); if (diff) { await move(x, 'adjust', diff, { note: 'Shelf count' }); n++; } }
+        toast(n ? `${n} item${n > 1 ? 's' : ''} adjusted` : 'Everything matches 👍'); d.close(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  $('#cnPrint').onclick = () => printList(true);
+}
+/* ---------- From a purchase order: put the received lines into stock ---------- */
+export function poToStock(po, back) {
+  const lines = (po.lines && po.lines.length ? po.lines : [{ desc: po.desc || po.vendor || '', qty: 1, price: po.amt || 0 }]).map(l => ({ ...l }));
+  const done = I.tx.filter(t => t.poId === po.id && t.kind === 'in');
+  dlg(`📦 ${po.no} into inventory`, `${done.length ? `<div class="banner warn small">Already put in: ${done.map(t => `${num(t.qty)} × ${esc(t.item)}`).join(', ')}</div>` : ''}
+    <p class="small muted" style="margin-top:0">For each line, pick the stock item (or make a new one) and how many go on the shelf. Leave a line on “Not for stock” if it was used right away.</p>
+    ${lines.map((l, i) => `<div class="card" style="padding:10px;margin:6px 0"><b>${esc(l.desc || 'Line ' + (i + 1))}</b> <span class="small muted">${esc(l.qty ?? '')} × ${money(l.price)}</span>
+      <div class="two" style="margin-top:6px"><div><select data-pl="${i}"><option value="">Not for stock</option><option value="__new">＋ New item: ${esc((l.desc || '').slice(0, 40))}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select></div>
+      <div><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty ?? '')}" placeholder="Qty"></div></div></div>`).join('')}`,
+    [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Put into stock', cls: 'primary', run: async d => { let n = 0;
+      try { for (let i = 0; i < lines.length; i++) { const v = $(`[data-pl="${i}"]`, d).value, q = +$(`[data-pq="${i}"]`, d).value; if (!v || !(q > 0)) continue; const l = lines[i];
+          let it = I.items.find(x => x.id === v);
+          if (v === '__new') { const id = I.ctx.backend.newId(), nw = { name: l.desc || 'Item', partNo: '', cat: guessCat(l.desc), uom: 'each', loc: 'Shop', min: null, vendor: po.vendor || '', qty: 0, cost: +l.price || 0, active: true, by: me(), at: Date.now() };
+            await I.ctx.backend.set('inv/' + id, nw); it = { id, ...nw }; I.items = [...I.items, it]; }
+          await move(it, 'in', q, { cost: +l.price || +it.cost || 0, poId: po.id, poNo: po.no }); n++; }
+        if (!n) return toast('Pick at least one line to put into stock', 'bad');
+        try { await I.ctx.backend.update('pos/' + po.id, { invAt: Date.now() }); } catch (e) {}
+        toast(`${n} line${n > 1 ? 's' : ''} put into stock`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+/* ---------- On a work order: parts taken from stock (shows on the WO and its printout) ---------- */
+export function woPartsHTML(w, canAct) {
+  const L = invForWO(w.id); if (!L.length && !canAct) return '';
+  const tot = L.reduce((s, t) => s + (t.kind === 'use' ? 1 : -1) * (t.value || 0), 0);
+  return `<h3>Parts from stock${L.length ? ` <span class="small muted">· ${money(tot)}</span>` : ''}</h3>${L.length ? `<ul class="tclist">${L.map(t => `<li>${t.kind === 'return' ? '↩ ' : ''}${num(t.qty)} × <b>${esc(t.item)}</b> <span class="small muted">${esc(day(t.at))} · ${esc(pn(t.by).split(' ')[0])}${t.kind === 'return' ? ' · back in stock' : ''}</span>${canAct && t.kind === 'use' ? ` <button class="link small" type="button" data-invret="${t.id || ''}">↩ put back</button>` : ''}</li>`).join('')}</ul>` : ''}
+    ${canAct ? '<button class="btn sm" type="button" id="woInv">📦 Use parts from stock</button>' : ''}`;
+}
+export function wireWOParts(d, w, back) {
+  const b = $('#woInv', d); if (b) b.onclick = () => useForm({ woId: w.id, woNo: w.no, assetId: w.assetId, unit: w.unit }, back);
+  $$('[data-invret]', d).forEach(x => x.onclick = () => { const t = I.tx.find(y => y.id === x.dataset.invret); if (t) returnForm(t, back); });
+}
+export const woPartsPrint = w => { const L = invForWO(w.id); return L.length ? `<h2>Parts from stock</h2><table><thead><tr><th>Item</th><th>Qty</th><th>Cost each</th><th>Total</th><th>Date</th></tr></thead><tbody>${L.map(t => `<tr><td>${esc(t.item)}${t.kind === 'return' ? ' (returned)' : ''}</td><td>${t.kind === 'return' ? '−' : ''}${num(t.qty)}</td><td>${money(t.cost)}</td><td>${t.kind === 'return' ? '−' : ''}${money(t.value)}</td><td>${esc(day(t.at))}</td></tr>`).join('')}</tbody></table>` : ''; };
+
+/* ---------- Reports (with the logo) ---------- */
+function reportForm() {
+  const loc = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`, d0 = new Date(); d0.setDate(1); const f0 = loc(d0), t0 = loc(new Date());
+  dlg('🖨 Inventory reports', `<label class="chk"><input type="radio" name="ivr" value="list" checked> Stock on hand (with value)</label><label class="chk"><input type="radio" name="ivr" value="count"> Count sheet (blank column to write in)</label>
+    <label class="chk"><input type="radio" name="ivr" value="unit"> Parts used by unit</label><label class="chk"><input type="radio" name="ivr" value="moves"> All movements</label>
+    <div class="two"><div><label class="f" for="irF">From</label><input id="irF" type="date" value="${f0}"></div><div><label class="f" for="irT">To</label><input id="irT" type="date" value="${t0}"></div></div><p class="small muted">Dates are for “by unit” and “movements”.</p>`,
+    [{ label: 'Cancel' }, { label: 'Print', cls: 'primary', run: () => { const k = $$('[name="ivr"]').find(x => x.checked).value, f = new Date($('#irF').value + 'T00:00').getTime(), t = new Date($('#irT').value + 'T23:59:59').getTime();
+      if (k === 'list') printList(false); else if (k === 'count') printList(true); else if (k === 'unit') printByUnit(f, t, $('#irF').value, $('#irT').value); else printMoves(f, t, $('#irF').value, $('#irT').value); } }]);
+}
+function printList(count) {
+  const L = invItems(), value = L.reduce((s, x) => s + Math.max(0, +x.qty || 0) * (+x.cost || 0), 0);
+  pkPrint(count ? 'Inventory count sheet' : 'Stock on hand', `<section class="pg">${pkHeader(count ? 'Inventory count sheet' : 'Stock on hand', esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })))}
+    ${INV_CATS.map(c => { const l = L.filter(x => (x.cat || 'Other') === c); return l.length ? `<h2>${esc(c)}</h2><table><thead><tr><th>Part #</th><th>Item</th><th>Kept at</th><th>${count ? 'App says' : 'On hand'}</th>${count ? '<th>Counted</th>' : '<th>Min</th><th>Avg cost</th><th>Value</th>'}</tr></thead><tbody>
+      ${l.map(x => `<tr><td>${esc(x.partNo || '')}</td><td>${esc(x.name)}</td><td>${esc(x.loc || '')}</td><td>${num(x.qty)} ${esc(x.uom || '')}</td>${count ? '<td style="border-bottom:1px solid #777;width:90px">&nbsp;</td>' : `<td>${x.min ? num(x.min) : ''}</td><td>${money(x.cost)}</td><td>${money(Math.max(0, +x.qty || 0) * (+x.cost || 0))}</td>`}</tr>`).join('')}</tbody></table>` : ''; }).join('')}
+    ${count ? '<p style="margin-top:18px">Counted by: ____________________ &nbsp; Date: ____________</p>' : `<p style="margin-top:12px"><b>Total value on hand: ${money(value)}</b> <span style="color:#666">(average cost; parts are expensed when bought)</span></p>`}</section>`);
+}
+function printByUnit(f, t, fs, ts) {
+  const L = I.tx.filter(x => (x.kind === 'use' || x.kind === 'return') && x.at >= f && x.at <= t), by = {};
+  L.forEach(x => { const k = x.unit || (x.job ? 'Job: ' + x.job : 'No unit'); (by[k] = by[k] || []).push(x); });
+  const keys = Object.keys(by).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })), sgn = x => x.kind === 'return' ? -1 : 1;
+  pkPrint('Parts used by unit', `<section class="pg">${pkHeader('Parts used by unit', esc(fs + ' to ' + ts))}${keys.length ? keys.map(k => `<h2>${esc(k)} <span style="font-weight:400">· ${money(by[k].reduce((s, x) => s + sgn(x) * (x.value || 0), 0))}</span></h2>
+    <table><thead><tr><th>Date</th><th>Item</th><th>Qty</th><th>Cost</th><th>Work order</th><th>By</th></tr></thead><tbody>${by[k].sort((a, b) => a.at - b.at).map(x => `<tr><td>${esc(day(x.at))}</td><td>${esc(x.item)}${x.kind === 'return' ? ' (returned)' : ''}</td><td>${sgn(x) < 0 ? '−' : ''}${num(x.qty)}</td><td>${sgn(x) < 0 ? '−' : ''}${money(x.value)}</td><td>${esc(x.woNo || '')}</td><td>${esc(pn(x.by))}</td></tr>`).join('')}</tbody></table>`).join('')
+    + `<p style="margin-top:12px"><b>Total: ${money(L.reduce((s, x) => s + sgn(x) * (x.value || 0), 0))}</b></p>` : '<p>No parts taken out in these dates.</p>'}</section>`);
+}
+function printMoves(f, t, fs, ts) {
+  const L = I.tx.filter(x => x.at >= f && x.at <= t).sort((a, b) => a.at - b.at);
+  pkPrint('Inventory movements', `<section class="pg">${pkHeader('Inventory movements', esc(fs + ' to ' + ts))}<table><thead><tr><th>Date</th><th>Item</th><th>What</th><th>Qty</th><th>Value</th><th>Unit / WO / job / PO</th><th>By</th></tr></thead><tbody>
+    ${L.map(x => `<tr><td>${esc(day(x.at))}</td><td>${esc(x.item)}</td><td>${esc((KTXT[x.kind] || [x.kind])[0])}${x.note ? ' · ' + esc(x.note) : ''}</td><td>${x.kind === 'use' || x.qty < 0 ? '−' : '+'}${num(Math.abs(x.qty))}</td><td>${money(x.value)}</td><td>${esc([x.unit, x.woNo, x.job, x.poNo].filter(Boolean).join(' · '))}</td><td>${esc(pn(x.by))}</td></tr>`).join('') || '<tr><td colspan="7">None.</td></tr>'}</tbody></table></section>`, { landscape: true });
+}

@@ -238,6 +238,15 @@ service cloud.firestore {
       allow read, create, update: if isCrew();
       allow delete: if isAdmin();
     }
+    // Inventory: stock items and their movements (in / used / returned / count fixes). Movements are a record: only the office can change or remove one.
+    match /inv/{id} {
+      allow read, create, update: if isCrew();
+      allow delete: if isAdmin();
+    }
+    match /invtx/{id} {
+      allow read, create: if isCrew();
+      allow update, delete: if isAdmin();
+    }
     // Shop time on a work order (start/stop by mechanics; not payroll). Own entries; the office and Shop Foreman fix anyone's.
     match /wotime/{id} {
       allow read: if isCrew();

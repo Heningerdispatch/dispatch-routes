@@ -10,6 +10,7 @@ import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
 import { catIcon } from './caticons.js';
 import { clockInfo } from './timeclock.js';
+import { woPartsHTML, wireWOParts, woPartsPrint, startInv } from './inventory.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -44,6 +45,7 @@ function resub() {
   const key = canShop() || canCheck() ? 'all' : 'mine'; if (key === subKey) return; subKey = key; sub.forEach(u => u()); sub = [];
   const be = CX.backend, after = () => { CX.changed && CX.changed(); const ae = document.activeElement; if (W.view && $('#woDlg') && $('#woDlg').open && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('#woDlg').contains(ae))) W.view(); };
   sub.push(be.watchList('wos', key === 'all' ? [['at', '>=', Date.now() - 400 * DAY]] : [['by', '==', me()]], ws => { W.wos = ws.sort(woSort); after(); }, () => {}));
+  if (CX.app === 'crew' && canShop()) sub.push(startInv({ ...CX, redraw: after }));
   sub.push(be.watchList('wotime', key === 'all' ? [['startMs', '>=', Date.now() - 400 * DAY]] : [['pid', '==', me()]], ts => { W.times = ts; after(); try { window.dispatchEvent(new Event('hlwotime')); } catch (e) {} }, () => {}));
   sub.push(be.watchList('preuse', key === 'all' ? [['at', '>=', Date.now() - 45 * DAY]] : [['by', '==', me()]], ps => { W.pre = ps.sort((a, b) => b.at - a.at); after(); }, () => {}));
 }
@@ -397,6 +399,7 @@ export function openWO(id) {
     <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${!ck && shop && open ? `<button class="btn sm" id="woCkAdd" type="button">Add ${esc(MAINT[maintFor(a)].name.toLowerCase())}</button>` : ''}</div>
     <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
     ${shop && open && groupOf(W.gcfg, mePerson()).po ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
+    ${woPartsHTML(w, shop && open)}
     ${shopTimeHTML(w, shop)}
     ${w.work ? `<div class="card" style="padding:10px;margin-top:10px"><b>Record of work</b> · ${esc(pn(w.work.by))} ${esc(day(w.work.at))}<div class="small">Tech hours ${esc(w.work.tech ?? '')}${w.work.meter != null ? ` · ${esc(w.work.meter)} ${a && a.cat === 'Trucks' ? 'km' : 'hrs'}` : ''} · back in service as <b>${esc(w.work.astat || '')}</b></div>
       ${w.work.notes ? `<div style="white-space:pre-wrap">${esc(w.work.notes)}</div>` : ''}${w.work.nextDate || w.work.nextHrs || w.work.nextKm ? `<div class="small">Next service: ${esc([w.work.nextDate ? day(ymdMs(w.work.nextDate)) : '', w.work.nextHrs ? w.work.nextHrs + ' hrs' : '', w.work.nextKm ? Number(w.work.nextKm).toLocaleString() + ' km' : ''].filter(Boolean).join(' · '))}</div>` : ''}</div>` : ''}
@@ -425,7 +428,7 @@ export function openWO(id) {
   const ca = $('#woCkAdd', d); if (ca) ca.onclick = async () => { await upd(w, { check: { tpl: maintFor(a), r: {}, misc: [] } }, 'Checklist added', true); checklistForm(w.id); };
   const pb = $('#woPo', d); if (pb) pb.onclick = () => newPO({ unit: w.unit, woId: w.id, woNo: w.no, cat: 'Parts & repairs', notes: `For ${w.no}: ${w.title || ''}` });
   $$('[data-po]', d).forEach(b => b.onclick = () => openPO(b.dataset.po));
-  wireShopTime(d, w);
+  wireShopTime(d, w); wireWOParts(d, w, () => openWO(w.id));
 }
 async function upd(w, data, what, quiet) {
   try { await CX.backend.update('wos/' + w.id, { ...data, log: [...(w.log || []), { by: me(), at: Date.now(), what }] }); if (!quiet) toast(what); } catch (e) { toast(errText(e), 'bad'); }
@@ -520,6 +523,7 @@ export function woSheetHTML(w, blankCk = false) {
     + `    <h2>${esc(w.title || 'Problem')}</h2><p style="white-space:pre-wrap">${esc(w.desc || '')}</p>
     <h2>Repairs</h2><table><tbody>${[...(w.repairs || []), ...Array(Math.max(0, 4 - (w.repairs || []).length)).fill(null)].map(r => `<tr><td class="r">${r && r.done ? '✓' : '☐'}</td><td>${r ? esc(r.t) : '&nbsp;'}</td></tr>`).join('')}</tbody></table>
     <h2>Parts</h2><table><thead><tr><th>PO #</th><th>Vendor</th><th>Items</th><th>Amount</th></tr></thead><tbody>${pos.map(p => `<tr><td>${esc(p.no)}</td><td>${esc(p.vendor)}</td><td>${esc((p.lines || []).map(l => l.qty + ' × ' + l.desc).join('; '))}</td><td>$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}${pos.length ? '' : '<tr><td>&nbsp;</td><td></td><td></td><td></td></tr><tr><td>&nbsp;</td><td></td><td></td><td></td></tr>'}</tbody></table>
+    ${woPartsPrint(w)}
     <h2>Record of work</h2>${w.work ? `<p>${esc(w.work.notes)}</p><div class="meta"><div>Tech hours: ${esc(w.work.tech ?? '')}</div><div>${a && a.cat === 'Trucks' ? 'Km' : 'Hours'}: ${esc(w.work.meter ?? '')}</div><div>Back in service: ${esc(w.work.astat)} · ${esc(day(w.work.at))}</div></div>`
       : '<div class="line"></div><div class="line"></div>' + formTable([['Tech hours', ''], ['Hours / km', ''], ['Next service', ''], ['', '']])}
     ${(tl => tl.length ? `<h2>Shop time</h2><table><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hours</th><th>What was done</th></tr></thead><tbody>${tl.map(t => `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : 'running'}</td><td>${(tMs(t) / 36e5).toFixed(2)}</td><td>${esc(t.note || '')}</td></tr>`).join('')}

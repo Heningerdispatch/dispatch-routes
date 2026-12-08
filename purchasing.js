@@ -1,6 +1,7 @@
 // Purchase orders. Anyone can request one (crew app or office). Approval follows each group's dollar limit:
 // at or under the requester's own limit it's approved straight away; over it, someone with a high enough limit approves.
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Coded (accounting checked GL, GST, job; or sent back to fix) → Entered in QuickBooks (closed).
+import { poToStock, invReady } from './inventory.js';
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt, pvMe, isOwner } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
@@ -240,6 +241,7 @@ export function openPO(id) {
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
   if (po.back && po.status === 'received' && (mine || g.poAll || g.poBooks)) btns.push({ label: '✓ Fixed: back to accounting', cls: 'primary', run: async () => { await setSt(po, 'received', 'Fixed, sent back to accounting', { back: null }); openPO(po.id); } });
+  if (['received', 'coded', 'closed'].includes(po.status) && invReady()) btns.push({ label: po.invAt ? '📦 In inventory ✓ (add more)' : '📦 Put into inventory', run: () => poToStock(po, () => openPO(po.id)) });
   if (['received', 'coded', 'closed'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this PO and its photos for good', run: async d => { await delPO(po); d.close(); } });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
