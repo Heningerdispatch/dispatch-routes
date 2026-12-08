@@ -9,6 +9,7 @@ import { allPOs, newPO, openPO } from './purchasing.js';
 import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
 import { catIcon } from './caticons.js';
+import { clockInfo } from './timeclock.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – office to check', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -384,6 +385,7 @@ export function openWO(id) {
     <p style="margin:8px 0 2px"><b>${esc(w.title || '')}</b></p>${w.desc && w.desc !== w.title ? `<p style="margin:2px 0;white-space:pre-wrap">${esc(w.desc)}</p>` : ''}
     ${w.where ? `<p style="margin:4px 0">${w.where === 'field' ? '<span class="tag red">🚧 Field repair</span>' : '<span class="tag blue">🏭 Shop repair</span>'}${w.loc ? ` <a class="btn sm" href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">📍 Where it is</a>` : ''}${(w.notify || []).length ? ` <span class="small muted">Sent to ${esc(w.notify.map(id => pn(id).split(' ')[0]).join(', '))}</span>` : ''}</p>` : ''}
     <div class="small muted">${esc(KIND[w.kind] || '')} · ${esc(SRC[w.src] || '')} · opened by ${esc(pn(w.by))} ${esc(day(w.at))} ${esc(t12(w.at))}${w.astat ? ' · reported as ' + esc(w.astat) : ''}</div>
+    ${shopTopHTML(w, shop)}
     ${w.nPhotos ? `<div class="wophotos" id="woPh">${Array.from({ length: w.nPhotos }, () => '<span class="small muted">Loading photo…</span>').join('')}</div>` : ''}
     ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done'].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="woA">Assigned to</label><select id="woA"><option value="">–</option>${techs.map(p => `<option value="${p.id}" ${p.id === w.tech ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
@@ -406,7 +408,9 @@ export function openWO(id) {
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
-  if (shop && open && w.status !== 'done') btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
+  // Mechanics (shop switch or Mechanic group) work on work orders but don't cancel them: the Shop Foreman and office do.
+  const mechOnly = (mePerson() || {}).extra && mePerson().extra.shop && !(W.gcfg.find(g => g.id === groupId(mePerson())) || {}).assets || groupId(mePerson()) === 'mech';
+  if (shop && open && w.status !== 'done' && !mechOnly) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
   if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
   if (w.status === 'done' && canCheck()) btns.push({ label: 'Office check ✓', cls: 'primary', run: () => upd(w, { status: 'closed', checked: { by: me(), at: Date.now() } }, 'Checked by office and closed') });
   if (w.status === 'closed' && shop) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null }, 'Reopened') });
@@ -736,14 +740,23 @@ export const runningWork = () => { const t = myRun(); return t ? { ...t, long: D
 const hhmm = ms => { const d = new Date(ms); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 const atTime = (dayStr, hm) => { const [y, mo, dd] = dayStr.split('-').map(Number), [h, mi] = hm.split(':').map(Number); return new Date(y, mo - 1, dd, h, mi).getTime(); };
 
+// Top of the work order (crew app): who's working on it right now, and the big Start / Stop button, before anything else.
+function shopTopHTML(w, shop) {
+  const now = W.times.filter(t => t.woId === w.id && !t.endMs), run = myRun(), mine = run && run.woId === w.id;
+  const others = now.filter(t => t.pid !== me());
+  const who = now.length ? `<div class="small" style="margin:6px 0">👷 Working on it now: ${now.map(t => `<b>${esc(t.pid === me() ? 'you' : pn(t.pid).split(' ')[0])}</b> since ${esc(t12(t.startMs))}`).join(', ')}</div>` : '';
+  if (!(CX.app === 'crew' && shop)) return who;
+  return `<div class="wotop">${who}${mine ? `<button class="btn danger full big" id="wtStop" type="button">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button>`
+    : isOpen(w) ? `<button class="btn primary full big" id="wtStart" type="button">▶ Start work on unit ${esc(w.unit)}</button>${run ? `<div class="small muted" style="margin-top:4px">This stops your time on ${esc(run.woNo)} (unit ${esc(run.unit)}).</div>` : ''}${others.length ? `<div class="small muted" style="margin-top:4px">You can both work on it: each person’s time is kept separately.</div>` : ''}`
+    : '<div class="small muted">This work order is closed. Ask the office to reopen it to add time.</div>'}</div>`;
+}
 function shopTimeHTML(w, shop) {
   if (!shop && !canCheck()) return '';
   const tl = W.times.filter(t => t.woId === w.id).sort((a, b) => b.startMs - a.startMs), tot = tl.reduce((a, t) => a + tMs(t), 0), run = myRun(), mine = run && run.woId === w.id;
-  const btn = CX.app === 'crew' && shop ? (mine ? `<button class="btn danger full" id="wtStop" type="button" style="margin:4px 0 8px">■ Stop work · running ${hm2(Date.now() - run.startMs)}</button>`
-    : isOpen(w) ? `<button class="btn primary full" id="wtStart" type="button" style="margin:4px 0 8px">▶ Start work on unit ${esc(w.unit)}</button>${run ? `<div class="small muted" style="margin:-4px 0 8px">This stops your time on ${esc(run.woNo)} (unit ${esc(run.unit)}).</div>` : ''}` : '') : '';
+  const btn = '';   // Start / Stop is at the top of the work order now (shopTopHTML)
   return `<h3>Shop time${tot ? ` · ${hrsTxt(tot / 36e5)}` : ''}</h3>${btn}
     ${tl.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Who</th><th>Day</th><th>Start – stop</th><th>Hrs</th><th></th></tr></thead><tbody>${tl.map(t => { const f = timeFlag(t);
-      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}</td>
+      return `<tr><td>${esc(pn(t.pid))}</td><td>${esc(day(t.startMs))}</td><td>${esc(t12(t.startMs))} – ${t.endMs ? esc(t12(t.endMs)) : '<b>running</b>'}${f ? `<div><span class="tag amber">⚠️ ${esc(f)}</span></div>` : ''}${t.src === 'manual' ? ' <span class="small muted">(added)</span>' : ''}${t.note ? `<div class="small">📝 ${esc(t.note)}</div>` : ''}</td>
         <td>${hrsTxt(tMs(t) / 36e5)}</td><td>${canEditTime() ? `<button class="btn sm" data-wt="${t.id}" type="button">Fix</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>`
       : '<p class="small muted">No shop time on this work order yet.</p>'}
     ${canEditTime() ? '<button class="btn sm" id="wtAdd" type="button">+ Add shop time</button>' : ''}
@@ -751,25 +764,34 @@ function shopTimeHTML(w, shop) {
 }
 function wireShopTime(d, w) {
   const st = $('#wtStart', d); if (st) st.onclick = () => startWork(w);
-  const sp = $('#wtStop', d); if (sp) sp.onclick = () => stopWork(myRun(), () => openWO(w.id));
+  const sp = $('#wtStop', d); if (sp) sp.onclick = () => { const t = myRun(); if (!t) return;
+    // Stopping: a quick optional note of what they did, kept on the work order's history.
+    dlg('Stop work', `<p>${esc(w.no)} · unit ${esc(w.unit)} · ${hm2(Date.now() - t.startMs)} so far.</p><label class="f" for="wsNote">What did you get done? <span class="small muted">(optional)</span></label><textarea id="wsNote" rows="2" placeholder="e.g. Replaced the hose, still need to bleed the system"></textarea>`,
+      [{ label: 'Keep working', run: () => openWO(w.id) }, { label: '■ Stop', cls: 'danger', run: async () => { const note = $('#wsNote').value.trim();
+        if (note) { try { await upd(w, { }, `${pn(me())}: ${note}`, true); } catch (e) {} }
+        stopWork(t, () => openWO(w.id), note); } }]); };
   $$('[data-wt]', d).forEach(b => b.onclick = () => editTime(W.times.find(t => t.id === b.dataset.wt), w));
   const ad = $('#wtAdd', d); if (ad) ad.onclick = () => editTime(null, w);
 }
-export async function startWork(w) {
+export async function startWork(w, ok) {
+  // Safeguard: someone on the time clock should be clocked in before starting shop time (it still doesn't change their pay).
+  const ck = (() => { try { return clockInfo(); } catch (e) { return {}; } })();
+  if (!ok && ck.user && !ck.salary && !ck.on) return dlg('You’re not clocked in', `<p>You’re not clocked in on the time clock. Shop time shows where your hours went; your pay comes from the time clock.</p><p class="small muted">Clock in from the bar at the top of the home screen.</p>`,
+    [{ label: 'Cancel', run: () => openWO(w.id) }, { label: 'Start anyway', cls: 'primary', run: () => startWork(w, true) }]);
   const now = Date.now(), run = myRun();
   try {
     if (run) await CX.backend.update('wotime/' + run.id, { endMs: now });
     const id = CX.backend.newId(), t = { woId: w.id, woNo: w.no, assetId: w.assetId || '', unit: w.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [] };
-    await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => !(run && x.id === run.id)), ...(run ? [{ ...run, endMs: now }] : []), { id, ...t }];
+    await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => x.id !== id && !(run && x.id === run.id)), ...(run ? [{ ...run, endMs: now }] : []), { id, ...t }];
     const ch = {}; if (w.status === 'new') ch.status = 'progress'; if (!w.tech) ch.tech = me();
     if (Object.keys(ch).length) await upd(w, ch, 'Work started by ' + pn(me()), true);
     toast(`Started on ${w.no} · unit ${w.unit}`); openWO(w.id);
   } catch (e) { toast(errText(e), 'bad'); }
 }
 // Stop: straight away, unless it's been running a long time or since another day, then ask when they really stopped.
-export function stopWork(t, after) {
+export function stopWork(t, after, note) {
   if (!t) return; const now = Date.now(), long = now - t.startMs > LONG || new Date(t.startMs).toDateString() !== new Date(now).toDateString();
-  const save = async (endMs, late) => { try { await CX.backend.update('wotime/' + t.id, { endMs, ...(late ? { late: { by: me(), at: now } } : {}) }); W.times = W.times.map(x => x.id === t.id ? { ...x, endMs } : x);
+  const save = async (endMs, late) => { try { await CX.backend.update('wotime/' + t.id, { endMs, ...(note ? { note } : {}), ...(late ? { late: { by: me(), at: now } } : {}) }); W.times = W.times.map(x => x.id === t.id ? { ...x, endMs } : x);
     toast(`Stopped ${t.woNo} · ${hm2(endMs - t.startMs)}`); window.dispatchEvent(new Event('hlwotime')); after ? after() : $('#woDlg') && $('#woDlg').open && $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } };
   if (!long) return save(now);
   const sd = ymd(new Date(t.startMs));
@@ -801,6 +823,8 @@ function editTime(t, w) {
         if (!dd || !sv) return toast('Put in the day and start time', 'bad'); if (!t && !ev) return toast('Put in the stop time', 'bad');
         const sMs = atTime(dd, sv); let eMs = ev ? atTime(dd, ev) : null; if (eMs != null && eMs <= sMs) eMs += DAY;
         if (eMs && eMs > Date.now() + 6e4) return toast('The stop time is in the future', 'bad');
+        const pid = $('#weP').value, clash = W.times.find(x => x.pid === pid && (!t || x.id !== t.id) && x.startMs < (eMs || Date.now()) && (x.endMs || Date.now()) > sMs);
+        if (clash && !$('#weOk')) { $('#weW').insertAdjacentHTML('afterend', `<div class="banner warn small" id="weOk">${esc(pn(pid).split(' ')[0])} already has time on ${esc(clash.woNo)} (${esc(t12(clash.startMs))}–${clash.endMs ? esc(t12(clash.endMs)) : 'running'}) that overlaps this. Press Save again to keep both.</div>`); return; }
         const what = `${t ? 'Changed to' : 'Added'} ${day(sMs)} ${t12(sMs)} – ${eMs ? t12(eMs) : 'running'}${why ? ' · ' + why : ''}`;
         try {
           if (t) await CX.backend.update('wotime/' + t.id, { pid: $('#weP').value, startMs: sMs, endMs: eMs, edits: [...(t.edits || []), { by: me(), at: Date.now(), what, was: { pid: t.pid, startMs: t.startMs, endMs: t.endMs } }] });

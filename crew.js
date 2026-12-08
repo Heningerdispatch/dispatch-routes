@@ -871,13 +871,12 @@ $('#menuBtn').onclick = () => {
     <div class="acts">
       ${S.active.length ? '<button class="btn full" data-m="route" type="button">Change route</button>' : '<p class="small muted" style="margin:0">No snow event is running right now. Your route shows here once the office starts one.</p>'}
       ${S.event && S.route ? '<button class="btn full" data-m="crew" type="button">Change tonight’s crew</button>' : ''}
-      ${safetyOn() ? '<button class="btn full danger" data-m="incident" type="button">⚠️ Report an incident</button>' : ''}
-      ${canEditTickets() ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
+      ${canEditTickets() && !(S.ident && S.ident.role === 'admin') ? '<button class="btn full" data-m="tickets" type="button">✏️ Fix a field ticket</button>' : ''}
       ${installEvt ? '<button class="btn full" data-m="install" type="button">Install app on this phone</button>' : ''}
       <button class="btn full danger" data-m="out" type="button">Sign out</button>
     </div>
     ${ios ? '<p class="small muted">To install on iPhone: tap the Share button in Safari, then “Add to Home Screen”.</p>' : ''}
-    ${S.ident && S.ident.role === 'admin' ? '<a class="btn full primary" href="admin.html" style="margin-top:10px;font-size:1.05rem;padding:14px">🏢 Go to the office app</a>' : ''}`;
+`;
   $$('[data-m]', b).forEach(x => x.onclick = async () => {
     const m = x.dataset.m; $('#menu').close();
     if (m === 'route') { preview = null; lsSet(PICK, null); lsSet(HOME, null); render(); }

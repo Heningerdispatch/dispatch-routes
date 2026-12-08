@@ -613,3 +613,8 @@ header.top .hdswitch[hidden] { display: none }
 }
 .gcard { border: 1px solid var(--line); border-radius: 10px; background: var(--panel) } .gcard summary { padding: 12px; cursor: pointer; display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap }
 .gcard .grow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line) } .gcard .grow span { font-size: .92rem }
+.wotop { margin: 10px 0 6px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 8%, transparent) } .btn.big { font-size: 1.1rem; padding: 14px }
+/* Phones: the online dot only shows when offline or saving, so the crew header fits on one line */
+@media (max-width: 600px) { header.top #net:not(.off):not(.pend) { display: none } header.top .row { gap: 6px } }
+@media (max-width: 600px) { header.top .hdswitch.office { padding: 9px 10px; font-size: .95rem } header.top #homeBtn { padding-left: 9px; padding-right: 9px } }
+@media (max-width: 600px) { header.top .hdlogo { margin-right: 0 } }
