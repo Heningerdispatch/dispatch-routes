@@ -555,10 +555,12 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 /* Crew app home: big module buttons */
 .chhead h2 { margin: 14px 0 6px }
 .chcont { display: block; width: 100%; text-align: left; margin: 6px 0 10px; font-size: 1.05rem; padding: 14px }
-.chgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 20px }
-.chtile { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left; background: var(--panel); border: 1.5px solid var(--line); border-radius: 14px; padding: 14px 12px; min-height: 108px; cursor: pointer; color: inherit; font: inherit }
-.chtile .chi { font-size: 1.9rem; line-height: 1 } .chtile b { font-size: 1.02rem } .chtile span:not(.chi) { font-size: .8rem; color: var(--muted) }
-.chtile.hot { border-color: #1d5fa8; box-shadow: 0 0 0 2px rgba(29,95,168,.15) } .chtile:active { transform: scale(.98) }
+.chgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0 0 6px }
+.chsec { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 16px 0 6px }
+.chtile { display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 4px; text-align: left; background: var(--panel); border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: 4px; padding: 12px; min-height: 84px; cursor: pointer; color: inherit; font: inherit }
+.chtile b { font-size: 1rem; line-height: 1.2 } .chtile span { font-size: .8rem; color: var(--muted); line-height: 1.3 }
+.chtile.red { border-top-color: var(--st-rd, #a61b1b) }
+.chtile.hot { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); border-color: var(--accent) } .chtile.hot span { color: var(--accent) } .chtile:active { transform: scale(.98) }
 .chaddr { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid var(--line) }
 .chhosp { padding: 10px 12px; border-top: 1px solid var(--line) } .chhosp:first-child { border-top: 0 } .chhosp.near { background: #fff4f2; border-left: 5px solid #b8323a } .chflag { font-weight: 800; color: #b8323a; font-size: .85rem; margin-bottom: 2px } .chflag.uc { color: #9a6700 }
 .dh .dback { background: transparent; border: 1.5px solid var(--line); border-radius: 8px; padding: 5px 10px; font-weight: 700; margin-right: 8px; cursor: pointer; color: inherit } .dh:has(.dback) { display: flex; align-items: center }
@@ -581,9 +583,9 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 .libcat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 6px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer }
 .libcat span { font-size: 1.6rem; line-height: 1 } .libcat small { color: var(--muted) } .libcat.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent) }
 .libdoc { justify-content: space-between !important; text-align: left; margin: 4px 0; gap: 8px } .libdoc small { color: var(--muted); font-weight: 400 }
-.upcats { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 6px; margin: 8px 0 }
-.upcat { display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 10px 4px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; text-align: center }
-.upcat span { line-height: 0; display: block; margin-bottom: 4px } .upic { line-height: 0 } .upcat b { font-size: .85rem } .upcat small { color: var(--muted) } .upcat.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent) }
+.upcats { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 6px; margin: 8px 0 }
+.upcat { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 12px; border: 1px solid var(--line); border-top: 4px solid var(--accent); border-radius: 4px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer; text-align: left }
+.upcat span { line-height: 0; display: block; margin-bottom: 4px } .upic { line-height: 0 } .upcat b { font-size: .9rem; line-height: 1.2 } .upcat small { color: var(--accent); font-weight: 700; font-size: 1.1rem } .upcat.on { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 10%, var(--panel)) }
 .uplist { display: grid; gap: 5px } .uprow { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--panel); color: var(--fg); font: inherit; text-align: left; cursor: pointer }
 .uprow b { min-width: 64px } .uprow span { flex: 1; font-size: .9rem; color: var(--muted) }
 .upsel { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 2px solid var(--accent); border-radius: 10px; background: var(--panel) } .upsel > div { flex: 1 } .upic { font-size: 1.6rem }

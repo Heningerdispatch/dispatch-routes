@@ -20,7 +20,9 @@ export function startCrewHome(ctx) {
   return () => { P.subs.forEach(u => u()); P.subs = []; };
 }
 
-const tile = (k, icon, label, sub, cls = '') => `<button type="button" class="chtile ${cls}" data-ch="${k}"><span class="chi">${icon}</span><b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+const tile = (k, icon, label, sub, cls = '') => `<button type="button" class="chtile ${cls}" data-ch="${k}"><b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+// A titled group of tiles; empty groups are left out.
+const group = (title, tiles) => { const t = tiles.filter(Boolean).join(''); return t ? `<div class="chsec">${esc(title)}</div><div class="chgrid">${t}</div>` : ''; };
 
 export function showHome() {
   const me = H.people().find(p => p.id === H.me()) || {}, c = H.can(), r = H.routeInfo(), hr = new Date().getHours(), ck = clockInfo();
@@ -30,20 +32,22 @@ export function showHome() {
     ${(wk => wk ? `<div class="banner ${wk.long ? 'warn' : 'info'} chwork"><div>🔧 <b>Working on ${esc(wk.woNo)} · unit ${esc(wk.unit)}</b><div class="small">since ${esc(t12(wk.startMs))}${wk.long ? ' · still running: did you forget to stop?' : wk.late ? ' · it’s after 5 pm: still working?' : ''}</div></div>
       <div class="row" style="gap:6px"><button class="btn sm" type="button" data-ch="wkopen">Open</button><button class="btn sm danger" type="button" data-ch="wkstop">■ Stop</button></div></div>` : '')(H.work && H.work())}
     ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
-    <div class="chgrid">
-      ${ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : ''}
-      ${tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : '')}
-      ${tile('addr', '📍', 'Address Book', 'Find a site, open the map')}
-      ${c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : ''}
-      ${c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : ''}
-      ${c.sf ? tile('inc', '⚠️', 'Report an incident', 'Injury, damage, near miss') : ''}
-      ${c.sf ? tile('docs', '📘', 'Safety', 'FLHA off-route, manual, SDS') : ''}
-      ${c.po ? tile('po', '🧾', 'Purchase orders', '') : ''}
-      ${c.shop ? tile('minsp', '🔍', 'Maintenance inspections', 'Check a unit over') : ''}
-      ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : ''}
-      ${tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care')}
-      ${tile('me', '👤', 'My profile', 'Contacts, tickets & certificates')}
-    </div>`;
+    ${group('Today', [
+      ck.user ? (ck.salary ? tile('clock', '', 'Time off', 'Vacation, sick day, time off') : tile('clock', '', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : '',
+      tile('route', '', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
+      tile('addr', '', 'Address Book', 'Find a site, open the map')])}
+    ${group('Equipment', [
+      c.eq ? tile('pre', '', 'Pre-use inspection', 'Before you use a unit') : '',
+      c.eq ? tile('rep', '', 'Repair request', 'Field or shop repair') : '',
+      c.shop ? tile('minsp', '', 'Maintenance inspections', 'Check a unit over') : '',
+      c.shop ? tile('wo', '', 'Work orders', 'The shop’s list') : '',
+      c.po ? tile('po', '', 'Purchase orders', 'Request and receive') : ''])}
+    ${group('Safety', [
+      c.sf ? tile('inc', '', 'Report an incident', 'Injury, damage, near miss', 'red') : '',
+      c.sf ? tile('docs', '', 'Safety', 'FLHA off-route, manual, SDS') : '',
+      tile('hosp', '', 'Hospitals', 'Closest emergency & urgent care', 'red')])}
+    ${group('Me', [tile('me', '', 'My profile', 'Contacts, tickets & certificates')])}
+    `;
   $$('[data-ch]', H.app).forEach(b => b.onclick = () => H.act(b.dataset.ch));
 }
 
