@@ -678,3 +678,9 @@ details.dgrp > summary { cursor: pointer; padding: 8px 4px; list-style: revert }
 .dcard[hidden] { display: none }
 .tag[hidden] { display: none }
 .wofiles { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px }
+
+.wxt td.n, .wxt th.n { white-space: nowrap }
+.phgal { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px }
+.phcard { border: 1px solid var(--line); border-radius: 8px; padding: 8px; background: var(--panel) }
+.phthumbs { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin-top: 6px }
+.phthumbs button { padding: 0; border: 0; background: none; cursor: zoom-in } .phthumbs img { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 4px; display: block }

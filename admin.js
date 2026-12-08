@@ -1931,6 +1931,8 @@ const RTYPES = [
   ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
   ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
   ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.'],
+  ['tickets', 'Field tickets by person', 'Every completed site visit for one person (or everyone) over a date range, optionally at one site. Open or print the field tickets from here.'],
+  ['photos', 'Site photos', 'See site photos without printing a field ticket. Search by date, site and person, tap a photo to see it full size, or print them with the logo.'],
   ['shifts', 'Shifts & sites', 'Each person’s clock-in to clock-out, with the field tickets they were on inside that shift: time on site vs travel and other, and any tickets outside a clocked shift.', 'Time'],
   ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & shop'],
   ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & shop'],
@@ -2356,7 +2358,58 @@ async function rpShifts() {
     cols: ['Person', 'Date', 'In / site start', 'Out / site end', 'Paid', 'Site', 'Job code', 'On site', 'Travel / gap', 'On site %', 'Route / notes'], rows,
     bars: { title: 'Paid hours by job code', items: jobs.slice(0, 12).map(([job, j]) => [job, hrs(j.direct + j.share)]), fmt: n => n.toFixed(2) + ' h' } };
 }
-const RUN = { event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
+// Visits in the From–To days, for one person and/or one site.
+async function pickVisits(doneOnly) {
+  if (RP.dTo < RP.dFrom) RP.dTo = RP.dFrom;
+  const from = dayMs(RP.dFrom), to = nextDay(RP.dTo), L = await loadVisits(from, to);
+  let vs = L.inRange.filter(v => !doneOnly || v.status === 'done');
+  if (RP.person) vs = vs.filter(v => (v.crew || [v.startBy]).includes(RP.person));
+  if (RP.siteId) vs = vs.filter(v => v.siteId === RP.siteId);
+  const sub = `${day(from)}${RP.dTo !== RP.dFrom ? ' to ' + day(to - 1) : ''}${RP.person ? ' · ' + pname(RP.person) : ''}${RP.siteId ? ' · ' + ((S.sites[RP.siteId] || {}).name || '') : ''}`;
+  return { vs: vs.sort((a, b) => a.startMs - b.startMs), sub, from, to };
+}
+async function rpTickets() {
+  const { vs, sub } = await pickVisits(true), per = {};
+  vs.forEach(v => (v.crew || [v.startBy]).forEach(id => { per[id] = (per[id] || 0) + 1; }));
+  const rows = vs.map(v => { const site = S.sites[v.siteId] || { name: v.siteName || v.siteId }, r = routeById(v.routeId), ev = evById(v.eventId);
+    return { v, c: [day(v.startMs), t12(v.startMs), { t: site.name, b: true }, site.jobCode || '', [ev ? ev.name : '', r ? r.label : v.manual ? 'Manual ticket' : ''].filter(Boolean).join(' · '), (v.crew || [v.startBy]).map(pname).join(', '),
+      v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', flhaOk(v.flha) ? 'Yes' : (r || {}).plan === 'checks' ? 'Not needed' : { t: 'No', b: true }, { t: ticketNo(v), vid: v.id }] }; });
+  const sites = new Set(vs.map(v => v.siteId));
+  return { title: 'Field tickets · ' + sub, file: `Field tickets ${RP.dFrom} to ${RP.dTo}`,
+    notes: [`${vs.length} field ticket${vs.length === 1 ? '' : 's'} at ${sites.size} site${sites.size === 1 ? '' : 's'}`, !RP.person && Object.keys(per).length ? 'By person: ' + Object.entries(per).sort((a, b) => b[1] - a[1]).map(([id, n]) => `${pname(id)} ${n}`).join(' · ') : ''],
+    cols: ['Date', 'Start', 'Site', 'Job code', 'Event · route', 'Crew', 'Min on site', 'FLHA', 'Field ticket'], rows, visits: vs };
+}
+// Site photos: photos/{visitId}~{slot}, looked up 30 visits at a time.
+const PH_MAX = 300;
+async function rpPhotos() {
+  const { vs: all, sub } = await pickVisits(false), vs = all.slice(-PH_MAX), got = {};
+  for (let i = 0; i < vs.length; i += 30) for (const ph of await backend.list('photos', [['visitId', 'in', vs.slice(i, i + 30).map(v => v.id)]])) if (ph.img) got[ph.id] = ph;
+  const items = vs.map(v => ({ v, ph: PHOTO_SLOTS.map(([k, t]) => got[v.id + '~' + k] && { ...got[v.id + '~' + k], t }).filter(Boolean) })).filter(x => x.ph.length).reverse();
+  S.phOut = { items, sub };
+  const n = items.reduce((a, x) => a + x.ph.length, 0);
+  const byDay = {}; items.forEach(x => (byDay[day(x.v.startMs)] = byDay[day(x.v.startMs)] || []).push(x));
+  const extra = !items.length ? '<p class="muted">No photos found for these filters.</p>' : `<p class="noprint" style="margin:6px 0 10px"><button class="btn" id="phPrint" type="button">🖨 Print these photos (${n})</button></p>`
+    + Object.entries(byDay).map(([d, xs]) => `<h3 style="margin:14px 0 6px">${esc(d)}</h3><div class="phgal">${xs.map(x => { const site = S.sites[x.v.siteId] || { name: x.v.siteName || '' }, i = items.indexOf(x);
+      return `<div class="phcard"><div class="small"><b>${esc(site.name)}</b> · ${esc(t12(x.v.startMs))}${x.v.status === 'done' ? ` · <button class="link" type="button" data-tk="${esc(x.v.id)}">${esc(ticketNo(x.v))}</button>` : ''}<br><span class="muted">${esc((x.v.crew || [x.v.startBy]).map(pname).join(', '))}</span></div>
+        <div class="phthumbs">${x.ph.map((p, j) => `<button type="button" data-phbig="${i}.${j}" title="${esc(p.t)}"><img src="${p.img}" alt="${esc(p.t)}" loading="lazy"></button>`).join('')}</div></div>`; }).join('')}</div>`).join('');
+  return { title: 'Site photos · ' + sub, notes: [`${n} photo${n === 1 ? '' : 's'} from ${items.length} site visit${items.length === 1 ? '' : 's'}`, all.length > PH_MAX ? `Showing the latest ${PH_MAX} visits: pick fewer days, a site or a person to see older ones.` : ''],
+    cols: [], rows: [], visits: items.map(x => x.v).filter(v => v.status === 'done'), extra };
+}
+function phBig(i, j) {
+  const P = S.phOut; if (!P) return; const flat = P.items.flatMap((x, a) => x.ph.map((p, b) => [a, b])), k = flat.findIndex(([a, b]) => a === i && b === j);
+  const x = P.items[i], p = x.ph[j], site = S.sites[x.v.siteId] || { name: x.v.siteName || '' };
+  const d = dialog(`${site.name} · ${p.t}`, `<img src="${p.img}" alt="" style="width:100%;max-height:70vh;object-fit:contain;background:#000;border-radius:6px"><p class="small muted">${esc(dayTime(x.v.startMs))} · ${esc((x.v.crew || [x.v.startBy]).map(pname).join(', '))} · photo ${k + 1} of ${flat.length}</p>`,
+    [...(k > 0 ? [{ label: '← Previous', run: () => phBig(...flat[k - 1]) }] : []), ...(k < flat.length - 1 ? [{ label: 'Next →', run: () => phBig(...flat[k + 1]) }] : []), { label: 'Close', cls: 'primary' }]);
+  return d;
+}
+function phPrint() {
+  const P = S.phOut; if (!P || !P.items.length) return;
+  pkPrint('Site photos', `<section class="pg">${pkHeader('Site photos', esc(P.sub))}<style>.pv{break-inside:avoid;margin:10px 0 14px}.pv h3{font-size:12px;margin:0 0 4px}.pv .g{display:grid;grid-template-columns:1fr 1fr;gap:6px}.pv figure{margin:0}.pv img{width:100%;height:230px;object-fit:cover;border:1px solid #c9d3cb;border-radius:3px}.pv figcaption{font-size:9.5px;color:#5b6a77}</style>
+    ${P.items.map(x => { const site = S.sites[x.v.siteId] || { name: x.v.siteName || '' };
+      return `<div class="pv"><h3>${esc(site.name)}${site.jobCode ? ' (' + esc(site.jobCode) + ')' : ''} · ${esc(dayTime(x.v.startMs))} · ${esc((x.v.crew || [x.v.startBy]).map(pname).join(', '))}${x.v.status === 'done' ? ' · ' + esc(ticketNo(x.v)) : ''}</h3>
+        <div class="g">${x.ph.map(p => `<figure><img src="${p.img}" alt=""><figcaption>${esc(p.t)}</figcaption></figure>`).join('')}</div></div>`; }).join('')}</section>`);
+}
+const RUN = { tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
   fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
@@ -2377,6 +2430,11 @@ function rpFilters() {
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
   if (t === 'flha') return rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
+  if (t === 'tickets' || t === 'photos') {
+    const opts = Object.values(S.sites).sort((a, b) => a.name.localeCompare(b.name));
+    return rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px;gap:8px;flex-wrap:wrap"><label class="grow">Person<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
+      <label class="grow">Site<input id="rpSq" type="search" placeholder="Type a name, client or address" value="${esc(RP.siteQ)}" autocomplete="off"><select id="rpSite" style="margin-top:6px"><option value="">All sites</option>${opts.map(s => `<option value="${esc(s.id)}" ${RP.siteId === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select></label></div>`;
+  }
   if (t === 'shifts') return range + `<div class="row" style="margin-top:6px"><label class="grow">Person<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div>`;
   if (t === 'hours') return `<label class="f" style="margin-top:0">Person</label><select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>${range}`;
   if (t === 'billing') {
@@ -2435,6 +2493,8 @@ function reports(p, grp) {
   if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
+  $$('[data-phbig]', p).forEach(b => b.onclick = () => phBig(...b.dataset.phbig.split('.').map(Number)));
+  if ($('#phPrint')) $('#phPrint').onclick = phPrint;
   $$('[data-tk]', p).forEach(b => b.onclick = () => { if (RP.out && RP.out.flhaPrint) lsSet('dr-tk-mode', 'flha'); openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), RP.out && RP.out.flhaPrint ? 'FLHA' : 'Field ticket'); });
   const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
