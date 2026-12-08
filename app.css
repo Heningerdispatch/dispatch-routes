@@ -667,3 +667,5 @@ tr.asgrp th { background: var(--bg2, #f3f5f8); font-size: .95rem }
 /* Weather history */
 .wxt tr.snowday td { background: var(--st-blb, #e1ecf9) } .wxt sup { color: var(--muted); font-size: .65rem; margin-left: 2px }
 table tr.snowday td { background: var(--st-blb, #e1ecf9) }
+/* Header refresh button */
+#rfBtn { padding: 6px 9px; display: inline-flex; align-items: center } #rfBtn.spin svg { animation: rfspin .8s linear infinite } @keyframes rfspin { to { transform: rotate(360deg) } }

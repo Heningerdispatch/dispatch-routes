@@ -207,10 +207,26 @@ export function visitIndex(visits) {
 // Header (both apps): logo, "Heninger Landscaping", the person's name with initials, and an Office | Crew switch for people who use both.
 // The side you're on is lit; office is navy, crew is deep green.
 export function appLook(kind) {
-  document.body.classList.add('app-' + kind);
+  document.body.classList.add('app-' + kind); refreshBtn();
   const h1 = document.querySelector('header.top h1'); if (h1) { h1.textContent = 'Heninger Landscaping'; h1.classList.add('hdwm'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#17324f' : '#1f3d2b';
   const ac = document.getElementById('acctBtn'); if (ac && window.matchMedia('(max-width: 600px)').matches) { ac.setAttribute('aria-label', 'Account'); ac.title = 'Account'; ac.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>'; }
+}
+// ⟳ in the header: gets the newest version of the app and fresh data (same as closing and reopening the app).
+function refreshBtn() {
+  const row = document.querySelector('header.top .row'); if (!row || document.getElementById('rfBtn')) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'rfBtn'; b.title = 'Refresh: get the newest version'; b.setAttribute('aria-label', 'Refresh the app');
+  b.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
+  const anchor = document.getElementById('acctBtn'); anchor ? row.insertBefore(b, anchor) : row.appendChild(b);
+  let armed = 0;
+  b.onclick = async () => {
+    const busy = !!document.querySelector('dialog[open], .remov') || !!(document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value);
+    if (busy && Date.now() - armed > 4000) { armed = Date.now(); toast('You have something open. Tap ⟳ again to refresh anyway (unsaved typing is lost).'); return; }
+    if (!navigator.onLine) return toast('No internet right now. Refresh when you have signal.', 'bad');
+    b.classList.add('spin'); toast('Getting the newest version…');
+    try { const r = navigator.serviceWorker && await navigator.serviceWorker.getRegistration(); if (r) { await r.update(); const w = r.installing || r.waiting; if (w) await new Promise(res => { const t = setTimeout(res, 6000); w.addEventListener('statechange', () => { if (w.state === 'activated') { clearTimeout(t); res(); } }); }); } } catch (e) {}
+    location.reload();
+  };
 }
 // The Office | Crew switch, put in place of the old single button (keeps its id so showing / hiding it works the same).
 export function appSwitch(el, kind) {
