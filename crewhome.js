@@ -121,7 +121,6 @@ export const HOSPITALS = [
   { n: 'Peter Lougheed Centre', k: 'er', a: '3500 26 Avenue NE, Calgary', ph: '403-943-4555', ll: [51.0796, -113.9839] },
   { n: 'Rockyview General Hospital', k: 'er', a: '7007 14 Street SW, Calgary', ph: '403-943-3000', ll: [50.9905, -114.0985] },
   { n: 'South Health Campus', k: 'er', a: '4448 Front Street SE, Calgary', ph: '403-956-1111', ll: [50.8823, -113.9530] },
-  { n: 'Alberta Children’s Hospital', k: 'er', a: '28 Oki Drive NW, Calgary', ph: '403-955-7211', ll: [51.0745, -114.1471], note: 'Children and teens' },
   { n: 'Strathmore District Health Services', k: 'er', a: '200 Brent Boulevard, Strathmore', ph: '403-361-7000', ll: [51.0420, -113.3990] },
   { n: 'Sheldon M. Chumir Health Centre', k: 'uc', a: '1213 4 Street SW, Calgary', ph: '403-955-6200', ll: [51.0411, -114.0717], note: 'Urgent care, 24 hours' },
   { n: 'South Calgary Health Centre', k: 'uc', a: '31 Sunpark Plaza SE, Calgary', ph: '403-943-9300', ll: [50.8975, -114.0420], note: 'Urgent care, daytime and evening' },
@@ -132,8 +131,9 @@ const HP = { at: null, busy: false };
 export function showHospitals() {
   H.title('Hospitals');
   const here = HP.at, list = HOSPITALS.map(h => ({ ...h, d: here ? km([here.lat, here.lon], h.ll) : null })).sort((a, b) => here ? a.d - b.d : (a.k === b.k ? 0 : a.k === 'er' ? -1 : 1));
-  const nearER = here ? list.find(h => h.k === 'er') : null, nearAny = here ? list[0] : null;
-  const row = h => `<div class="chhosp ${h === nearER ? 'near' : ''}">${h === nearER ? '<div class="chflag">⭐ Closest emergency department</div>' : h === nearAny && nearAny !== nearER ? '<div class="chflag uc">Closest urgent care</div>' : ''}
+  // Closest emergency department and closest urgent care, both flagged.
+  const nearER = here ? list.find(h => h.k === 'er' && !h.kids) : null, nearUC = here ? list.find(h => h.k === 'uc') : null;
+  const row = h => `<div class="chhosp ${h === nearER ? 'near' : ''}" ${h.kids ? 'style="opacity:.8"' : ''}>${h === nearER ? '<div class="chflag">⭐ Closest emergency department</div>' : h === nearUC ? '<div class="chflag uc">Closest urgent care</div>' : ''}
     <div><b>${esc(h.n)}</b> <span class="tag ${h.k === 'er' ? 'red' : 'amber'}">${h.k === 'er' ? 'Emergency 24/7' : 'Urgent care'}</span>${h.note && h.k === 'er' ? ` <span class="small muted">${esc(h.note)}</span>` : ''}</div>
     <div class="small">${esc(h.a)}${h.d != null ? ` · <b>${h.d < 10 ? h.d.toFixed(1) : Math.round(h.d)} km</b> away` : ''}${h.k === 'uc' && h.note ? ` · ${esc(h.note.replace(/^Urgent care, /, ''))}` : ''}</div>
     <div class="row" style="gap:6px;margin-top:6px"><a class="btn sm" href="tel:${esc(h.ph.replace(/\D/g, ''))}">📞 ${esc(h.ph)}</a><a class="btn sm primary" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.n + ', ' + h.a + ', Alberta')}" target="_blank" rel="noopener">📍 Directions</a></div></div>`;
