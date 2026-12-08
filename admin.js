@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, shrinkPhoto, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
 import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
@@ -736,7 +736,7 @@ function callForm(siteId, after) {
 }
 /* Manual field ticket: a one-off job or a visit someone forgot to record, without dispatching a route.
    Saved as a finished visit (no route), with svc (the services, as words) and manual: { by, at, why }. It prints like any field ticket. */
-const MT_SVC = ['Snow plowing', 'Sidewalk snow clearing', 'Sanding / ice control', 'Ice melt application', 'Snow removal (haul away)', 'Site inspection'];
+const MT_SVC = ['Snow plowing', 'Sidewalk snow clearing', 'Sanding / ice control', 'Ice melt application', 'Snow removal (haul away)', 'Site inspection', 'Site check & touch-up'];
 function manualTicket() {
   const sites = Object.values(S.sites).filter(x => x.name && !x.archived).sort((a, b) => a.name.localeCompare(b.name)), ppl = S.people.filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
   const run = running(), loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, t0 = Date.now() - 36e5;
@@ -750,6 +750,8 @@ function manualTicket() {
     <label>Crew</label><div class="chips" id="mtC">${ppl.map(x => `<button type="button" class="chip" data-cw="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
     <div class="two"><label>Ice melt (bags)<input id="mtM" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0"></label><label>Note on the ticket<input id="mtT" placeholder="The client sees this"></label></div>
     <label>Weather at start</label><div class="row" style="gap:8px;align-items:center;flex-wrap:nowrap"><div id="mtWx" class="small" style="flex:1">Pick the site and start time.</div><button type="button" class="btn sm" id="mtWxB">🌨 Look up (Environment Canada)</button></div>
+    <label>Photos <span class="muted small">(optional, up to 4: they print on the ticket like the crew’s)</span></label>
+    <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center" id="mtPh"></div>
     <label>Why it’s entered by hand<input id="mtW" placeholder="e.g. One-off call from the property manager"></label>`,
     [{ label: 'Cancel' }, { label: 'Save and print', cls: 'primary', run: async dd => {
       const sv = $('#mtS').value, nm = $('#mtN').value.trim(), a = new Date($('#mtA').value).getTime(), b = new Date($('#mtB').value).getTime(), other = $('#mtO').value.trim(), why = $('#mtW').value.trim(), m = +$('#mtM').value || 0;
@@ -760,8 +762,23 @@ function manualTicket() {
       const ev = $('#mtE') ? $('#mtE').value : '', id = backend.newId('visits');
       const v = { eventId: ev || null, routeId: null, siteId: sv === '__new' ? '' : sv, ...(sv === '__new' ? { siteName: nm } : {}), n: 1, status: 'done', crew, startMs: a, endMs: b, startBy: crew[0], endBy: crew[0], addrTicks: [], nfMs: null,
         svc: svcs.join(' + '), ...(wx.at === a && wx.w ? { weather: wx.w } : {}), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: $('#mtT').value.trim(), oneoff: !ev, manual: { by: S.me, at: Date.now(), why }, editedBy: S.me, editedMs: Date.now(), edits: [{ by: S.me, at: Date.now(), why, what: ['field ticket entered by the office'] }] };
-      try { await backend.set('visits/' + id, v); dd.close(); toast('Field ticket saved'); openTickets([{ id, ...v }], 'Field ticket'); } catch (e) { toast(errText(e), 'bad'); }
+      try { await backend.set('visits/' + id, v);
+        if (phs.length) { const base = { visitId: id, eventId: v.eventId, routeId: null, siteId: v.siteId, by: S.me }, flags = { eventId: v.eventId, routeId: null, siteId: v.siteId, by: S.me };
+          const ops = phs.slice(0, PHOTO_SLOTS.length).map((img, i) => { flags[PHOTO_SLOTS[i][0]] = Date.now(); return { op: 'set', path: `photos/${id}~${PHOTO_SLOTS[i][0]}`, data: { ...base, slot: PHOTO_SLOTS[i][0], img, at: Date.now() } }; });
+          ops.push({ op: 'set', path: 'photoflags/' + id, data: flags }); await backend.batch(ops); }
+        dd.close(); toast(`Field ticket saved${phs.length ? ` with ${phs.length} photo${phs.length > 1 ? 's' : ''}` : ''}`); openTickets([{ id, ...v }], 'Field ticket'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  // Photos: pick or take up to 4; shrunk and stamped with the site and start time like the crew's.
+  const phs = [], phBox = $('#mtPh', d), phPaint = () => {
+    phBox.innerHTML = phs.map((img, i) => `<span style="position:relative;display:inline-block"><img src="${img}" alt="Photo ${i + 1}" style="height:72px;border-radius:6px;display:block"><button type="button" class="btn sm" data-mtx="${i}" aria-label="Remove photo ${i + 1}" style="position:absolute;top:2px;right:2px;padding:0 6px">✕</button></span>`).join('')
+      + (phs.length < PHOTO_SLOTS.length ? `<label class="btn sm" style="cursor:pointer">📷 Add photos<input type="file" accept="image/*" multiple id="mtPf" hidden></label>` : '');
+    $$('[data-mtx]', phBox).forEach(b => b.onclick = () => { phs.splice(+b.dataset.mtx, 1); phPaint(); });
+    const pf = $('#mtPf', phBox); if (pf) pf.onchange = async () => {
+      const st = S.sites[sel.value], a = new Date($('#mtA').value).getTime(), stamp = `${st ? st.name : $('#mtN').value.trim()} · ${a ? new Date(a).toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : ''}`;
+      for (const file of [...pf.files].slice(0, PHOTO_SLOTS.length - phs.length)) { try { phs.push(await shrinkPhoto(file, stamp)); } catch (e) { toast(e.message || 'Couldn’t use that photo', 'bad'); } }
+      phPaint(); };
+  };
+  phPaint();
   const sel = $('#mtS', d), pick = $('#mtPick', d); let sq = '';
   // Site: type part of the name or address, tap it in the list (works the same on phones and computers).
   const pickPaint = () => {
