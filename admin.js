@@ -2425,34 +2425,70 @@ async function rpSummary() {
   const srt = { name: (a, b) => a.st.name.localeCompare(b.st.name), most: (a, b) => b.vs.length - a.vs.length || a.st.name.localeCompare(b.st.name), client: (a, b) => clientOf(a.st).localeCompare(clientOf(b.st)) || a.st.name.localeCompare(b.st.name), job: (a, b) => String(a.st.jobCode || 'zzz').localeCompare(String(b.st.jobCode || 'zzz'), undefined, { numeric: true }) }[RP.sort || 'name'];
   groups.sort(RP.gclient ? (a, b) => (clientOf(a.st) || 'zzz').localeCompare(clientOf(b.st) || 'zzz') || srt(a, b) : srt);
   const cnt = list => { const c = {}; let bags = 0, min = 0; list.forEach(v => { visitSvcs(v).forEach(x => { c[x] = (c[x] || 0) + 1; }); bags += meltBags(v.melt); if (v.endMs) min += (v.endMs - v.startMs) / 6e4; }); return { c, bags, hrs: min / 60, n: list.length }; };
-  const cntTxt = k => `${k.n} visit${k.n === 1 ? '' : 's'}${Object.keys(k.c).length ? ' · ' + Object.entries(k.c).map(([x, n]) => `${x} ${n}`).join(' · ') : ''}${k.bags ? ` · ${Math.round(k.bags * 100) / 100} bags` : ''} · ${k.hrs.toFixed(1)} hrs on site`;
+  const cntTxt = k => `${k.n} visit${k.n === 1 ? '' : 's'}${Object.keys(k.c).length ? ' · ' + Object.entries(k.c).map(([x, n]) => `${x} ${n}`).join(' · ') : ''}${k.bags ? ` · ${Math.round(k.bags * 100) / 100} bags` : ''}`;
   const rows = []; let lastClient = null;
   for (const g of groups) {
     g.vs.sort((a, b) => a.startMs - b.startMs);
-    if (RP.gclient && clientOf(g.st) !== lastClient) { lastClient = clientOf(g.st); rows.push({ sub: true, c: [{ t: lastClient || 'No client', b: true }, '', '', '', '', '', '', ''] }); }
-    rows.push({ sub: true, c: [{ t: g.st.name + (g.st.jobCode ? ` (${g.st.jobCode})` : ''), b: true }, clientOf(g.st), '', '', '', '', '', ''] });
+    if (RP.gclient && clientOf(g.st) !== lastClient) { lastClient = clientOf(g.st); rows.push({ sub: true, c: [{ t: lastClient || 'No client', b: true }, '', '', '', '', ''] }); }
+    rows.push({ sub: true, c: [{ t: g.st.name + (g.st.jobCode ? ` (${g.st.jobCode})` : ''), b: true }, clientOf(g.st), '', '', '', ''] });
     g.vs.forEach(v => { const ev = evById(v.eventId), r = routeById(v.routeId);
-      rows.push({ v, c: [day(v.startMs), t12(v.startMs), [ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '), visitSvcs(v).join(', '), (v.crew || [v.startBy]).map(pname).join(', '), meltText(v), v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : '', { t: ticketNo(v), vid: v.id }] }); });
-    rows.push({ c: [{ t: 'Count', b: true }, '', '', { t: cntTxt(cnt(g.vs)), b: true }, '', '', '', ''] });
+      rows.push({ v, c: [day(v.startMs), [ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '), visitSvcs(v).join(', '), (v.crew || [v.startBy]).map(pname).join(', '), meltText(v), { t: ticketNo(v), vid: v.id }] }); });
+    rows.push({ c: [{ t: 'Count', b: true }, '', { t: cntTxt(cnt(g.vs)), b: true }, '', '', ''] });
   }
   const all = cnt(vs);
   RP.sumData = { groups, cnt, cntTxt, clientOf, all };
   return { title: `Dispatch summary · ${day(from)}${RP.dTo !== RP.dFrom ? ' to ' + day(to - 1) : ''}${RP.client ? ' · ' + RP.client : ''}`, file: `Dispatch summary ${RP.dFrom} to ${RP.dTo}`,
     notes: [`${groups.length} site${groups.length === 1 ? '' : 's'} · ${cntTxt(all)}`],
     extra: groups.length ? '<p class="noprint" style="margin-top:8px"><button class="btn primary" id="smPrint" type="button">🖨 Print summary (with logo)</button></p>' : '',
-    cols: ['Date', 'Start', 'Event · route', 'Services', 'Crew', 'Ice melt', 'Min on site', 'Field ticket'], rows, visits: vs };
+    cols: ['Date', 'Event · route', 'Services', 'Crew', 'Ice melt', 'Field ticket'], rows, visits: vs };
 }
+// The printed dispatch summary: a cover band with the totals, a one-line-per-site summary table, then each site's visits by date with its count.
+const SUM_CSS = `<style>
+  .sm-band{display:flex;gap:0;border:1px solid #c9d3cb;border-radius:6px;overflow:hidden;margin:10px 0 4px}.sm-band div{flex:1;padding:8px 10px;border-left:1px solid #c9d3cb}.sm-band div:first-child{border-left:0;background:#20412a;color:#fff}
+  .sm-band b{display:block;font-size:20px;line-height:1.1}.sm-band span{font-size:9.5px;text-transform:uppercase;letter-spacing:.06em;opacity:.8}
+  .sm-filt{font-size:10px;color:#5b6a77;margin:0 0 6px}
+  .sm-t{width:100%;border-collapse:collapse;font-size:10.5px}.sm-t th{background:#eef3ef;border-bottom:2px solid #2f6b3a;text-align:left;padding:4px 6px;font-size:9.5px;text-transform:uppercase;letter-spacing:.04em;color:#20412a}
+  .sm-t td{padding:4px 6px;border-bottom:1px solid #e3e8ec;vertical-align:top}.sm-t tr:nth-child(even) td{background:#fafbfa}.sm-t .n{text-align:right;font-variant-numeric:tabular-nums}
+  .sm-t tfoot td{border-top:2px solid #2f6b3a;font-weight:700;background:#eef3ef}
+  .sm-cl{margin:14px 0 4px;padding:5px 10px;background:#20412a;color:#fff;font-weight:700;font-size:12px;border-radius:4px;break-after:avoid}
+  .sm-site{break-inside:avoid;margin:10px 0 12px;border:1px solid #c9d3cb;border-radius:6px;overflow:hidden}
+  .sm-sh{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;background:#eef3ef;border-bottom:2px solid #2f6b3a}.sm-sh b{font-size:12.5px;color:#20412a}.sm-sh .m{font-size:10px;color:#4a5a68;text-align:right}
+  .sm-site .sm-t th{background:#fff;border-bottom:1px solid #c9d3cb}
+  .sm-cnt{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 10px;background:#f6f8f7;border-top:1px solid #c9d3cb;font-size:10.5px}
+  .sm-cnt .lb{font-weight:700;color:#20412a;margin-right:4px}.sm-pill{display:inline-block;padding:1px 8px;border-radius:9px;background:#fff;border:1px solid #9fc5a8;color:#20412a;font-weight:600}
+  .sm-pill.k{background:#20412a;border-color:#20412a;color:#fff}
+  h2.sm-h{font-size:13px;margin:16px 0 6px;padding:3px 8px;background:#eef3ef;color:#20412a;border-left:4px solid #2f6b3a}
+</style>`;
 function summaryPrint(o) {
   const D = RP.sumData; if (!D || !o) return;
-  const kp = Object.entries(D.all.c).slice(0, 4);
-  pkPrint(o.title, `<section class="pg">${pkHeader('Dispatch summary', esc(o.title.replace(/^Dispatch summary · /, '')))}
-    <div class="kpis" style="grid-template-columns:repeat(${3 + kp.length},1fr)"><div class="kpi"><b>${D.groups.length}</b><span>Sites</span></div><div class="kpi"><b>${D.all.n}</b><span>Visits</span></div>${kp.map(([x, n]) => `<div class="kpi"><b>${n}</b><span>${esc(x)}</span></div>`).join('')}<div class="kpi"><b>${Math.round(D.all.bags * 100) / 100}</b><span>Ice melt bags</span></div></div>
-    ${D.groups.map((g, i) => `${RP.gclient && (i === 0 || D.clientOf(D.groups[i - 1].st) !== D.clientOf(g.st)) ? `<h2 style="background:#20412a;color:#fff">${esc(D.clientOf(g.st) || 'No client')}</h2>` : ''}
-      <h2>${esc(g.st.name)}${g.st.jobCode ? ' (' + esc(g.st.jobCode) + ')' : ''}${!RP.gclient && D.clientOf(g.st) ? ' · ' + esc(D.clientOf(g.st)) : ''}</h2>
-      <table><thead><tr><th>Date</th><th>Start</th><th>Event · route</th><th>Services</th><th>Crew</th><th>Ice melt</th><th class="n">Min</th><th>Ticket</th></tr></thead><tbody>
-      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc(t12(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td class="n">${v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : ''}</td><td>${esc(ticketNo(v))}</td></tr>`; }).join('')}
-      <tr><th colspan="8">Count: ${esc(D.cntTxt(D.cnt(g.vs)))}</th></tr></tbody></table>`).join('')}
-    <p class="foot">Completed visits recorded in the HL app. Count = visits at the site in this period, with each service, ice melt and time on site.</p></section>`);
+  const svcKeys = Object.entries(D.all.c).sort((a, b) => b[1] - a[1]).map(x => x[0]), shown = svcKeys.slice(0, 5);
+  const evs = new Set(D.groups.flatMap(g => g.vs.map(v => v.eventId)).filter(Boolean)).size;
+  const hrs = h => h.toFixed(1), bags = b => b ? String(Math.round(b * 100) / 100) : '–';
+  const filt = [RP.client ? 'Client: ' + RP.client : 'All clients', RP.plan ? 'Route type: ' + (RP.plan === '__touch' ? 'Site checks & touch-ups' : RP.plan === '__manual' ? 'Manual / crew field tickets' : (PLANS[RP.plan] || {}).label || RP.plan) : 'All route types',
+    'Sorted by ' + ({ name: 'site name', most: 'most visits', client: 'client', job: 'job code' }[RP.sort || 'name']), RP.gclient ? 'grouped by client' : '', RP.sq ? `search “${RP.sq}”` : ''].filter(Boolean).join(' · ');
+  const period = o.title.replace(/^Dispatch summary · /, '').replace(/ · .*$/, '');
+  // One line per site
+  let lastC = null;
+  const sumRows = D.groups.map((g, i) => { const k = D.cnt(g.vs), c = D.clientOf(g.st);
+    const head = RP.gclient && c !== lastC ? (lastC = c, `<tr><td colspan="${4 + shown.length}" style="background:#20412a;color:#fff;font-weight:700">${esc(c || 'No client')}</td></tr>`) : '';
+    return head + `<tr><td><b>${esc(g.st.name)}</b></td>${RP.gclient ? '' : `<td>${esc(c)}</td>`}<td>${esc(g.st.jobCode || '')}</td><td class="n"><b>${k.n}</b></td>${shown.map(x => `<td class="n">${k.c[x] || ''}</td>`).join('')}<td class="n">${bags(k.bags)}</td></tr>`; }).join('');
+  const cols = RP.gclient ? 4 : 5;
+  const site = g => { const k = D.cnt(g.vs), c = D.clientOf(g.st), ad = addrList(g.st.addresses || []);
+    return `<div class="sm-site"><div class="sm-sh"><div><b>${esc(g.st.name)}</b>${g.st.jobCode ? ` <span style="color:#4a5a68">· Job ${esc(g.st.jobCode)}</span>` : ''}<div style="font-size:10px;color:#4a5a68">${esc(ad.join(' / '))}</div></div><div class="m">${esc(c)}${g.st.billTo && g.st.billTo !== g.st.owner ? '<br>Bill to: ' + esc(g.st.billTo) : ''}</div></div>
+      <table class="sm-t"><thead><tr><th style="width:15%">Date</th><th style="width:24%">Event · route</th><th>Services</th><th style="width:17%">Crew</th><th style="width:10%">Ice melt</th><th style="width:14%">Ticket</th></tr></thead><tbody>
+      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody></table>
+      <div class="sm-cnt"><span class="lb">Count</span><span class="sm-pill k">${k.n} visit${k.n === 1 ? '' : 's'}</span>${Object.entries(k.c).map(([x, n]) => `<span class="sm-pill">${esc(x)} ${n}</span>`).join('')}${k.bags ? `<span class="sm-pill">${bags(k.bags)} bags ice melt</span>` : ''}</div></div>`; };
+  let lc = null;
+  const detail = D.groups.map(g => { const c = D.clientOf(g.st); const h = RP.gclient && c !== lc ? (lc = c, `<div class="sm-cl">${esc(c || 'No client')}</div>`) : ''; return h + site(g); }).join('');
+  pkPrint(o.title, SUM_CSS + `<section class="pg">${pkHeader('Dispatch summary', esc(period))}
+    <p class="sm-filt">${esc(filt)}</p>
+    <div class="sm-band"><div><b>${D.all.n}</b><span>Visits</span></div><div><b>${D.groups.length}</b><span>Sites</span></div><div><b>${evs}</b><span>Snow events</span></div>${shown.slice(0, 3).map(x => `<div><b>${D.all.c[x]}</b><span>${esc(x)}</span></div>`).join('')}<div><b>${bags(D.all.bags)}</b><span>Ice melt bags</span></div></div>
+    <h2 class="sm-h">Summary by site</h2>
+    <table class="sm-t"><thead><tr><th>Site</th>${RP.gclient ? '' : '<th>Client</th>'}<th>Job</th><th class="n">Visits</th>${shown.map(x => `<th class="n">${esc(x)}</th>`).join('')}<th class="n">Bags</th></tr></thead><tbody>${sumRows}</tbody>
+      <tfoot><tr><td colspan="${cols - 2}">Total · ${D.groups.length} site${D.groups.length === 1 ? '' : 's'}</td><td class="n">${D.all.n}</td>${shown.map(x => `<td class="n">${D.all.c[x] || ''}</td>`).join('')}<td class="n">${bags(D.all.bags)}</td></tr></tfoot></table>
+    ${svcKeys.length > shown.length ? `<p class="sm-filt">Also: ${svcKeys.slice(shown.length).map(x => `${esc(x)} ${D.all.c[x]}`).join(' · ')}</p>` : ''}
+    <h2 class="sm-h" style="break-before:page">Visits by site</h2>${detail}
+    <p class="foot">Completed visits recorded in the HL app, ${esc(period)}. Counts are per site for the period. Ice melt in bags. Printed ${esc(day(Date.now()))}.</p></section>`);
 }
 // Visits in the From–To days, for one person and/or one site.
 async function pickVisits(doneOnly) {
