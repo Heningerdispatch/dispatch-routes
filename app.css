@@ -664,3 +664,6 @@ tr.asgrp th { background: var(--bg2, #f3f5f8); font-size: .95rem }
 .msgb { max-width: 85%; padding: 6px 10px; border-radius: 10px; background: var(--bg); border: 1px solid var(--line); align-self: flex-start }
 .msgb.me { align-self: flex-end; background: color-mix(in srgb, var(--accent) 12%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 35%, var(--line)) }
 .msgwho { display: grid; gap: 6px } .msgp { border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px }
+/* Weather history */
+.wxt tr.snowday td { background: var(--st-blb, #e1ecf9) } .wxt sup { color: var(--muted); font-size: .65rem; margin-left: 2px }
+table tr.snowday td { background: var(--st-blb, #e1ecf9) }
