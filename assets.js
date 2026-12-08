@@ -154,8 +154,10 @@ export function assetsTab(p) {
   const cnt = s => L.filter(a => (a.status || '') === s).length, alerts = L.filter(a => dueAlerts(a).length).length;
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Assets</h2><div class="row" style="gap:6px">
       ${ed ? `<label class="btn">Import Nektar CSV<input type="file" id="asImp" accept=".csv,text/csv" multiple hidden></label><button class="btn" id="asCats" type="button">Categories</button><button class="btn primary" id="asNew" type="button">+ Add asset</button>` : ''}<button class="btn" id="asPrint" type="button">🖨 Print</button><button class="btn" id="asCsv" type="button">Export CSV</button></div></div>
+    <div class="assec">Overview</div>
     <div class="astiles">${[['', `${L.length}`, 'Assets'], ['Operational', cnt('Operational'), 'Operational'], ['Operating with Defects', cnt('Operating with Defects'), 'With defects'], ['Non Operational', cnt('Non Operational'), 'Down'], ['On Hold', cnt('On Hold'), 'On hold'], ['alerts', alerts, 'Service / registration due']]
       .map(([k, n, l]) => `<button type="button" class="astile ${(k === 'alerts' ? A.only === 'alerts' : !A.only && A.st === k) ? 'on' : ''}" data-ast="${esc(k)}"><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
+    <div class="assec">By category</div>
     <div class="ascats">${CATS.concat(L.some(a => !CATS.includes(a.cat)) ? [''] : []).map(c => { const g = L.filter(a => c ? a.cat === c : !CATS.includes(a.cat)); if (!g.length && c) return '';
         const dn = g.filter(a => a.status === 'Non Operational').length, df = g.filter(a => a.status === 'Operating with Defects').length, du = g.filter(a => dueAlerts(a).length).length;
         return `<button type="button" class="ascat ${A.catOn && A.cat === c ? 'on' : ''}" data-acat="${esc(c)}"><b>${esc(c || 'No category')}</b><span class="ascn">${g.length}</span><small>unit${g.length === 1 ? '' : 's'}</small>
