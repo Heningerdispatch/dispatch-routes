@@ -19,10 +19,10 @@ const OM_FREE = 'https://archive-api.open-meteo.com/v1/archive', OM_PAID = 'http
 const LS = (k, d) => { try { const v = localStorage.getItem('hl-wx-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const SV = (k, v) => { try { localStorage.setItem('hl-wx-' + k, JSON.stringify(v)); } catch (e) { } };
 // The columns you can show and print. Picked ones are remembered on this computer.
-const MET = [['hi', 'High', '°C', 1], ['lo', 'Low', '°C', 1], ['snow', 'New snow', 'cm', 1], ['rain', 'Rain', 'mm', 1], ['pcp', 'Total precip', 'mm', 1], ['sog', 'Snow already on ground', 'cm', 0], ['gust', 'Max gust', 'km/h', 0]];
+const MET = [['hi', 'High', '°C', 1], ['lo', 'Low', '°C', 1], ['snow', 'New snow', 'cm', 1], ['rain', 'Rain', 'mm', 1], ['pcp', 'Total precip', 'mm', 1], ['gust', 'Max gust', 'km/h', 0]];
 const SRC = { ec: 'Environment Canada', om: 'Open-Meteo' }, SRCS = { ec: 'EC', om: 'Open-Meteo' };
 const DIFF = 2;   // flag a day when the two sources' snow differs by this many cm or more
-Object.assign(W, { custom: LS('custom', null), cq: '', src: LS('src', 'ec'), cols: LS('cols', ['hi', 'lo', 'snow', 'rain', 'sog', 'gust']), omKey: LS('omkey', ''), ec: null, om: null, errEC: '', errOM: '' });
+Object.assign(W, { custom: LS('custom', null), cq: '', src: LS('src', 'ec'), cols: LS('cols', ['hi', 'lo', 'snow', 'rain', 'gust']), omKey: LS('omkey', ''), ec: null, om: null, errEC: '', errOM: '' });
 const useEC = () => W.src !== 'om', useOM = () => W.src !== 'ec';
 
 async function get(u, who = 'Environment Canada') { const c = new AbortController(), t = setTimeout(() => c.abort(), 20000); try { const r = await fetch(u, { signal: c.signal }); if (!r.ok) { let why = ''; try { why = (await r.json()).reason || ''; } catch (e) { } throw new Error(`${who} didn’t answer (${r.status})${why ? ': ' + why : ''}`); } return await r.json(); } catch (e) { throw new Error(e.name === 'AbortError' ? who + ' took too long to answer.' : e.message || 'Couldn’t reach ' + who + '.'); } finally { clearTimeout(t); } }
@@ -122,7 +122,7 @@ const cell = (v, m, scr) => v == null ? '–' : scr ? fx(v, m[3]) + (m[2] === '�
 function srcNote(pl, st) {
   const L = srcList(), o = [];
   if (L.includes('ec')) o.push(`Environment and Climate Change Canada historical climate data, measured at station ${st ? `${st.name} (climate ID ${st.id}), ${fx(st.km, 0)} km from ${pl.name}` : ''}`);
-  if (L.includes('om')) o.push(`Weather data by Open-Meteo.com (CC BY 4.0), modelled for the site’s map pin (${pl.lat.toFixed(4)}, ${pl.lon.toFixed(4)}) rather than measured; snow on ground is the 7 AM depth`);
+  if (L.includes('om')) o.push(`Weather data by Open-Meteo.com (CC BY 4.0), modelled for the site’s map pin (${pl.lat.toFixed(4)}, ${pl.lon.toFixed(4)}) rather than measured`);
   return o.join('. ') + '.';
 }
 
