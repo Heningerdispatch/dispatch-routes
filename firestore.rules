@@ -243,6 +243,20 @@ service cloud.firestore {
       allow read, create, update: if isCrew();
       allow delete: if isAdmin();
     }
+    // Message centre: the office sends; people read the ones sent to them, mark them read, and reply (private to the office, or to everyone on a group conversation).
+    match /msgs/{id} {
+      allow read: if isAdmin() || (isCrew() && me() in resource.data.pids);
+      allow create, update, delete: if isAdmin();
+    }
+    match /msgread/{id} {
+      allow read: if isAdmin() || (isCrew() && resource.data.pid == me());
+      allow create, update: if isAdmin() || (isCrew() && request.resource.data.pid == me());
+    }
+    match /msgrep/{id} {
+      allow read: if isAdmin() || (isCrew() && (resource.data.pid == me() || (resource.data.shared == true && me() in resource.data.pids)));
+      allow create: if isAdmin() || (isCrew() && request.resource.data.by == me() && request.resource.data.pid == me());
+      allow update, delete: if isAdmin();
+    }
     // Inventory: stock items and their movements (in / used / returned / count fixes). Movements are a record: only the office can change or remove one.
     match /inv/{id} {
       allow read, create, update: if isCrew();

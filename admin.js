@@ -25,6 +25,7 @@ import { onbFacts } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { poBackHTML, wirePoBack } from './purchasing.js';
+import { startMsgs, msgTab, msgNewReplies } from './messages.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset } from './assets.js';
 import { inspTab } from './workorders.js';
@@ -124,6 +125,7 @@ function start() {
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
     isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
+  S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my') draw(); } }));
   S.unsubs.push(startInv({ backend, app: 'office', me: () => S.me, pname, canDelete: () => true, redraw: () => { if (S.tab === 'inv' || S.tab === 'wo') draw(); } }));
   S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw, openAsset, go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); } }));
   S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
@@ -244,7 +246,7 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // Side menu: one entry per module; the module's pages show as tabs across the top. The first page is the module's home.
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
-  { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar']] },
+  { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar'], ['msgs', 'Messages']] },
   { k: 'snow', icon: '🗺️', label: 'Dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['rep:Snow & sites', 'Reports']] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
@@ -258,7 +260,7 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
-const badge = k => k === 'my' && newTaskCount() ? ` <span class="tag red" title="New tasks from others">${newTaskCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="Back in service in the last 2 days">${fleetNews()} back</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
+const badge = k => k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() ? ` <span class="tag red" title="New tasks from others">${newTaskCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="Back in service in the last 2 days">${fleetNews()} back</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
 const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports Centre'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
@@ -295,7 +297,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -3335,6 +3337,7 @@ function myPins() {
 }
 function myFlags() {
   const out = [], add = (n, label, go, color) => { if (n) out.push({ n, label, go, color }); };
+  add(msgNewReplies(), 'New replies to your messages', 'msgs', 'blue');
   if (running().length) add(running().length, `Snow event${running().length > 1 ? 's' : ''} running`, 'dash', 'blue');
   if (modOk('time')) { const t = timeFlags(); if (t) { add(t.review, 'Time clock items to review', 'time', 'amber'); add(t.lreq, 'Time-off requests', 'time:off', 'amber'); add(t.stale, 'Clocked in over 14 hours', 'time', 'red'); } }
   if (modOk('po')) { add(poBadge(), 'POs waiting for your approval', 'po', 'amber'); add(poBackMine(), 'POs accounting sent back to you', 'po', 'red'); if (poCanBooks()) { const c = acctCounts(); add(c.code, 'POs waiting for coding review', 'pocode', 'amber'); add(c.bills, 'Bills to enter in QuickBooks', 'pobills', 'amber'); } const g = groupOf(S.gcfg || groupsCfg(null), meP());

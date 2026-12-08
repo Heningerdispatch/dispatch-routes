@@ -20,7 +20,7 @@ export function startCrewHome(ctx) {
   return () => { P.subs.forEach(u => u()); P.subs = []; };
 }
 
-const tile = (k, icon, label, sub, cls = '') => `<button type="button" class="chtile ${cls}" data-ch="${k}"><b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
+const tile = (k, icon, label, sub, cls = '') => `<button type="button" class="chtile ${cls}" data-ch="${k}">${icon ? `<span class="chi">${icon}</span>` : ''}<b>${esc(label)}</b>${sub ? `<span>${esc(sub)}</span>` : ''}</button>`;
 // A titled group of tiles; empty groups are left out.
 const group = (title, tiles) => { const t = tiles.filter(Boolean).join(''); return t ? `<div class="chsec">${esc(title)}</div><div class="chgrid">${t}</div>` : ''; };
 
@@ -34,20 +34,20 @@ export function showHome() {
     ${H.poBack ? H.poBack() : ''}
     ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     ${group('Today', [
-      ck.user ? (ck.salary ? tile('clock', '', 'Time off', 'Vacation, sick day, time off') : tile('clock', '', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : '',
-      tile('route', '', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
-      tile('addr', '', 'Address Book', 'Find a site, open the map')])}
+      ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : '',
+      tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
+      tile('addr', '📍', 'Address Book', 'Find a site, open the map')])}
     ${group('Equipment', [
-      c.eq ? tile('pre', '', 'Pre-use inspection', 'Before you use a unit') : '',
-      c.eq ? tile('rep', '', 'Repair request', 'Field or shop repair') : '',
-      c.shop ? tile('minsp', '', 'Maintenance inspections', 'Check a unit over') : '',
-      c.shop ? tile('wo', '', 'Work orders', 'The shop’s list') : '',
-      c.po ? tile('po', '', 'Purchase orders', 'Request and receive') : ''])}
+      c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : '',
+      c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : '',
+      c.shop ? tile('minsp', '🔍', 'Maintenance inspections', 'Check a unit over') : '',
+      c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : '',
+      c.po ? tile('po', '🧾', 'Purchase orders', 'Request and receive') : ''])}
     ${group('Safety', [
-      c.sf ? tile('inc', '', 'Report an incident', 'Injury, damage, near miss', 'red') : '',
-      c.sf ? tile('docs', '', 'Safety', 'FLHA off-route, manual, SDS') : '',
-      tile('hosp', '', 'Hospitals', 'Closest emergency & urgent care', 'red')])}
-    ${group('Me', [tile('me', '', 'My profile', 'Contacts, tickets & certificates')])}
+      c.sf ? tile('inc', '⚠️', 'Report an incident', 'Injury, damage, near miss', 'red') : '',
+      c.sf ? tile('docs', '📘', 'Safety', 'FLHA off-route, manual, SDS') : '',
+      tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care', 'red')])}
+    ${group('Me', [(n => tile('msgs', '💬', 'Messages', n ? `${n} new` : 'From the office', n ? 'hot' : ''))(H.msgN ? H.msgN() : 0), tile('me', '👤', 'My profile', 'Contacts, tickets & certificates')])}
     `;
   $$('[data-ch]', H.app).forEach(b => b.onclick = () => H.act(b.dataset.ch));
   if (H.wirePoBack) H.wirePoBack(H.app);

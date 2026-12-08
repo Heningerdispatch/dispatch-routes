@@ -13,6 +13,7 @@ import { startLock } from './applock.js';
 import { crewIncident } from './crewincident.js';
 import { startCrewHome, showHome, showAddr, showProfile, showHospitals } from './crewhome.js';
 import { groupsCfg, canUse, groupOf, isOwner, launchedOf } from './groups.js';
+import { startMsgs, crewMsgs, msgUnread } from './messages.js';
 import { startPO, crewPOs, poBadge, poBackHTML, wirePoBack } from './purchasing.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -117,6 +118,7 @@ function startWatches() {
   S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); if (ready()) render(); }, () => {}));
   S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, shopHrs: assetShopHrs, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
+  S.unsubs.push(startMsgs({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName, redraw: () => { if (view === 'home' && S.user) { const n = msgUnread(); if (n !== lastMsgN) { lastMsgN = n; showHome(); } } } }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; if (view === 'home' && S.user) { const k = poBackHTML(); if (k !== lastBack) { lastBack = k; showHome(); } } } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
@@ -126,7 +128,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => CAN.po ? poBackHTML() : '', wirePoBack }));
+    can: () => ({ ...CAN }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => CAN.po ? poBackHTML() : '', wirePoBack, msgN: msgUnread }));
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
@@ -512,7 +514,7 @@ function homeAct(k) {
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') { const t = runningWork(); return t && openWO(t.woId); } if (k === 'wkstop') return stopWork(runningWork());
-  if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList(); if (k === 'minsp') return crewInsp();
+  if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }
 // Opening My Route: every time, a reminder to do the pre-use inspection; they tap Done or do it now (no skipping). The tap is kept on the phone and in preack/{person}_{day} for the office.
@@ -537,7 +539,7 @@ function crewMods() {
   $('#poBtn').hidden = $('#eqBtn').hidden = true;   // these live on the home screen now
   const sf = CAN.sf; $('#incBtn').hidden = $('#docBtn').hidden = true; ['signbar', 'docbar', 'quizbar', 'onbbar'].forEach(i => { const el = document.getElementById(i); if (el) el.hidden = !sf; });   // Safety: Owner only until launched
 }
-let lastBack = '';
+let lastBack = '', lastMsgN = -1;
 function render() {
   if ($('#cwho') && S.ident) $('#cwho').innerHTML = whoHTML(personName(myId()));
   crewMods();
