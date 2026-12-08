@@ -249,7 +249,7 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
   { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar'], ['msgs', 'Messages']] },
-  { k: 'snow', icon: '🗺️', label: 'Dispatch', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports']] },
+  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports']] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['porep', 'Reports']] },
@@ -2035,7 +2035,7 @@ async function rpAllSites() {
 async function rpFlha() {
   if (RP.dTo < RP.dFrom) RP.dTo = RP.dFrom;
   const from = dayMs(RP.dFrom), to = nextDay(RP.dTo), L = await loadVisits(from, to);
-  let vs = L.inRange.filter(v => v.status === 'done').sort((a, b) => a.startMs - b.startMs);
+  let vs = L.inRange.filter(v => v.status === 'done' && (routeById(v.routeId) || {}).plan !== 'checks').sort((a, b) => a.startMs - b.startMs);   // follow-behind checks don't need an FLHA
   if (RP.person) vs = vs.filter(v => (v.crew || [v.startBy]).includes(RP.person));
   const missing = vs.filter(v => !flhaOk(v.flha));
   if (RP.missOnly) vs = missing;
@@ -2295,7 +2295,7 @@ async function rpPO() {
     bars: bars(`Spend by ${g}`, Object.entries(m).map(([k, r]) => [k, r.spent]), money$) };
 }
 async function rpSafety() {
-  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to), vs = L.inRange.filter(v => v.status === 'done');
+  const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from, to), vs = L.inRange.filter(v => v.status === 'done' && (routeById(v.routeId) || {}).plan !== 'checks');
   const nl = await backend.list('nlog', [['day', '>=', RP.from], ['day', '<=', RP.to]]), pre = await backend.list('preuse', [['day', '>=', RP.from], ['day', '<=', RP.to]]);
   const m = {}, row = n => m[n] = m[n] || { visits: 0, flha: 0, nflha: 0, tb: 0, daily: 0, pre: 0 };
   vs.forEach(v => (v.crew || [v.startBy]).forEach(id => { const r = row(nm(id)); r.visits++; if (flhaOk(v.flha)) r.flha++; }));

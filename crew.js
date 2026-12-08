@@ -755,10 +755,10 @@ function stopHTML(s, vs, open, next, checks) {
   if (mine) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
     const needPh = Math.max(0, PHOTO_MIN - photoCount(mine)), md = meltDraft(mine.id);
-    const fOk = flhaDone(mine.flha);
+    const fOk = checks || flhaDone(mine.flha);   // follow-behind checks: no FLHA, they're only confirming the site was visited
     const block = !fOk ? (flhaOk(mine.flha) ? 'Everyone signs the FLHA' : 'Fill out the FLHA first') : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === PHOTO_MIN ? needPh + ' photos' : needPh === 1 ? '1 more photo' : needPh + ' more photos'}` : '';
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
-      ${flhaBlock(mine)}
+      ${checks ? '' : flhaBlock(mine)}
       ${photosHTML(mine, true)}
       ${checks ? '' : `<div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>`}
       <div class="acts"><button type="button" class="btn ${block ? '' : 'go'} full" data-complete ${block ? 'disabled' : ''}>${block || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>

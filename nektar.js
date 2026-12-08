@@ -246,14 +246,14 @@ function logPage(x) {
 function logTicket(x) {
   const d = x.d || {}, s = (x.siteId && CX.sites && (CX.sites() || {})[x.siteId]) || null, no = `FT-${x.day.replace(/-/g, '').slice(2)}-${x.jobNo || (s && s.jobCode) || 'NK'}`;
   const addr = s ? (Array.isArray(s.addresses) ? s.addresses : String(s.addresses || '').split(/\n|;/)).map(a => String(a).trim()).filter(Boolean) : [];
-  return `<section class="pg page">${header('Field ticket', `<b>${esc(no)}</b> · ${esc(new Date(x.day + 'T12:00').toLocaleDateString('en-CA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}`, CX.company ? CX.company() : {})}
+  return `<section class="pg page">${header('Field ticket', `<b>${esc(no)}</b>* <span style="display:inline-block;padding:0 6px;border:1px solid #b5651d;border-radius:8px;color:#8a4a10;font-size:10px;font-weight:700;vertical-align:1px">FROM NEKTAR</span> · ${esc(new Date(x.day + 'T12:00').toLocaleDateString('en-CA', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' }))}`, CX.company ? CX.company() : {})}
     <table><tbody><tr><th style="width:16%">Site</th><td><b>${esc(s ? s.name : x.job || '')}</b></td><th style="width:14%">Client</th><td>${esc(s ? s.owner || '' : '')}</td></tr>
       <tr><th>Address</th><td>${addr.map(esc).join('<br>')}</td><th>Bill to</th><td>${esc(s ? s.billTo || s.owner || '' : '')}</td></tr>
       <tr><th>Job code</th><td><b>${esc(x.jobNo || (s && s.jobCode) || '')}</b></td><th></th><td></td></tr></tbody></table>
     <h2>Services</h2><table><thead><tr><th style="width:34%">Service</th><th style="width:14%">Start</th><th>Crew</th><th style="width:20%">Weather</th></tr></thead><tbody>
       <tr><td><b>${esc(d.task || 'Snow & ice service')}</b>${d.material ? `<div class="muted">Material: ${esc(d.material)}</div>` : ''}</td><td>${esc(t12(x.at))}</td><td>${(d.crew || []).map(esc).join('<br>') || esc(x.by || '')}</td><td>${esc(d.weather ? (/°|c$/i.test(d.weather) ? d.weather : d.weather + '°C') : '')}</td></tr></tbody></table>
     ${d.comments ? `<h2>Notes</h2><p class="pre">${esc(d.comments)}</p>` : ''}
-    <p class="foot">Recorded in Nektar by ${esc(x.by || '')}${d.supervisor ? ' · supervisor ' + esc(d.supervisor) : ''}. Photos and signatures are kept in Nektar.</p></section>`;
+    <p class="foot">* From Nektar: this ticket was recorded in Nektar (before the HL app) by ${esc(x.by || '')}${d.supervisor ? ' · supervisor ' + esc(d.supervisor) : ''}. Photos and signatures are kept in Nektar.</p></section>`;
 }
 function printLogTickets(list) { if (!list.length) return; printDoc(list.length === 1 ? `Field ticket ${list[0].day} ${list[0].job || ''}` : `Field tickets (Nektar) ${list[0].day} to ${list[list.length - 1].day}`, list.map(logTicket).join('')); }
 export function printLogs(list) { if (!list.length) return; printDoc(list.length === 1 ? `${KT[list[0].kind]} ${list[0].day}` : KT[list[0].kind] + 's', list.map(logPage).join('')); }
