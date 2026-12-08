@@ -94,7 +94,7 @@ export function calcSheet(person, P, punches, leave, ts, H = null) {
   const flags = [];
   for (const p of mine) {
     const d = days[dayKey(p.inMs)]; if (!d) continue; d.list.push(p);
-    if (counted(p)) { const h = hoursOf(p); d.hrs += h; if (h > 12) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (over 12)`); if (h < 3) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (under the 3 hr minimum)`); }
+    if (counted(p)) { const h = hoursOf(p); d.hrs += h; if (h > 12) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (over 12)`); }
     if (p.status === 'open' && Date.now() - p.inMs > 14 * HR) flags.push(`${dLabel(d.k)}: no clock-out`);
     if (pending(p)) flags.push(`${dLabel(d.k)}: ${outPending(p) ? 'clock-out' : 'clock-in'} waiting for an OK`);
   }
