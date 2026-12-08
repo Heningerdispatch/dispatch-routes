@@ -19,7 +19,7 @@ const OM_FREE = 'https://archive-api.open-meteo.com/v1/archive', OM_PAID = 'http
 const LS = (k, d) => { try { const v = localStorage.getItem('hl-wx-' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } };
 const SV = (k, v) => { try { localStorage.setItem('hl-wx-' + k, JSON.stringify(v)); } catch (e) { } };
 // The columns you can show and print. Picked ones are remembered on this computer.
-const MET = [['hi', 'High', '°C', 1], ['lo', 'Low', '°C', 1], ['snow', 'Snow', 'cm', 1], ['rain', 'Rain', 'mm', 1], ['pcp', 'Total precip', 'mm', 1], ['sog', 'Snow on ground', 'cm', 0], ['gust', 'Max gust', 'km/h', 0]];
+const MET = [['hi', 'High', '°C', 1], ['lo', 'Low', '°C', 1], ['snow', 'New snow', 'cm', 1], ['rain', 'Rain', 'mm', 1], ['pcp', 'Total precip', 'mm', 1], ['sog', 'Snow already on ground', 'cm', 0], ['gust', 'Max gust', 'km/h', 0]];
 const SRC = { ec: 'Environment Canada', om: 'Open-Meteo' }, SRCS = { ec: 'EC', om: 'Open-Meteo' };
 const DIFF = 2;   // flag a day when the two sources' snow differs by this many cm or more
 Object.assign(W, { custom: LS('custom', null), cq: '', src: LS('src', 'ec'), cols: LS('cols', ['hi', 'lo', 'snow', 'rain', 'sog', 'gust']), omKey: LS('omkey', ''), ec: null, om: null, errEC: '', errOM: '' });
