@@ -668,7 +668,7 @@ function showRoute() {
   const vi = visitIndex(S.visits.filter(v => v.routeId === r.id));
   const vOf = s => vi[r.id + '|' + s.siteId] || [];
   const open = S.visits.find(v => v.routeId === r.id && v.status === 'open');
-  const isDone = s => vOf(s).some(v => v.status === 'done');
+  const isDone = s => vOf(s).some(v => v.status === 'done' && fresh(v));
   const doneN = stops.filter(isDone).length;
   const checks = r.plan === 'checks'; watchRecent(checks);
   const crewDone = s => crewWork(s.siteId).some(v => v.status === 'done');
@@ -685,7 +685,7 @@ function showRoute() {
       ${crewsOut ? `<div class="row" style="margin-top:8px;gap:6px">${[['done', `Ready to check (${readyN})`], ['todo', `Waiting on crews (${waitN})`], ['all', 'All my sites']].map(([k, l]) => `<button class="btn sm ${checkFilter === k ? 'primary' : ''}" data-cf="${k}" type="button">${l}</button>`).join('')}</div>
       <div class="small muted" style="margin-top:6px">Your phone buzzes when crews finish one of your sites. Keep this screen open.</div>` : ''}</div>` : '';
   // After a site is completed, the orange "Drive to next stop" button sits right under it.
-  const lastV = open ? null : (S.visits || []).filter(v => v.routeId === r.id && v.status === 'done' && stops.some(x => x.siteId === v.siteId)).sort((a, b) => (b.endMs || 0) - (a.endMs || 0))[0];
+  const lastV = open ? null : (S.visits || []).filter(v => v.routeId === r.id && v.status === 'done' && fresh(v) && stops.some(x => x.siteId === v.siteId)).sort((a, b) => (b.endMs || 0) - (a.endMs || 0))[0];
   const justDone = lastV ? lastV.siteId : null;
   const driveNextHTML = !justDone ? '' : next ? `<li class="drivenext"><a class="btn go full" target="_blank" rel="noopener" href="${esc(driveLink(next.site))}">🚗 Drive to next stop: ${esc(next.site.name)} ↗</a></li>`
     : doneN === stops.length ? `<li class="drivenext"><a class="btn full" target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&destination=${baseOf(r).q}&travelmode=driving">🚗 All done: drive back to ${esc(baseOf(r) === YARD ? YARD.name : baseOf(r).name)} ↗</a></li>` : '';
@@ -725,6 +725,10 @@ function noteHTML(site) {
   return rows.length ? `<div class="notes">${rows.join('')}</div>` : '';
 }
 
+// A snow event can run for days. A site counts as done only if it was done in the last FRESH_H hours; after that it's
+// back to "to do" (with the earlier visit shown), so the next shift gets Start site, the FLHA and photos again.
+const FRESH_H = 10, fresh = v => !v.endMs || v.endMs >= Date.now() - FRESH_H * 36e5;
+const doneWhen = ms => `${new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' })} ${t12(ms)}`;
 function stopHTML(s, vs, open, next, checks) {
   const site = s.site, adr = addrList(site.addresses), multi = adr.length > 1;
   // Skipped or moved by the office tonight (and not already visited): greyed out, no buttons.
@@ -732,7 +736,7 @@ function stopHTML(s, vs, open, next, checks) {
     <div class="nm">${esc(site.name)}<span class="tag" style="background:#8a96a3;color:#fff">${s.skip.to ? 'MOVED' : 'SKIP'}</span></div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     <div class="small"><b>Office: ${esc(s.skip.why || 'not needed tonight')}</b></div></div></li>`;
   const mine = open && open.siteId === s.siteId ? open : null;
-  const done = vs.filter(v => v.status === 'done');
+  const done = vs.filter(v => v.status === 'done' && fresh(v)), earlier = vs.filter(v => v.status === 'done' && !fresh(v)).sort((a, b) => a.endMs - b.endMs);
   const cls = mine ? 'onsite' : done.length ? 'done' : (next && next.siteId === s.siteId ? 'next' : '');
   const wait = checks && checks.crewsOut && !checks.ready && !done.length && !mine;
   const tag = mine ? '<span class="tag on">ON SITE</span>' : done.length ? '' : (next && next.siteId === s.siteId ? '<span class="tag next">NEXT</span>' : wait ? '<span class="tag" style="background:#8a96a3;color:#fff">WAIT</span>' : '');
@@ -762,7 +766,8 @@ function stopHTML(s, vs, open, next, checks) {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
     const blocked = open ? `Finish ${esc((S.sites[open.siteId] || {}).name || 'the open site')} first` : '';
     const lastDone = done[done.length - 1];
-    act = (lines ? `<div class="visits">${lines}</div>` : '') + (lastDone && !checks && S.event && lastDone.eventId === S.event.id ? photosHTML(lastDone, true) : '') +
+    const prev = !done.length && earlier.length ? `<div class="small muted" style="margin:4px 0">Done earlier this storm: ${earlier.slice(-2).map(v => `${esc(doneWhen(v.endMs))}${v.endBy ? ' by ' + esc(personName(v.endBy).split(' ')[0]) : ''}`).join('; ')}</div>` : '';
+    act = prev + (lines ? `<div class="visits">${lines}</div>` : '') + (lastDone && !checks && S.event && lastDone.eventId === S.event.id ? photosHTML(lastDone, true) : '') +
       (done.length ? `<div class="acts"><button type="button" class="link" data-start ${open ? 'disabled' : ''}>${open ? blocked : '+ Start another visit'}</button></div>`
         : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !open ? 'go' : ''} full" data-start ${wait ? 'data-wait' : ''} ${open ? 'disabled' : ''}>${open ? blocked : checks ? 'Start check' : 'Start site'}</button></div>`);
   }
