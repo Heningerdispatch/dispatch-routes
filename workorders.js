@@ -429,7 +429,7 @@ export function openWO(id) {
     ${shop && open ? '<div class="row" style="gap:6px"><input id="woRn" placeholder="Add a repair" style="flex:1"><button class="btn sm" id="woRa" type="button">Add</button></div>' : ''}
     <h3>Checklist</h3>${ck ? `<p>${esc(tpl.name)}: <b>${rated} of ${total}</b> rated${rated ? ' · ' + RATINGS.map(([k]) => `${k} ${Object.values(ck.r).filter(v => v === k).length}`).join(' · ') : ''}</p>` : '<p class="small muted">No checklist on this work order.</p>'}
     <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${w.inspId ? `<button class="btn sm" type="button" data-insp="${esc(w.inspId)}">🔍 From ${esc(w.inspNo || 'maintenance inspection')}</button>` : ''}</div>
-    <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
+    <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}${canClose() || canShop() && open ? ` · <button class="link small" type="button" data-pox="${p.id}">take off this WO</button>` : ''}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
     ${shop && open && groupOf(W.gcfg, mePerson()).po ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
     ${woPartsHTML(w, shop && open)}
     ${shopTimeHTML(w, shop)}
@@ -453,6 +453,9 @@ export function openWO(id) {
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Work order ${w.no}`, body, btns); W.view = () => openWO(id);
   if ($('#woRate', d)) $('#woRate', d).onclick = () => rateForm(() => openWO(id));
+  // A PO that isn't really for this work order (e.g. a barrel of oil that went into stock): take it off, so its cost leaves the total.
+  $$('[data-pox]', d).forEach(b => twoTap(b, 'Tap again to take it off', async () => { const p = pos.find(x => x.id === b.dataset.pox); if (!p) return;
+    try { await CX.backend.update('pos/' + p.id, { woId: null, woNo: null, log: [...(p.log || []), { by: me(), at: Date.now(), what: `Taken off ${w.no}` }] }); await upd(w, {}, `${p.no} (${p.vendor || ''}) taken off this work order`, true); toast(`${p.no} taken off ${w.no}`); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
   if (w.nPhotos) Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`))).then(ps => { const el = $('#woPh'); if (el) el.innerHTML = ps.filter(Boolean).map(p => `<img src="${p.img}" alt="">`).join(''); }).catch(() => {});
   // Attachments: photos go with the work order's photos; PDFs (invoices, manuals, quotes) are kept as private files.
   $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });

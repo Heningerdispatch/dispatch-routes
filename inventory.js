@@ -206,22 +206,29 @@ function countForm() {
 export function poToStock(po, back) {
   const lines = (po.lines && po.lines.length ? po.lines : [{ desc: po.desc || po.vendor || '', qty: 1, price: po.amt || 0 }]).map(l => ({ ...l }));
   const done = I.tx.filter(t => t.poId === po.id && t.kind === 'in');
+  // What the line cost in all; the stock cost each = that ÷ how many go on the shelf (a $2,919.59 barrel in as 208 L = $14.04 a litre).
+  const lineTot = l => (+l.qty || 1) * (+l.price || 0);
   dlg(`📦 ${po.no} into inventory`, `${done.length ? `<div class="banner warn small">Already put in: ${done.map(t => `${num(t.qty)} ${esc(uomShort(t.uom ? t : I.items.find(y => y.id === t.itemId) || {}))} ${esc(t.item)}`).join(', ')}</div>` : ''}
     <p class="small muted" style="margin-top:0">For each line, pick the stock item (or make a new one) and how many go on the shelf. Leave a line on “Not for stock” if it was used right away.</p>
-    ${lines.map((l, i) => `<div class="card" style="padding:10px;margin:6px 0"><b>${esc(l.desc || 'Line ' + (i + 1))}</b> <span class="small muted">${esc(l.qty ?? '')} × ${money(l.price)}</span>
+    ${lines.map((l, i) => `<div class="card" style="padding:10px;margin:6px 0"><b>${esc(l.desc || 'Line ' + (i + 1))}</b> <span class="small muted">${esc(l.qty ?? '')} × ${money(l.price)} = ${money(lineTot(l))}</span>
       <div class="two" style="margin-top:6px"><div><select data-pl="${i}"><option value="">Not for stock</option><option value="__new">＋ New item: ${esc((l.desc || '').slice(0, 40))}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select></div>
-      <div><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty ?? '')}" placeholder="Qty"></div></div>
-      <div data-puw="${i}" hidden style="margin-top:6px"><label class="small">New item counted in ${uomSel('pu' + i, UOM_DEF[guessCat(l.desc)] || 'each')}</label></div></div>`).join('')}`,
+      <div><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty ?? '')}" placeholder="How many on the shelf"><div class="small muted" data-pc="${i}"></div></div></div>
+      <div data-puw="${i}" hidden style="margin-top:6px"><label class="small">New item counted in ${uomSel('pu' + i, UOM_DEF[guessCat(l.desc)] || 'each')}</label></div></div>`).join('')}
+    ${po.woId ? `<label class="chk" style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="ptWo" checked style="width:auto"> <span>Take ${esc(po.no)} off ${esc(po.woNo || 'its work order')}: it’s going into stock, so the work order only gets what’s taken out for it (no double counting).</span></label>` : ''}`,
     [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Put into stock', cls: 'primary', run: async d => { let n = 0;
       try { for (let i = 0; i < lines.length; i++) { const v = $(`[data-pl="${i}"]`, d).value, q = +$(`[data-pq="${i}"]`, d).value; if (!v || !(q > 0)) continue; const l = lines[i];
           let it = I.items.find(x => x.id === v);
-          if (v === '__new') { const id = I.ctx.backend.newId(), nw = { name: l.desc || 'Item', partNo: '', cat: guessCat(l.desc), uom: ($('#pu' + i, d) || {}).value || 'each', loc: 'Shop', min: null, vendor: po.vendor || '', qty: 0, cost: +l.price || 0, active: true, by: me(), at: Date.now() };
+          if (v === '__new') { const id = I.ctx.backend.newId(), nw = { name: l.desc || 'Item', partNo: '', cat: guessCat(l.desc), uom: ($('#pu' + i, d) || {}).value || 'each', loc: 'Shop', min: null, vendor: po.vendor || '', qty: 0, cost: lineTot(l) / q, active: true, by: me(), at: Date.now() };
             await I.ctx.backend.set('inv/' + id, nw); it = { id, ...nw }; I.items = [...I.items, it]; }
-          await move(it, 'in', q, { cost: +l.price || +it.cost || 0, poId: po.id, poNo: po.no }); n++; }
+          await move(it, 'in', q, { cost: lineTot(l) ? lineTot(l) / q : +it.cost || 0, poId: po.id, poNo: po.no }); n++; }
         if (!n) return toast('Pick at least one line to put into stock', 'bad');
-        try { await I.ctx.backend.update('pos/' + po.id, { invAt: Date.now() }); } catch (e) {}
+        const off = po.woId && $('#ptWo', d) && $('#ptWo', d).checked;
+        try { await I.ctx.backend.update('pos/' + po.id, { invAt: Date.now(), ...(off ? { woId: null, woNo: null, log: [...(po.log || []), { by: me(), at: Date.now(), what: `Put into stock; taken off ${po.woNo || 'the work order'}` }] } : {}) }); } catch (e) {}
         toast(`${n} line${n > 1 ? 's' : ''} put into stock`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
-  $$('[data-pl]').forEach(sel => sel.onchange = () => { const w = $(`[data-puw="${sel.dataset.pl}"]`); if (w) w.hidden = sel.value !== '__new'; });
+  const pc = i => { const q = +$(`[data-pq="${i}"]`).value, sel = $(`[data-pl="${i}"]`), el = $(`[data-pc="${i}"]`); if (!el) return; const it = sel.value === '__new' ? { uom: ($('#pu' + i) || {}).value } : I.items.find(x => x.id === sel.value);
+    el.textContent = sel.value && q > 0 && lineTot(lines[i]) ? `= ${money(lineTot(lines[i]) / q)} per ${it ? uomShort(it) : 'each'}` : ''; };
+  $$('[data-pl]').forEach(sel => sel.onchange = () => { const w = $(`[data-puw="${sel.dataset.pl}"]`); if (w) w.hidden = sel.value !== '__new'; pc(sel.dataset.pl); });
+  $$('[data-pq]').forEach(x => x.oninput = () => pc(x.dataset.pq)); lines.forEach((_, i) => { const u = $('#pu' + i); if (u) u.addEventListener('change', () => pc(i)); });
 }
 /* ---------- On a work order: parts taken from stock (shows on the WO and its printout) ---------- */
 export function woPartsHTML(w, canAct) {
