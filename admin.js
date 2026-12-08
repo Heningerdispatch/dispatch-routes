@@ -2454,6 +2454,7 @@ const SUM_CSS = `<style>
   .sm-site{break-inside:avoid;margin:10px 0 12px;border:1px solid #c9d3cb;border-radius:6px;overflow:hidden}
   .sm-sh{display:flex;justify-content:space-between;gap:10px;padding:6px 10px;background:#eef3ef;border-bottom:2px solid #2f6b3a}.sm-sh b{font-size:12.5px;color:#20412a}.sm-sh .m{font-size:10px;color:#4a5a68;text-align:right}
   .sm-site .sm-t th{background:#fff;border-bottom:1px solid #c9d3cb}
+  .sm-site .sm-t tfoot td,.sm-t tr.sm-tot td{border-top:2px solid #2f6b3a;border-bottom:0;font-weight:700;color:#20412a;background:#eef3ef;-webkit-print-color-adjust:exact;print-color-adjust:exact}
   .sm-cnt{display:flex;flex-wrap:wrap;gap:5px;align-items:center;padding:6px 10px;background:#f6f8f7;border-top:1px solid #c9d3cb;font-size:10.5px}
   .sm-cnt .lb{font-weight:700;color:#20412a;margin-right:4px}.sm-pill{display:inline-block;padding:1px 8px;border-radius:9px;background:#fff;border:1px solid #9fc5a8;color:#20412a;font-weight:600}
   .sm-pill.k{background:#20412a;border-color:#20412a;color:#fff}
@@ -2476,8 +2477,8 @@ function summaryPrint(o) {
   const site = g => { const k = D.cnt(g.vs), c = D.clientOf(g.st), ad = addrList(g.st.addresses || []);
     return `<div class="sm-site"><div class="sm-sh"><div><b>${esc(g.st.name)}</b>${g.st.jobCode ? ` <span style="color:#4a5a68">· Job ${esc(g.st.jobCode)}</span>` : ''}<div style="font-size:10px;color:#4a5a68">${esc(ad.join(' / '))}</div></div><div class="m">${esc(c)}${g.st.billTo && g.st.billTo !== g.st.owner ? '<br>Bill to: ' + esc(g.st.billTo) : ''}</div></div>
       <table class="sm-t"><thead><tr><th style="width:15%">Date</th><th style="width:24%">Event · route</th><th>Services</th><th style="width:17%">Crew</th><th style="width:10%">Ice melt</th><th style="width:14%">Ticket</th></tr></thead><tbody>
-      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody></table>
-      <div class="sm-cnt"><span class="lb">Count</span><span class="sm-pill k">${k.n} visit${k.n === 1 ? '' : 's'}</span>${Object.entries(k.c).map(([x, n]) => `<span class="sm-pill">${esc(x)} ${n}</span>`).join('')}${k.bags ? `<span class="sm-pill">${bags(k.bags)} bags ice melt</span>` : ''}</div></div>`; };
+      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody>
+      <tfoot><tr class="sm-tot"><td>Total: ${k.n} visit${k.n === 1 ? '' : 's'}</td><td></td><td colspan="2">${Object.entries(k.c).map(([x, n]) => `${esc(x)} ${n}`).join(' · ')}</td><td>${k.bags ? bags(k.bags) + ' bags' : ''}</td><td></td></tr></tfoot></table></div>`; };
   let lc = null;
   const detail = D.groups.map(g => { const c = D.clientOf(g.st); const h = RP.gclient && c !== lc ? (lc = c, `<div class="sm-cl">${esc(c || 'No client')}</div>`) : ''; return h + site(g); }).join('');
   pkPrint(o.title, SUM_CSS + `<section class="pg">${pkHeader('Dispatch summary', esc(period))}
