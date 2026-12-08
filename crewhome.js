@@ -39,6 +39,7 @@ export function showHome() {
       ${c.sf ? tile('inc', '⚠️', 'Report an incident', 'Injury, damage, near miss') : ''}
       ${c.sf ? tile('docs', '📘', 'Safety', 'FLHA off-route, manual, SDS') : ''}
       ${c.po ? tile('po', '🧾', 'Purchase orders', '') : ''}
+      ${c.shop ? tile('minsp', '🔍', 'Maintenance inspections', 'Check a unit over') : ''}
       ${c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : ''}
       ${tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care')}
       ${tile('me', '👤', 'My profile', 'Contacts, tickets & certificates')}

@@ -118,11 +118,13 @@ export function equipMenu() {
       <button class="btn primary full" id="eqPre" type="button">✅ Pre-use inspection</button>
       <button class="btn full" id="eqRep" type="button">🛠️ Repair request</button>
       ${canShop() && groupId(mePerson()) !== 'mech' ? '<button class="btn full" id="eqPap" type="button">📷 Unit photos, insurance & registration</button>' : ''}
+      ${canShop() || canCheck() ? '<button class="btn full" id="eqIns" type="button">🔍 Maintenance inspections</button>' : ''}
       <button class="btn full" id="eqList" type="button">🔧 ${canShop() ? `Work orders (${shopOpen.length} open)` : `My reports (${myOpen.length} open)`}</button></div>
     ${mineToday.length ? `<p class="small">Today you inspected: ${mineToday.map(p => `<b>${esc(p.unit)}</b>${p.fails && p.fails.length ? ' ⚠️' : ' ✓'}`).join(', ')}</p>` : '<p class="small muted">Do a pre-use inspection on each unit before you use it.</p>'}`, [{ label: 'Close' }]);
   $('#eqPre').onclick = () => preuseForm();
   $('#eqRep').onclick = () => reportForm();
   $('#eqList').onclick = () => crewList();
+  if ($('#eqIns')) $('#eqIns').onclick = () => crewInsp();
   const pp = $('#eqPap'); if (pp) pp.onclick = () => assetPapers();
 }
 
@@ -295,11 +297,10 @@ export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
   const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}</div>
-    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspection</button><button class="btn full" id="wlNew" type="button">+ New work order</button></div>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
+    <button class="btn full" id="wlNew" type="button">+ New work order</button>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
   if ($('#wlNew')) $('#wlNew').onclick = () => newWOForm();
-  if ($('#wlIns')) $('#wlIns').onclick = () => inspStart();
   $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
 }
 
@@ -308,12 +309,12 @@ export function woTab(p) {
   const open = W.wos.filter(isOpen), due = serviceDue(), today = ymd(new Date()), dayKey = W.preDay || today, pre = W.pre.filter(x => x.day === dayKey), shop = canShop();
   const rows = filtered();
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Work orders</h2><div class="row" style="gap:6px">
-      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn" id="woIns" type="button">🔍 Maintenance inspection</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
+      <button class="btn" id="woRpt" type="button">🖨 Report</button>${shop ? '<button class="btn" id="woPre" type="button">Pre-use inspection</button><button class="btn" id="woRep" type="button">Repair request</button><button class="btn primary" id="woNew" type="button">+ New work order</button>' : ''}</div></div>
     <div class="astiles">${[['open', open.length, 'Open'], ['urgent', open.filter(w => w.pri === 'urgent').length, 'Urgent'], ['parts', open.filter(w => w.status === 'parts').length, 'Waiting for parts'], ['done', W.wos.filter(w => w.status === 'done').length, 'To check'],
       ['', due.filter(x => !x.wo).length, 'Service due (no WO yet)'], ['', W.pre.filter(x => x.day === today).length, 'Pre-use today']].map(([k, n, l]) => `<button type="button" class="astile ${k && W.filter === k ? 'on' : ''}" ${k ? `data-wf="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}
       <input id="woQ" placeholder="Search WO #, unit, problem, person" value="${esc(W.q)}" style="flex:1 1 200px;width:auto"></div>
-    ${workingNowCard()}${inspCard()}<div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
+    ${workingNowCard()}<div class="card" style="padding:8px"><div class="polist" id="woRows">${rows.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
     ${shopTimeCard()}
     <details class="card" ${due.length ? 'open' : ''}><summary><b>Scheduled maintenance: service due (${due.length})</b> <span class="small muted">from each unit’s next service date, hours or km</span></summary>
       ${due.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Why</th><th></th></tr></thead><tbody>${due.map(({ a, why, wo }) => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td class="small">${esc(why.join(' · '))}</td>
@@ -337,7 +338,6 @@ export function woTab(p) {
   $('#woPD').onchange = () => { W.preDay = $('#woPD').value || null; CX.draw(); };
   $('#woQ').oninput = () => { W.q = $('#woQ').value; $('#woRows').innerHTML = filtered().map(rowHTML).join('') || '<p class="muted">None.</p>'; $$('[data-wo]', $('#woRows')).forEach(b => b.onclick = () => openWO(b.dataset.wo)); };
   if ($('#woNew')) $('#woNew').onclick = () => newWOForm();
-  if ($('#woIns')) $('#woIns').onclick = () => inspStart();
   $$('[data-insp]', p).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
   if ($('#woPre')) $('#woPre').onclick = () => preuseForm();
   if ($('#woRep')) $('#woRep').onclick = () => reportForm();
@@ -890,11 +890,39 @@ const inspItems = x => { const tpl = MAINT[x.tpl] || { sections: [] }, out = [];
   tpl.sections.forEach(([sec, items], si) => items.forEach((it, ii) => { const v = (x.r || {})[si + '.' + ii]; if (v) out.push({ sec, t: it, v }); }));
   (x.misc || []).forEach(m => out.push({ sec: 'Other', t: m.t, v: m.v })); return out; };
 export const inspFor = assetId => W.insp.filter(x => x.assetId === assetId).sort((a, b) => b.at - a.at);
-function inspCard() {
-  const L = W.insp.slice().sort((a, b) => b.at - a.at).slice(0, 12); if (!L.length) return '';
-  return `<details class="card"><summary><b>🔍 Maintenance inspections</b> <span class="small muted">${L.filter(x => x.status !== 'done').length ? L.filter(x => x.status !== 'done').length + ' not finished · ' : ''}latest ${esc(day(L[0].at))}</span></summary>
-    <ul class="tclist">${L.map(x => { const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'); return `<li><button class="link" type="button" data-insp="${x.id}">${esc(inspNoOf(x))}</button> · <b>${esc(x.unit)}</b> · ${esc(day(x.at))} · ${esc(pn(x.by))}
-      ${x.status !== 'done' ? '<span class="tag amber">not finished</span>' : bad.length ? `<span class="tag ${bad.some(i => i.v === 'A') ? 'red' : 'amber'}">${bad.length} to fix</span>` : '<span class="tag green">all OK</span>'}${x.woNo ? ` → <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button>` : ''}</li>`; }).join('')}</ul></details>`;
+const IF = { f: 'open', q: '' };
+const INSP_F = [['open', 'Not finished'], ['fix', 'Needs work, no WO yet'], ['done', 'Finished'], ['all', 'All']];
+function inspRows() {
+  const bad = x => inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), w = IF.q.toLowerCase().split(/\s+/).filter(Boolean);
+  const f = { open: x => x.status !== 'done', fix: x => x.status === 'done' && bad(x).length && !x.woId, done: x => x.status === 'done', all: () => true }[IF.f];
+  return W.insp.filter(f).filter(x => w.every(t => [inspNoOf(x), x.unit, pn(x.by), x.woNo].join(' ').toLowerCase().includes(t))).sort((a, b) => b.at - a.at);
+}
+function inspRowHTML(x) {
+  const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), a = assetById(x.assetId);
+  return `<button type="button" class="porow" data-insp="${x.id}" style="text-align:left;display:block;width:100%"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(inspNoOf(x))} · ${esc(x.unit)}</b><span class="small">${esc(day(x.at))}</span></div>
+    <div class="small">${esc(a ? assetLabel(a) : '')} · ${esc(pn(x.by))}</div>
+    <div>${x.status !== 'done' ? '<span class="tag amber">not finished</span>' : bad.length ? `<span class="tag ${bad.some(i => i.v === 'A') ? 'red' : 'amber'}">${bad.length} to fix</span>` : '<span class="tag green">all OK</span>'}${x.woNo ? ` <span class="tag blue">→ ${esc(x.woNo)}</span>` : x.status === 'done' && bad.length ? ' <span class="tag grey">no work order yet</span>' : ''}</div></button>`;
+}
+const inspFiltHTML = () => `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${INSP_F.map(([k, l]) => `<button class="btn sm ${IF.f === k ? 'primary' : ''}" data-if="${k}" type="button">${esc(l)} (${(IF.f = k, inspRows().length)})</button>`).join('')}</div>`;
+// Office: Fleet & Shop → Maintenance inspections tab
+export function inspTab(p) {
+  const keep = IF.f, filt = inspFiltHTML(); IF.f = keep; const L = inspRows(), can = canShop() || canCheck();
+  p.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Maintenance inspections</h2>${can ? '<button class="btn primary" id="miNew" type="button">🔍 Start an inspection</button>' : ''}</div>
+    <p class="small muted">Check a unit over and rate each item A–D. Anything rated A or B can become a work order with one tap. Work orders can still be made without an inspection.</p>
+    <div class="card">${filt}<input id="miQ" type="search" placeholder="🔍 Inspection #, unit, who" value="${esc(IF.q)}" style="margin-bottom:8px"><div class="polist">${L.map(inspRowHTML).join('') || '<p class="muted">None.</p>'}</div></div>`;
+  if ($('#miNew', p)) $('#miNew', p).onclick = () => inspStart();
+  $$('[data-if]', p).forEach(b => b.onclick = () => { IF.f = b.dataset.if; inspTab(p); });
+  const q = $('#miQ', p); q.oninput = () => { IF.q = q.value; inspTab(p); const n = $('#miQ', p); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
+  $$('[data-insp]', p).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
+}
+// Crew app: its own screen, before Work orders
+export function crewInsp() {
+  const keep = IF.f, filt = inspFiltHTML(); IF.f = keep;
+  const d = dlg('Maintenance inspections', `${filt}<button class="btn primary full" id="ciNew" type="button">🔍 Start an inspection</button><div class="polist" style="margin-top:8px">${inspRows().map(inspRowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
+  W.view = crewInsp;
+  $('#ciNew', d).onclick = () => inspStart();
+  $$('[data-if]', d).forEach(b => b.onclick = () => { IF.f = b.dataset.if; crewInsp(); });
+  $$('[data-insp]', d).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
 }
 export function inspStart(unit) {
   dlg('🔍 Maintenance inspection', `<label class="f">Which unit?</label>${unitPick('miU', unit)}<div id="miT"></div>`,
@@ -929,7 +957,7 @@ function inspForm(id) {
   async function save(done) {
     if (done && Object.keys(r).length < total) return toast(`Rate every item first (${total - Object.keys(r).length} left), or tap “Mark the rest C”`, 'bad');
     const mv = $('#miM').value, data = { r, misc, notes: $('#ckN').value.trim(), meter: mv === '' ? null : +mv, ...(done ? { status: 'done', doneAt: Date.now() } : {}) };
-    try { await CX.backend.update('minsp/' + id, data); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data } : y); toast(done ? 'Inspection finished' : 'Saved: finish it later from Work orders'); }
+    try { await CX.backend.update('minsp/' + id, data); W.insp = W.insp.map(y => y.id === id ? { ...y, ...data } : y); toast(done ? 'Inspection finished' : 'Saved: finish it later from Maintenance inspections'); }
     catch (e) { return toast(errText(e), 'bad'); }
     done ? viewInsp(id) : $('#woDlg').close();
   }

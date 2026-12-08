@@ -5,7 +5,6 @@ import { $, $$, esc, day, toast, errText, slug, twoTap, docWin } from './common.
 import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { putFile, getFileBlob, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
-import { catIcon } from './caticons.js';
 
 const BASE_CATS = ['Trucks', 'Trailers', 'Heavy equipment', 'Tractors', 'Sweepers', 'Mowers', 'Attachments', 'Small equipment'];
 // Asset categories: the built-in ones plus any the office adds (meta/assets.cats). Kept as one live list so every screen sees added ones.
@@ -159,7 +158,7 @@ export function assetsTab(p) {
       .map(([k, n, l]) => `<button type="button" class="astile ${(k === 'alerts' ? A.only === 'alerts' : !A.only && A.st === k) ? 'on' : ''}" data-ast="${esc(k)}"><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
     <div class="ascats">${CATS.concat(L.some(a => !CATS.includes(a.cat)) ? [''] : []).map(c => { const g = L.filter(a => c ? a.cat === c : !CATS.includes(a.cat)); if (!g.length && c) return '';
         const dn = g.filter(a => a.status === 'Non Operational').length, df = g.filter(a => a.status === 'Operating with Defects').length, du = g.filter(a => dueAlerts(a).length).length;
-        return `<button type="button" class="ascat ${A.catOn && A.cat === c ? 'on' : ''}" data-acat="${esc(c)}"><span class="upic">${catIcon(c || 'Other', 34)}</span><b>${esc(c || 'No category')}</b><small>${g.length} unit${g.length === 1 ? '' : 's'}</small>
+        return `<button type="button" class="ascat ${A.catOn && A.cat === c ? 'on' : ''}" data-acat="${esc(c)}"><b>${esc(c || 'No category')}</b><span class="ascn">${g.length}</span><small>unit${g.length === 1 ? '' : 's'}</small>
           <span class="ascnt">${dn ? `<i class="red">${dn} down</i>` : ''}${df ? `<i class="amber">${df} defects</i>` : ''}${du ? `<i class="blue">${du} due</i>` : ''}</span></button>`; }).join('')}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${A.catOn ? `<button class="btn sm" data-acat="__all" type="button">‹ All categories</button>` : `<button class="btn sm" id="asExp" type="button">${grpsOpen() ? 'Collapse all' : 'Expand all'}</button>`}
       <input id="asQ" type="search" placeholder="🔍 Search unit, make, model, VIN, plate, location" value="${esc(A.q)}" style="flex:1 1 220px;width:auto"></div>

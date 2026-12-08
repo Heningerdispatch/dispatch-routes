@@ -26,6 +26,7 @@ import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset } from './assets.js';
+import { inspTab } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab } from './inventory.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault } from './workorders.js';
@@ -221,7 +222,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time', Safety: 'sforms' };
 // Reports that also show under another module's Reports tab (Safety gets field tickets and FLHAs without the Reports module).
 const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Safety'] };
@@ -247,7 +248,7 @@ const NAV = [
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['porep', 'Reports']] },
-  { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
+  { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
   { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
   { k: 'reports', icon: '📈', label: 'Reports Centre', tabs: [['reports', 'Reports Centre'], ['emprep', 'Employee list']] },
@@ -293,7 +294,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
