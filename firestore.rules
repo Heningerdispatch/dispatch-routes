@@ -20,6 +20,11 @@ service cloud.firestore {
     function evDoc(e) { return get(/databases/$(database)/documents/events/$(e)).data; }
     // A crew may only log visits on a route that's part of a snow event that's running now.
     function routeRunning(e, r) { return exists(/databases/$(database)/documents/events/$(e)) && evDoc(e).active == true && r in evDoc(e).routes; }
+    // A field ticket this crew member entered themselves (crew app → Field ticket): no event, no route.
+    function crewTkMine(vid) { return exists(/databases/$(database)/documents/visits/$(vid))
+      && get(/databases/$(database)/documents/visits/$(vid)).data.crewTk == true && get(/databases/$(database)/documents/visits/$(vid)).data.startBy == me(); }
+    function photoOk(d) { return d.slot in ['before', 'after', 'p3', 'p4'] && d.img is string && d.img.size() < 700000
+      && d.keys().hasOnly(['visitId', 'eventId', 'routeId', 'siteId', 'slot', 'img', 'by', 'at']); }
 
     // Names on the sign-in screen (no PINs, no contact details).
     match /roster/{doc} {
@@ -96,9 +101,9 @@ service cloud.firestore {
       allow create, update: if isAdmin() || (isCrew()
         && request.resource.data.by == me()
         && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
-        && request.resource.data.slot in ['before', 'after', 'p3', 'p4']
-        && request.resource.data.img is string && request.resource.data.img.size() < 700000
-        && request.resource.data.keys().hasOnly(['visitId', 'eventId', 'routeId', 'siteId', 'slot', 'img', 'by', 'at']));
+        && photoOk(request.resource.data))
+        || (isCrew() && request.resource.data.by == me() && request.resource.data.eventId == null && request.resource.data.routeId == null
+        && crewTkMine(request.resource.data.visitId) && photoOk(request.resource.data));
     }
     // Which photos each visit has (so phones don't have to download the pictures to know).
     match /photoflags/{id} {
@@ -106,7 +111,8 @@ service cloud.firestore {
       allow delete: if isAdmin();
       allow create, update: if isAdmin() || (isCrew()
         && request.resource.data.by == me()
-        && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
+        && (routeRunning(request.resource.data.eventId, request.resource.data.routeId)
+            || (request.resource.data.eventId == null && request.resource.data.routeId == null && crewTkMine(id)))
         && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'by', 'before', 'after', 'p3', 'p4']));
     }
 
@@ -129,7 +135,14 @@ service cloud.firestore {
         && request.resource.data.status == 'open'
         && request.resource.data.startBy == me()
         && routeRunning(request.resource.data.eventId, request.resource.data.routeId)
-        && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'n', 'status', 'crew', 'startMs', 'startSrv', 'startBy', 'startGeo', 'addrTicks', 'nfMs', 'weather']));
+        && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'n', 'status', 'crew', 'startMs', 'startSrv', 'startBy', 'startGeo', 'addrTicks', 'nfMs', 'weather']))
+        // A finished field ticket the crew entered themselves (off a route, or the app giving trouble); the office checks it (review).
+        || (isCrew() && request.resource.data.crewTk == true && request.resource.data.review == 'new' && request.resource.data.status == 'done'
+        && request.resource.data.startBy == me() && request.resource.data.endBy == me() && request.resource.data.manual.by == me()
+        && request.resource.data.eventId == null && request.resource.data.routeId == null
+        && request.resource.data.startMs is int && request.resource.data.endMs is int && request.resource.data.startMs < request.resource.data.endMs
+        && request.resource.data.endMs < request.time.toMillis() + 600000
+        && request.resource.data.keys().hasOnly(['eventId', 'routeId', 'siteId', 'siteName', 'n', 'status', 'crew', 'startMs', 'endMs', 'startBy', 'endBy', 'svc', 'melt', 'tkNote', 'oneoff', 'crewTk', 'review', 'manual', 'startGeo']));
       allow update: if isAdmin() || (isCrew()
         && resource.data.status == 'open'
         && request.resource.data.status in ['open', 'done', 'cancelled']
@@ -313,7 +326,7 @@ service cloud.firestore {
     match /visits/{id} {
       allow update: if isCrew() && grp() in ['owner', 'office', 'ops', 'shop']
         && request.resource.data.diff(resource.data).affectedKeys()
-             .hasOnly(['startMs', 'endMs', 'status', 'melt', 'crew', 'tkNote', 'editedBy', 'editedMs', 'edits', 'orig']);
+             .hasOnly(['startMs', 'endMs', 'status', 'melt', 'crew', 'tkNote', 'editedBy', 'editedMs', 'edits', 'orig', 'review', 'reviewBy', 'reviewAt']);
     }
       // ---------- Safety module ----------
     // Safety forms: the office reads and writes them. A crew member can read a safety meeting they're asked to sign,

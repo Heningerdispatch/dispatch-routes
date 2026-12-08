@@ -255,6 +255,66 @@ function soloFlha() {
     } });
   };
 }
+/* ---------- Field ticket entered by the crew (home → Field ticket) ----------
+   For work that isn't on a route, or when the route screens aren't working: record what was done so it can still be billed.
+   FLHA and photos are optional here (so a crew having app trouble isn't stuck). Saved as a finished visit with no route,
+   marked crewTk and review: 'new' so the office checks it before billing. Prints like any field ticket. */
+const CT_SVC = ['Snow plowing', 'Sidewalk snow clearing', 'Sanding / ice control', 'Ice melt application', 'Snow removal (haul away)', 'Site check & touch-up'];
+const CT_WHY = ['Not on my route', 'Problem with the app', 'Extra work the client asked for'];
+function crewTicket() {
+  const sites = Object.values(S.sites || {}).filter(s => s.name && !s.archived).sort((a, b) => a.name.localeCompare(b.name));
+  const ppl = S.people.filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
+  const loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); };
+  const F = { site: '', other: '', a: loc(Date.now() - 30 * 6e4), b: loc(Date.now()), svc: [], svcO: '', crew: [myId()], melt: '', note: '', why: '', whyO: '', phs: [] };
+  let d = document.getElementById('ctDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'ctDlg'; d.innerHTML = '<div class="dh">🧾 Field ticket</div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
+  const keep = () => { const v = id => (d.querySelector('#' + id) || {}).value; F.site = v('ctS') ?? F.site; F.other = v('ctO') ?? F.other; F.a = v('ctA') ?? F.a; F.b = v('ctB') ?? F.b; F.svcO = v('ctSo') ?? F.svcO; F.melt = v('ctM') ?? F.melt; F.note = v('ctN') ?? F.note; F.whyO = v('ctWo') ?? F.whyO; };
+  const paint = () => {
+    d.querySelector('.db').innerHTML = `<p class="small muted" style="margin:6px 0">For work that isn’t on your route, or if the route screens aren’t working. The office checks it before it’s billed.</p>
+      <label class="f" for="ctS">Where?</label><select id="ctS"><option value="">Pick a site…</option><option value="__other" ${F.site === '__other' ? 'selected' : ''}>Somewhere else (type it)</option>${sites.map(s => `<option value="${esc(s.id)}" ${F.site === s.id ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select>
+      <input id="ctO" placeholder="Site name and address" value="${esc(F.other)}" ${F.site === '__other' ? '' : 'hidden'} style="margin-top:6px">
+      <div class="row" style="gap:8px"><label class="f grow">Started<input type="datetime-local" id="ctA" value="${F.a}"></label><label class="f grow">Finished<input type="datetime-local" id="ctB" value="${F.b}"></label></div>
+      <label class="f">What did you do?</label><div class="chips">${CT_SVC.map(x => `<button type="button" class="chip" aria-pressed="${F.svc.includes(x)}" data-ctv="${esc(x)}">${F.svc.includes(x) ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>
+      <input id="ctSo" placeholder="Something else (optional)" value="${esc(F.svcO)}" style="margin-top:6px">
+      <label class="f">Who was with you?</label><div class="chips">${ppl.map(p => `<button type="button" class="chip" aria-pressed="${F.crew.includes(p.id)}" data-ctc="${esc(p.id)}" ${p.id === myId() ? 'disabled' : ''}>${F.crew.includes(p.id) ? '✓ ' : ''}${esc(p.name)}</button>`).join('')}</div>
+      <div class="row" style="gap:8px"><label class="f" style="width:40%">Ice melt (bags)<input id="ctM" type="number" min="0" step="0.25" inputmode="decimal" placeholder="0" value="${esc(F.melt)}"></label><label class="f grow">Note for the ticket<input id="ctN" placeholder="Optional" value="${esc(F.note)}"></label></div>
+      <label class="f">Why are you entering it here?</label><div class="chips">${CT_WHY.map(x => `<button type="button" class="chip" aria-pressed="${F.why === x}" data-ctw="${esc(x)}">${F.why === x ? '✓ ' : ''}${esc(x)}</button>`).join('')}</div>
+      <input id="ctWo" placeholder="Or say why (optional)" value="${esc(F.whyO)}" style="margin-top:6px">
+      <label class="f">Photos <span class="muted small">(optional, up to ${PHOTO_SLOTS.length})</span></label>
+      <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center">${F.phs.map((img, i) => `<span style="position:relative;display:inline-block"><img src="${img}" alt="Photo ${i + 1}" style="height:64px;border-radius:6px;display:block"><button type="button" class="btn sm" data-ctx="${i}" aria-label="Remove photo ${i + 1}" style="position:absolute;top:2px;right:2px;padding:0 6px">✕</button></span>`).join('')}
+        ${F.phs.length < PHOTO_SLOTS.length ? `<label class="btn sm" style="cursor:pointer">📷 Add photo<input type="file" accept="image/*" capture="environment" id="ctP" hidden></label>` : ''}</div>`;
+    const q = (k, fn) => d.querySelectorAll(`[data-${k}]`).forEach(b => b.onclick = () => { keep(); fn(b.dataset[k]); paint(); });
+    q('ctv', x => { F.svc = F.svc.includes(x) ? F.svc.filter(y => y !== x) : [...F.svc, x]; });
+    q('ctc', x => { F.crew = F.crew.includes(x) ? F.crew.filter(y => y !== x) : [...F.crew, x]; });
+    q('ctw', x => { F.why = F.why === x ? '' : x; });
+    q('ctx', i => { F.phs.splice(+i, 1); });
+    d.querySelector('#ctS').onchange = e => { keep(); paint(); };
+    const pf = d.querySelector('#ctP'); if (pf) pf.onchange = async () => { keep(); const file = pf.files && pf.files[0]; if (!file) return; const st = S.sites[F.site];
+      try { F.phs.push(await shrinkPhoto(file, `${st ? st.name : F.other} · ${new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })}`)); } catch (e) { toast(e.message || 'Couldn’t use that photo', 'bad'); } paint(); };
+  };
+  d.querySelector('.df').innerHTML = '<button type="button" class="btn" id="ctX">Cancel</button><button type="button" class="btn go" id="ctGo">Send to the office</button>';
+  paint(); if (!d.open) d.showModal();
+  d.querySelector('#ctX').onclick = () => d.close();
+  d.querySelector('#ctGo').onclick = async () => {
+    keep(); const a = new Date(F.a).getTime(), b = new Date(F.b).getTime(), site = S.sites[F.site], svcs = [...F.svc, ...(F.svcO.trim() ? [F.svcO.trim()] : [])], why = [F.why, F.whyO.trim()].filter(Boolean).join(': ');
+    if (!F.site) return toast('Pick where you worked', 'bad'); if (F.site === '__other' && !F.other.trim()) return toast('Type the site name and address', 'bad');
+    if (!a || !b || b <= a) return toast('Check the start and finish times', 'bad'); if (b > Date.now() + 5 * 6e4) return toast('The finish time is in the future', 'bad');
+    if (!svcs.length) return toast('Pick what you did', 'bad'); if (!why) return toast('Say why you’re entering it here', 'bad');
+    const go = d.querySelector('#ctGo'); go.disabled = true; go.textContent = 'Sending…';
+    const geo = await Promise.race([getGeo(), new Promise(r => setTimeout(() => r(null), 6000))]).catch(() => null);
+    const id = backend.newId('visits'), m = +F.melt || 0, me = myId();
+    const v = JSON.parse(JSON.stringify({ eventId: null, routeId: null, siteId: site ? site.id : '', ...(site ? {} : { siteName: F.other.trim() }), n: 1, status: 'done', crew: F.crew, startMs: a, endMs: b, startBy: me, endBy: me,
+      svc: svcs.join(' + '), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: F.note.trim(), oneoff: true, crewTk: true, review: 'new', manual: { by: me, at: Date.now(), why, crew: true }, ...(geo ? { startGeo: geo } : {}) }));
+    save(backend.set('visits/' + id, v));
+    if (F.phs.length) { const base = { eventId: null, routeId: null, siteId: v.siteId, by: me }, flags = { ...base };
+      F.phs.slice(0, PHOTO_SLOTS.length).forEach((img, i) => { const k = PHOTO_SLOTS[i][0]; flags[k] = Date.now(); save(backend.set(`photos/${id}~${k}`, { ...base, visitId: id, slot: k, img, at: Date.now() })); });
+      save(backend.set('photoflags/' + id, flags)); }
+    d.querySelector('.db').innerHTML = `<p style="font-size:1.1rem;margin:10px 0"><b>✓ Sent to the office.</b></p><p class="small">${esc(site ? site.name : F.other)} · ${esc(svcs.join(', '))}${F.phs.length ? ` · ${F.phs.length} photo${F.phs.length > 1 ? 's' : ''}` : ''}</p>
+      <p class="small muted">${navigator.onLine ? '' : 'No signal right now: it sends on its own when you have signal again. '}If you didn’t do an FLHA for this job, you can still fill one out now.</p>`;
+    d.querySelector('.df').innerHTML = '<button type="button" class="btn" id="ctF">📋 Fill out an FLHA</button><button type="button" class="btn go" id="ctD">Done</button>';
+    d.querySelector('#ctD').onclick = () => d.close(); d.querySelector('#ctF').onclick = () => { d.close(); soloFlha(); };
+  };
+}
 /* Finger signature: a full-width pad; returns a small PNG. */
 function signPad(name) {
   return new Promise(done => {
@@ -514,7 +574,7 @@ function homeAct(k) {
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') { const t = runningWork(); return t && openWO(t.woId); } if (k === 'wkstop') return stopWork(runningWork());
-  if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
+  if (k === 'tk') return crewTicket(); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }
 // Opening My Route: every time, a reminder to do the pre-use inspection; they tap Done or do it now (no skipping). The tap is kept on the phone and in preack/{person}_{day} for the office.
