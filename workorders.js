@@ -680,7 +680,7 @@ const preDefects = r => (r.fails || []).length ? r.fails : (r.defects && !/^(non
 const tplName = r => (PREUSE[r.kind] || [r.kind || 'Pre-use'])[0];
 const woOf = r => r.woId ? W.wos.find(w => w.id === r.woId) : null;
 const dLong = k => k ? new Date(ymdMs(k)).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' }) : '';
-function preSheetHTML(r) {
+export function preSheetHTML(r) {
   const a = assetById(r.assetId), w = woOf(r), def = preDefects(r), items = r.items || [], bad = items.filter(i => i.ok === false), st = r.status || 'Operational';
   const stc = st === 'Operational' ? 'green' : st === 'Non Operational' ? 'red' : 'amber', half = Math.ceil(items.length / 2);
   const col = L => `<div class="cksec">${L.map(i => `<div class="ckrow"><span>${esc(i.t)}</span><span class="pmk ${i.ok === true ? 'ok' : i.ok === false ? 'no' : ''}">${i.ok === true ? '✓' : i.ok === false ? '✗' : '–'}</span></div>`).join('')}</div>`;

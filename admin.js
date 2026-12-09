@@ -30,7 +30,7 @@ import { initWeather, wxTab } from './weather.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset, printAssetCards, printAssetNotes } from './assets.js';
 import { inspTab, woToClose } from './workorders.js';
-import { preTab, woBlockHTML, woSheetHTML, fleetDash, fleetNews } from './workorders.js';
+import { preTab, woBlockHTML, woSheetHTML, preSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab } from './inventory.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault } from './workorders.js';
 import { maintFor } from './checklists.js';
@@ -123,7 +123,7 @@ function start() {
   initMyDay({ alerts: () => (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
-    wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), company: () => S.company || {} }));
+    wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
@@ -2520,12 +2520,7 @@ function summaryPrint(o) {
   const detail = D.groups.map(g => { const c = D.clientOf(g.st); const h = RP.gclient && c !== lc ? (lc = c, `<div class="sm-cl">${esc(c || 'No client')}</div>`) : ''; return h + site(g); }).join('');
   pkPrint(o.title, SUM_CSS + `<section class="pg">${pkHeader('Dispatch summary', esc(period))}
     <p class="sm-filt">${esc(filt)}</p>
-    <div class="sm-band"><div><b>${D.all.n}</b><span>Visits</span></div><div><b>${D.groups.length}</b><span>Sites</span></div><div><b>${evs}</b><span>Snow events</span></div>${shown.slice(0, 3).map(x => `<div><b>${D.all.c[x]}</b><span>${esc(x)}</span></div>`).join('')}<div><b>${bags(D.all.bags)}</b><span>Ice melt bags</span></div></div>
-    <h2 class="sm-h">Summary by site</h2>
-    <table class="sm-t"><thead><tr><th>Site</th>${RP.gclient ? '' : '<th>Client</th>'}<th>Job</th><th class="n">Visits</th>${shown.map(x => `<th class="n">${esc(x)}</th>`).join('')}<th class="n">Bags</th></tr></thead><tbody>${sumRows}</tbody>
-      <tfoot><tr><td colspan="${cols - 2}">Total · ${D.groups.length} site${D.groups.length === 1 ? '' : 's'}</td><td class="n">${D.all.n}</td>${shown.map(x => `<td class="n">${D.all.c[x] || ''}</td>`).join('')}<td class="n">${bags(D.all.bags)}</td></tr></tfoot></table>
-    ${svcKeys.length > shown.length ? `<p class="sm-filt">Also: ${svcKeys.slice(shown.length).map(x => `${esc(x)} ${D.all.c[x]}`).join(' · ')}</p>` : ''}
-    <h2 class="sm-h" style="break-before:page">Visits by site</h2>${detail}
+    <h2 class="sm-h">Visits by site</h2>${detail}
     <p class="foot">Completed visits recorded in the HL app, ${esc(period)}. Counts are per site for the period. Ice melt in bags. Printed ${esc(day(Date.now()))}.</p></section>`);
 }
 // Visits in the From–To days, for one person and/or one site.
@@ -2579,11 +2574,12 @@ function phPrint() {
       return `<div class="pv"><h3>${esc(site.name)}${site.jobCode ? ' (' + esc(site.jobCode) + ')' : ''} · ${esc(dayTime(x.v.startMs))} · ${esc((x.v.crew || [x.v.startBy]).map(pname).join(', '))}${x.v.status === 'done' ? ' · ' + esc(ticketNo(x.v)) : ''}</h3>
         <div class="g">${x.ph.map(p => `<figure><img src="${p.img}" alt=""><figcaption>${esc(p.t)}</figcaption></figure>`).join('')}</div></div>`; }).join('')}</section>`);
 }
+const PRE_OPTS = [[0, 'Don’t print them in full'], [30, 'Last 30 days'], [90, 'Last 3 months'], [365, 'Last 12 months'], [-1, 'All of them']];
 async function rpAcards() {
   const L = assetList().filter(a => a.unit && (RP.au ? a.id === RP.au : !RP.cat || a.cat === RP.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
   RP.acList = L;
   return { title: `Asset cards · ${RP.au && L[0] ? L[0].unit : RP.cat || 'All units'}`, file: 'Asset cards',
-    notes: [`${L.length} unit${L.length === 1 ? '' : 's'}${RP.ah ? ' · with full history' : ''}${RP.ad ? ' · with insurance and registration' : ''}`],
+    notes: [`${L.length} unit${L.length === 1 ? '' : 's'}${RP.ah ? ' · with full history' : ''}${RP.ad ? ' · with insurance and registration' : ''}${RP.pkg ? ' · every work order in full' : ''}${RP.pre ? ' · pre-use inspections in full (' + (PRE_OPTS.find(x => String(x[0]) === String(RP.pre)) || [0, ''])[1].toLowerCase() + ')' : ''}`],
     extra: L.length ? `<p class="noprint" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="acPrint" type="button">🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}</button>${RP.au ? '' : '<button class="btn" id="acNotes" type="button">🖨 Asset list with notes</button>'}</p>` : '',
     cols: ['Unit', 'Category', 'Year / make / model', 'Serial / VIN', 'Plate', 'Status'], rows: L.map(a => ({ c: [{ t: a.unit, b: true }, a.cat || '', assetLabel(a), a.vin || '', a.plate || '', a.status || ''] })) };
 }
@@ -2636,7 +2632,9 @@ function rpFilters() {
   if (t === 'acards') { const us = assetList().filter(a => a.unit && (!RP.cat || a.cat === RP.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
     return `<div class="row">${catSel}<label class="grow">Unit<select id="rpAu"><option value="">All units${RP.cat ? ' in ' + esc(RP.cat) : ''}</option>${us.map(a => `<option value="${esc(a.id)}" ${RP.au === a.id ? 'selected' : ''}>${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select></label></div>
       <label class="chk"><input type="checkbox" id="rpAh" ${RP.ah ? 'checked' : ''} style="width:auto"> Include full history (work orders, pre-use inspections, fuel, purchase orders, changes)</label>
-      <label class="chk"><input type="checkbox" id="rpAd" ${RP.ad ? 'checked' : ''} style="width:auto"> Include the insurance pink card and registration</label>`; }
+      <label class="chk"><input type="checkbox" id="rpAd" ${RP.ad ? 'checked' : ''} style="width:auto"> Include the insurance pink card and registration</label>
+      <label class="chk"><input type="checkbox" id="rpPkg" ${RP.pkg ? 'checked' : ''} style="width:auto"> Auditor package: print every work order in full (repair request, work done, parts, sign-off), one per page</label>
+      <div class="row" style="margin-top:4px"><label class="grow">Pre-use inspections in full (one per page)<select id="rpPre">${PRE_OPTS.map(([k, l]) => `<option value="${k}" ${String(RP.pre || 0) === String(k) ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`; }
   if (t === 'wolog') return range + `<div class="row" style="margin-top:6px"><label class="grow">Status<select id="rpWst">${[['', 'All'], ['open', 'Still open'], ['closed', 'Done or closed']].map(([k, l]) => `<option value="${k}" ${(RP.wst || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="grow">From<select id="rpWsrc">${[['', 'Anywhere'], ['report', 'Crew reports'], ['preuse', 'Pre-use defects'], ['schedule', 'Service due'], ['shop', 'Shop / office']].map(([k, l]) => `<option value="${k}" ${(RP.wsrc || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   if (t === 'preuse') return range + `<div class="row" style="margin-top:6px"><label class="grow">Show<select id="rpPg">${[['unit', 'By unit'], ['person', 'By person'], ['defects', 'Defects only']].map(([k, l]) => `<option value="${k}" ${(RP.pgroup || 'unit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
@@ -2693,8 +2691,8 @@ function reports(p, grp) {
   if ($('#rpMiss')) $('#rpMiss').onchange = e => { RP.missOnly = e.target.checked; };
   on('rpPlan', 'plan'); on('rpSort', 'sort'); on('rpAu', 'au');
   if (RP.type === 'acards' && $('#rpCat')) $('#rpCat').addEventListener('change', e => { RP.cat = e.target.value; RP.au = ''; RP.out = null; drawNowForce(); });
-  if ($('#rpAh')) $('#rpAh').onchange = e => { RP.ah = e.target.checked; }; if ($('#rpAd')) $('#rpAd').onchange = e => { RP.ad = e.target.checked; };
-  if ($('#acPrint')) $('#acPrint').onclick = async () => { const b = $('#acPrint'), L = RP.acList || []; b.disabled = true; b.textContent = 'Getting it ready…'; try { await printAssetCards(L, !!RP.ah, !!RP.ad, false); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; b.textContent = `🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}`; };
+  if ($('#rpAh')) $('#rpAh').onchange = e => { RP.ah = e.target.checked; }; if ($('#rpAd')) $('#rpAd').onchange = e => { RP.ad = e.target.checked; }; if ($('#rpPkg')) $('#rpPkg').onchange = e => { RP.pkg = e.target.checked; }; if ($('#rpPre')) $('#rpPre').onchange = e => { RP.pre = +e.target.value; };
+  if ($('#acPrint')) $('#acPrint').onclick = async () => { const b = $('#acPrint'), L = RP.acList || []; b.disabled = true; b.textContent = 'Getting it ready…'; try { await printAssetCards(L, !!(RP.ah || RP.pkg || RP.pre), !!RP.ad, !!RP.pkg, +RP.pre || 0); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; b.textContent = `🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}`; };
   if ($('#acNotes')) $('#acNotes').onclick = () => printAssetNotes(RP.acList || [], RP.cat || ''); if ($('#rpGc')) $('#rpGc').onchange = e => { RP.gclient = e.target.checked; }; if ($('#rpSq2')) $('#rpSq2').oninput = e => { RP.sq = e.target.value; };
   if ($('#smPrint')) $('#smPrint').onclick = () => summaryPrint(RP.out);
   on('rpCat', 'cat'); on('rpWst', 'wst'); on('rpWsrc', 'wsrc'); on('rpPg', 'pgroup'); on('rpPog', 'pogroup');
