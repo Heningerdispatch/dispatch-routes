@@ -462,6 +462,9 @@ export const FLHA_DEFAULT = {
     '8. Loading & Unloading Equipment': ['3-Point Contact', 'Barricades, Alarms, & Mirrors', 'Equipment Operating Procedures', 'Situational Awareness'],
     '9. Working Alone': ['Working Alone Procedures', 'Situational Awareness']
   },
+  // The severity a hazard starts with when a crew picks it (they can change it).
+  hs: { '1. Slip, Trips, & Falls': '1 Minor', '2. Extreme Weather': '2 Serious', '3. Traffic & Pedestrian Hazards': '2 Serious', '4. Pinch Points, Rotating, Flying Debris': '2 Serious',
+    '5. Crushing & Entanglement': '3 Major', '6. Lifting and Repetitive Motion': '1 Minor', '7. Handling Materials - De-Icer': '1 Minor', '8. Loading & Unloading Equipment': '2 Serious', '9. Working Alone': '1 Minor' },
   sev: ['1 Minor', '2 Serious', '3 Major'],
   like: ['A Likely', 'B Possible', 'C Remote'],
   ppe: ['Hi-vis vest / jacket', 'Safety boots', 'Gloves', 'Ice cleats', 'Safety glasses', 'Hearing protection'],
@@ -478,6 +481,10 @@ export const FLHA_MIN = 3;
 export const flhaCfg = m => { const c = { ...FLHA_DEFAULT }; if (m) for (const k of Object.keys(FLHA_DEFAULT)) if (m[k] != null) c[k] = m[k]; return c; };
 // The controls that go with a hazard (still on the controls list). None set, or a hazard the crew typed: the whole list.
 export const flhaControlsFor = (cfg, h) => { const all = cfg.controls || [], m = ((cfg.hc || {})[h] || []).filter(x => all.includes(x)); return m.length ? m : all; };
+// No hazard and no control twice on one FLHA. Returns what's repeated, or ''.
+export const flhaDup = rows => { const seen = { h: new Set(), c: new Set() };
+  for (const r of rows || []) for (const k of ['h', 'c']) { const v = String(r[k] || '').trim().toLowerCase(); if (!v) continue; if (seen[k].has(v)) return k === 'h' ? 'hazard' : 'control'; seen[k].add(v); }
+  return ''; };
 export const flhaRowOk = r => r && r.h && r.c && r.s && r.l;
 // A visit's FLHA can hold several tasks (tasks: [...]); task is them joined, for display. ppeOk: crew confirmed all PPE with one tap.
 // signed: ids of crew who signed; the pictures are in sigs/{sigFrom} (sigFrom = the visit where they signed; "no change" reuses it).

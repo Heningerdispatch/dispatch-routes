@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
 import { startCrewSign } from './safetyforms.js';
@@ -363,12 +363,18 @@ function flhaForm(v, opt = null) {
   const opts = (list, val, more) => { const l = [...list]; if (val && !l.includes(val)) l.push(val);
     return `<option value="">Pick…</option>${l.map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('')}${more ? '<option value="__all">Show all controls…</option>' : ''}<option value="__other">Other (type my own)…</option>`; };
   const seg = (k, vals) => `<div class="seg">${vals.map(x => `<button type="button" class="${F[k] === x ? 'on' : ''}" data-seg="${k}" data-val="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
+  const usedElse = (i, k) => new Set(F.rows.filter((r, j) => j !== i).map(r => String(r[k] || '').trim().toLowerCase()).filter(Boolean));
+  const notUsed = (i, k, list) => { const u = usedElse(i, k); return list.filter(x => !u.has(x.toLowerCase())); };
+  const ctlList = (i, row) => { const all = notUsed(i, 'c', cfg.controls || []); if (row._allc) return [all, false]; const m = notUsed(i, 'c', flhaControlsFor(cfg, row.h)); return m.length ? [m, m.length < all.length] : [all, false]; };
   const pick = (i, k, list, label, more) => { const row = F.rows[i], own = row['_' + k];
     return `<label class="f">${label}</label>${own ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><input data-ri="${i}" data-rk="${k}" value="${esc(row[k] || '')}" placeholder="Type it here" style="flex:1 1 auto;min-width:0"><button type="button" class="btn sm" data-list="${i}" data-lk="${k}">List</button></div>`
       : `<select data-ri="${i}" data-rk="${k}">${opts(list, row[k], more)}</select>`}`; };
+  const dupMsg = (i, row) => { const out = [];
+    for (const [k, n] of [['h', 'hazard'], ['c', 'control']]) if (row[k] && usedElse(i, k).has(String(row[k]).trim().toLowerCase())) out.push(`This ${n} is already used above: pick a different one`);
+    return out.length ? `<div class="small" style="color:var(--bad,#b42318);font-weight:700;margin-top:4px">${out.join('<br>')}</div>` : ''; };
   const isSigned = id => !!sigImgs[id] || (F.signed || []).includes(id);
   const ready = () => flhaOk({ ...F, task: F.tasks.join(' + ') }) && flhaCrew().every(isSigned);
-  const why = () => !F.tasks.length ? 'Tap your task(s)' : !F.ppeOk ? 'Confirm PPE' : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
+  const why = () => !F.tasks.length ? 'Tap your task(s)' : !F.ppeOk ? 'Confirm PPE' : flhaDup(F.rows) ? `Each ${flhaDup(F.rows)} only once` : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
   const body = () => {
     const okN = F.rows.filter(flhaRowOk).length, allTasks = [...new Set([...(cfg.tasks || []), ...F.tasks])];
     return `<div class="small muted" style="margin:6px 0 10px"><b>${esc(site.name || '')}</b>${site.jobCode ? ' · Job ' + esc(site.jobCode) : ''} · ${esc(r ? r.label : opt ? 'Not on a route' : '')} · ${esc(new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>
@@ -382,7 +388,8 @@ function flhaForm(v, opt = null) {
       <label class="f">Emergency response plan discussed?</label>${seg('erp', ['Yes', 'No'])}
       <h3 style="margin:14px 0 4px">Hazards <span class="small muted">(at least ${FLHA_MIN})</span></h3>
       ${F.rows.map((row, i) => `<div class="hz ${flhaRowOk(row) ? 'ok' : ''}"><div class="row" style="justify-content:space-between"><b>Hazard ${i + 1}</b>${F.rows.length > FLHA_MIN ? `<button type="button" class="link" data-rm="${i}">Remove</button>` : ''}</div>
-        ${pick(i, 'h', cfg.hazards || [], 'Hazard')}${!row.h && !row['_c'] ? '<label class="f">Control</label><select disabled><option>Pick the hazard first</option></select>' : pick(i, 'c', row._allc ? cfg.controls || [] : flhaControlsFor(cfg, row.h), 'Control', !row._allc && flhaControlsFor(cfg, row.h).length < (cfg.controls || []).length)}
+        ${pick(i, 'h', notUsed(i, 'h', cfg.hazards || []), 'Hazard')}${!row.h && !row['_c'] ? '<label class="f">Control</label><select disabled><option>Pick the hazard first</option></select>' : pick(i, 'c', ...((i, row) => { const [l, m] = ctlList(i, row); return [l, 'Control', m]; })(i, row))}
+        ${dupMsg(i, row)}
         <div class="two"><div><label class="f">Severity</label><select data-ri="${i}" data-rk="s"><option value="">Pick…</option>${(cfg.sev || []).map(x => `<option ${x === row.s ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
           <div><label class="f">Likelihood</label><select data-ri="${i}" data-rk="l"><option value="">Pick…</option>${(cfg.like || []).map(x => `<option ${x === row.l ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div></div>
         ${flhaRowOk(row) ? `<div class="small muted">Rating ${esc(flhaRating(row))}</div>` : ''}</div>`).join('')}
@@ -405,7 +412,7 @@ function flhaForm(v, opt = null) {
       if (el.value === '__all') { row._allc = true; row.c = ''; }
       else if (el.value === '__other') { row['_' + k] = true; row[k] = ''; } else row[k] = el.value;
       // New hazard: its own controls list; a control that doesn't go with it is cleared.
-      if (k === 'h' && el.value !== '__other') { delete row._allc; if (row.c && !row._c && !flhaControlsFor(cfg, row.h).includes(row.c)) row.c = ''; }
+      if (k === 'h' && el.value !== '__other') { delete row._allc; if (row.c && !row._c && !flhaControlsFor(cfg, row.h).includes(row.c)) row.c = ''; if ((cfg.hs || {})[row.h]) row.s = cfg.hs[row.h]; }
       paint(); });
     q('input[data-ri]').forEach(el => { el.oninput = () => { edited = true; F.rows[+el.dataset.ri][el.dataset.rk] = el.value; upd(); }; el.onblur = () => paint(); });
     q('[data-list]').forEach(b => b.onclick = () => { const row = F.rows[+b.dataset.list]; delete row['_' + b.dataset.lk]; row[b.dataset.lk] = ''; if (b.dataset.lk === 'h') { row.c = ''; delete row._c; delete row._allc; } paint(); });
