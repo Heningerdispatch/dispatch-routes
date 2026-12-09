@@ -777,3 +777,13 @@ dialog.scanov { border: 0; padding: 0; background: transparent; width: min(520px
 .scanbox input { min-height: 54px; font-size: 18px }
 .rcsum { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--ok-bg); font-size: .98rem } .rcsum:empty { display: none }
 @media (max-width: 480px) { .upsel { flex-wrap: wrap } .upsel > .row { width: 100% } .upsel > .row .btn { flex: 1 } }
+
+/* Crew app: where's everyone */
+dialog.cbdlg { width: min(560px, 96vw); max-height: 90vh }
+dialog.cbdlg .db { max-height: calc(90vh - 120px); overflow: auto }
+.cbrow { border: 1px solid var(--line); border-left: 6px solid var(--c); border-radius: 10px; padding: 9px 11px; margin: 8px 0; background: var(--panel) }
+.cbh { display: flex; align-items: center; gap: 6px; font-size: 16px }
+.cbh .cbn { margin-left: auto; font-weight: 700 }
+.cbrow .bar { height: 6px; background: var(--line); border-radius: 4px; overflow: hidden; margin: 6px 0 }
+.cbrow .bar b { display: block; height: 100%; background: var(--c) }
+.cbrow .cw { margin-top: 4px; font-size: 14px }

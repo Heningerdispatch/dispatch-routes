@@ -358,6 +358,9 @@ function flhaTab(p) {
     <div class="card"><h2>Lists</h2><p class="small muted">One item per line. Changes reach crews’ phones right away.</p>
       <div class="two">${FL_LISTS.map(([k, l, h]) => `<div><label class="f">${l}</label><textarea id="fl_${k}" rows="${Math.min(12, Math.max(4, c[k].length + 1))}" style="width:100%">${esc(c[k].join('\n'))}</textarea>${h ? `<div class="small muted">${h}</div>` : ''}</div>`).join('')}</div>
       <p class="row"><button class="btn primary" id="flSaveLists" type="button">Save lists</button><button class="btn" id="flReset" type="button">Put back the standard lists</button></p></div>
+    <div class="card"><h2>Controls for each hazard</h2><p class="small muted">After a crew picks a hazard, they only see the controls ticked here (they can still tap “Show all controls” or type their own). A hazard with nothing ticked shows every control.</p>
+      <div id="flHc">${c.hazards.map((h, i) => { const on = (c.hc || {})[h] || []; return `<div style="padding:8px 0;border-top:1px solid var(--line)"><b>${esc(h)}</b><div class="chips" style="margin-top:6px">${c.controls.map(x => `<label class="chip ${on.includes(x) ? 'on' : ''}" style="cursor:pointer"><input type="checkbox" data-hc="${i}" value="${esc(x)}" ${on.includes(x) ? 'checked' : ''} style="width:auto;margin-right:4px">${esc(x)}</label>`).join('')}</div></div>`; }).join('')}</div>
+      <p class="row"><button class="btn primary" id="flSaveHc" type="button">Save controls for each hazard</button></p></div>
     <div class="card" hidden><h2>General answers to start with</h2><div class="two">
       <div><label class="f">Working alone</label><select id="flAlone">${['No', 'Yes'].map(x => `<option ${g.alone === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label class="f">Muster point</label><input id="flMuster" value="${esc(g.muster || '')}"></div>
@@ -389,6 +392,8 @@ function flhaTab(p) {
   $('#flSaveRows').onclick = () => { const ok = rows.filter(flhaRowOk); if (ok.length < FLHA_MIN) return toast(`Fill in at least ${FLHA_MIN} full hazards`, 'bad'); save({ defaults: { ...(c.defaults || {}), [S.flT]: ok } }); };
   $('#flSaveLists').onclick = () => { const d = {}; for (const [k, l] of FL_LISTS) { d[k] = $('#fl_' + k).value.split('\n').map(x => x.trim()).filter(Boolean); if (!d[k].length) return toast(l + ' can’t be empty', 'bad'); } save(d); };
   $('#flReset').onclick = () => { if (confirm('Put back the standard lists, general answers and usual hazards? Your changes here will be replaced.')) save(JSON.parse(JSON.stringify(FLHA_DEFAULT))); };
+  $$('[data-hc]').forEach(x => x.onchange = () => x.closest('label').classList.toggle('on', x.checked));
+  $('#flSaveHc').onclick = () => { const hc = {}; c.hazards.forEach((h, i) => { const on = $$(`[data-hc="${i}"]`).filter(x => x.checked).map(x => x.value); if (on.length) hc[h] = on; }); backend.update('meta/flha', { hc }).catch(() => backend.set('meta/flha', { hc }, { merge: true })).then(() => toast('Saved'), e => toast(errText(e), 'bad')); };
   $('#flSaveGen').onclick = () => save({ general: { alone: $('#flAlone').value, erp: $('#flErp').value, muster: $('#flMuster').value.trim() } });
   $('#flSaveMap').onclick = () => save({ taskByPlan: Object.fromEntries(plans.map(([k]) => [k, $('#flp_' + k).value])), taskBySvc: Object.fromEntries(svcs.map(([k]) => [k, $('#fls_' + k).value])) });
 }

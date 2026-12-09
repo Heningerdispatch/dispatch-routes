@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
 import { startCrewSign } from './safetyforms.js';
@@ -144,7 +144,7 @@ function watchVisits() {
   if (!want) return;
   let lastSig = null;
   visitUnsub = backend.watchList('visits', [['eventId', '==', want]], (vs, m) => {
-    S.visits = vs; S.visitsMeta = m; netBadge();
+    S.visits = vs; S.visitsMeta = m; netBadge(); if (crewBoardOpen()) crewBoard();
     // Only redraw when this crew's own route changed, so a half-done two-tap isn't reset by other crews' updates.
     const rid = (lsGet(PICK, null) || {}).routeId;
     const sig = JSON.stringify(vs.filter(v => v.routeId === rid).map(v => [v.id, v.status, v.addrTicks, v.nfMs, v.endMs, v.flha && v.flha.at]).sort());
@@ -360,12 +360,12 @@ function flhaForm(v, opt = null) {
   const sigImgs = {}; let edited = true;   // never auto-fill hazards: crews pick them
   let d = document.getElementById('flhaDlg');
   if (!d) { d = document.createElement('dialog'); d.id = 'flhaDlg'; d.innerHTML = '<div class="dh">FLHA</div><div class="db"></div><div class="df"></div>'; document.body.appendChild(d); }
-  const opts = (list, val) => { const l = [...list]; if (val && !l.includes(val)) l.push(val);
-    return `<option value="">Pick…</option>${l.map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('')}<option value="__other">Other (type my own)…</option>`; };
+  const opts = (list, val, more) => { const l = [...list]; if (val && !l.includes(val)) l.push(val);
+    return `<option value="">Pick…</option>${l.map(x => `<option ${x === val ? 'selected' : ''}>${esc(x)}</option>`).join('')}${more ? '<option value="__all">Show all controls…</option>' : ''}<option value="__other">Other (type my own)…</option>`; };
   const seg = (k, vals) => `<div class="seg">${vals.map(x => `<button type="button" class="${F[k] === x ? 'on' : ''}" data-seg="${k}" data-val="${esc(x)}">${esc(x)}</button>`).join('')}</div>`;
-  const pick = (i, k, list, label) => { const row = F.rows[i], own = row['_' + k];
+  const pick = (i, k, list, label, more) => { const row = F.rows[i], own = row['_' + k];
     return `<label class="f">${label}</label>${own ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><input data-ri="${i}" data-rk="${k}" value="${esc(row[k] || '')}" placeholder="Type it here" style="flex:1 1 auto;min-width:0"><button type="button" class="btn sm" data-list="${i}" data-lk="${k}">List</button></div>`
-      : `<select data-ri="${i}" data-rk="${k}">${opts(list, row[k])}</select>`}`; };
+      : `<select data-ri="${i}" data-rk="${k}">${opts(list, row[k], more)}</select>`}`; };
   const isSigned = id => !!sigImgs[id] || (F.signed || []).includes(id);
   const ready = () => flhaOk({ ...F, task: F.tasks.join(' + ') }) && flhaCrew().every(isSigned);
   const why = () => !F.tasks.length ? 'Tap your task(s)' : !F.ppeOk ? 'Confirm PPE' : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
@@ -382,7 +382,7 @@ function flhaForm(v, opt = null) {
       <label class="f">Emergency response plan discussed?</label>${seg('erp', ['Yes', 'No'])}
       <h3 style="margin:14px 0 4px">Hazards <span class="small muted">(at least ${FLHA_MIN})</span></h3>
       ${F.rows.map((row, i) => `<div class="hz ${flhaRowOk(row) ? 'ok' : ''}"><div class="row" style="justify-content:space-between"><b>Hazard ${i + 1}</b>${F.rows.length > FLHA_MIN ? `<button type="button" class="link" data-rm="${i}">Remove</button>` : ''}</div>
-        ${pick(i, 'h', cfg.hazards || [], 'Hazard')}${pick(i, 'c', cfg.controls || [], 'Control')}
+        ${pick(i, 'h', cfg.hazards || [], 'Hazard')}${!row.h && !row['_c'] ? '<label class="f">Control</label><select disabled><option>Pick the hazard first</option></select>' : pick(i, 'c', row._allc ? cfg.controls || [] : flhaControlsFor(cfg, row.h), 'Control', !row._allc && flhaControlsFor(cfg, row.h).length < (cfg.controls || []).length)}
         <div class="two"><div><label class="f">Severity</label><select data-ri="${i}" data-rk="s"><option value="">Pick…</option>${(cfg.sev || []).map(x => `<option ${x === row.s ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div>
           <div><label class="f">Likelihood</label><select data-ri="${i}" data-rk="l"><option value="">Pick…</option>${(cfg.like || []).map(x => `<option ${x === row.l ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></div></div>
         ${flhaRowOk(row) ? `<div class="small muted">Rating ${esc(flhaRating(row))}</div>` : ''}</div>`).join('')}
@@ -402,9 +402,13 @@ function flhaForm(v, opt = null) {
     d.querySelector('#fPpe').onclick = () => { F.ppeOk = !F.ppeOk; paint(); };
     d.querySelector('#fMuster').oninput = e => { F.muster = e.target.value; upd(); };
     q('select[data-ri]').forEach(el => el.onchange = () => { edited = true; const row = F.rows[+el.dataset.ri], k = el.dataset.rk;
-      if (el.value === '__other') { row['_' + k] = true; row[k] = ''; } else row[k] = el.value; paint(); });
+      if (el.value === '__all') { row._allc = true; row.c = ''; }
+      else if (el.value === '__other') { row['_' + k] = true; row[k] = ''; } else row[k] = el.value;
+      // New hazard: its own controls list; a control that doesn't go with it is cleared.
+      if (k === 'h' && el.value !== '__other') { delete row._allc; if (row.c && !row._c && !flhaControlsFor(cfg, row.h).includes(row.c)) row.c = ''; }
+      paint(); });
     q('input[data-ri]').forEach(el => { el.oninput = () => { edited = true; F.rows[+el.dataset.ri][el.dataset.rk] = el.value; upd(); }; el.onblur = () => paint(); });
-    q('[data-list]').forEach(b => b.onclick = () => { const row = F.rows[+b.dataset.list]; delete row['_' + b.dataset.lk]; row[b.dataset.lk] = ''; paint(); });
+    q('[data-list]').forEach(b => b.onclick = () => { const row = F.rows[+b.dataset.list]; delete row['_' + b.dataset.lk]; row[b.dataset.lk] = ''; if (b.dataset.lk === 'h') { row.c = ''; delete row._c; delete row._allc; } paint(); });
     q('[data-rm]').forEach(b => b.onclick = () => { edited = true; F.rows.splice(+b.dataset.rm, 1); paint(); });
     q('[data-sign]').forEach(b => b.onclick = async () => { const id = b.dataset.sign; const got = await signPad(personName(id)); if (got) sigImgs[id] = got; paint(); });
     d.querySelector('#fAdd').onclick = () => { edited = true; F.rows.push({ h: '', c: '', s: '', l: '' }); paint(); setTimeout(() => { const db = d.querySelector('.db'); db.scrollTop = db.scrollHeight; }, 50); };
@@ -726,6 +730,36 @@ function showCrew() {
   $('#back').onclick = () => { lsSet(PICK, null); lsSet(HOME, null); render(); };
 }
 
+/* ---------- Where's everyone: every route in tonight's snow event at a glance (live) ---------- */
+const crewBoardOpen = () => { const d = document.getElementById('cbDlg'); return !!(d && d.open); };
+function crewBoard() {
+  const ev = S.event; if (!ev) return;
+  let d = document.getElementById('cbDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'cbDlg'; d.className = 'cbdlg'; d.innerHTML = '<div class="dh">📍 Where’s everyone</div><div class="db"></div><div class="df"><button type="button" class="btn full" id="cbClose">Close</button></div>'; document.body.appendChild(d);
+    d.querySelector('#cbClose').onclick = () => d.close(); }
+  const first = n => personName(n).split(' ')[0];
+  const rows = evRoutes(ev).map(r => {
+    const stops = evStops(ev, r, S.sites).filter(s => !s.skip), vs = S.visits.filter(v => v.routeId === r.id && v.status !== 'cancelled');
+    const open = vs.find(v => v.status === 'open'), done = vs.filter(v => v.status === 'done' && fresh(v)), doneSet = new Set(done.map(v => v.siteId));
+    const doneN = stops.filter(s => doneSet.has(s.siteId)).length, last = done.sort((a, b) => (b.endMs || 0) - (a.endMs || 0))[0];
+    const next = stops.find(s => !doneSet.has(s.siteId) && !(open && open.siteId === s.siteId));
+    const crew = (open && open.crew) || (last && last.crew) || crewOf(ev, r);
+    const st = open ? 0 : doneN && doneN >= stops.length ? 3 : doneN ? 1 : 2;
+    return { r, stops, open, last, next, doneN, crew, st, mine: S.route && S.route.id === r.id };
+  }).filter(x => x.stops.length || x.open).sort((a, b) => a.st - b.st || (a.r.order || 0) - (b.r.order || 0));
+  const sname = id => (S.sites[id] || {}).name || 'a site';
+  const counts = [rows.filter(x => x.st === 0).length, rows.filter(x => x.st === 1).length, rows.filter(x => x.st === 2).length, rows.filter(x => x.st === 3).length];
+  d.querySelector('.db').innerHTML = `<div class="small muted" style="margin:4px 0 8px">${esc(ev.name || 'Snow event')} · updates live · ${counts[0]} on site · ${counts[1]} between sites · ${counts[2]} not started · ${counts[3]} done</div>
+    ${rows.map(x => `<div class="cbrow" style="--c:${esc(x.r.color || '#1d5fa8')}"><div class="cbh"><b>${esc(x.r.label)}</b>${x.mine ? ' <span class="pill">You</span>' : ''}<span class="cbn">${x.doneN}/${x.stops.length}</span></div>
+      <div class="small muted">${x.crew.length ? x.crew.map(id => esc(first(id))).join(', ') : 'No crew set'}${machineOf(ev, x.r) ? ' · 🚜 ' + esc(machineOf(ev, x.r)) : ''}</div>
+      <div class="bar"><b style="width:${x.stops.length ? x.doneN / x.stops.length * 100 : 0}%"></b></div>
+      ${x.open ? `<div class="cw on">● On site: <b>${esc(sname(x.open.siteId))}</b> · ${t12(x.open.startMs)} (<span data-since="${x.open.startMs}">${dur(Date.now() - x.open.startMs)}</span>) <a href="${esc(mapLink(S.sites[x.open.siteId] || {}))}" target="_blank" rel="noopener">Map ↗</a></div>`
+        : x.st === 3 ? `<div class="cw done">✓ Route done${x.last ? ' · last site ' + t12(x.last.endMs) : ''}</div>`
+        : x.last ? `<div class="cw done">✓ Last: ${esc(sname(x.last.siteId))} · finished ${t12(x.last.endMs)} (${dur(Date.now() - x.last.endMs)} ago)</div>` : '<div class="cw none">⏳ Not started yet</div>'}
+      ${x.next && x.st !== 3 ? `<div class="small" style="margin-top:4px">Next: <b>${esc(x.next.site.name)}</b></div>` : ''}</div>`).join('') || '<p class="muted">No routes running in this snow event.</p>'}`;
+  if (!d.open) d.showModal();
+}
+
 function stopsOf(r) { return (r.stops || []).map(st => ({ ...st, site: S.sites[st.siteId] })).filter(s => siteInEffect(s.site)).map((s, i) => ({ ...s, n: i + 1 })); }
 
 function showRoute() {
@@ -762,7 +796,7 @@ function showRoute() {
       <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
       <div class="prog"><b>${doneN} of ${stops.length} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
-      <div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="swRoute">🔄 Switch route / see other jobs</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button></div>
+      <div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="swRoute">🔄 Switch route / see other jobs</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button></div>
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
@@ -774,6 +808,7 @@ function showRoute() {
   { const i = next ? stops.indexOf(next) : -1; prefetchMaps([open && open.siteId, ...(i >= 0 ? stops.slice(i, i + 3) : []).map(x => x.siteId)].filter(Boolean)); }
   $$('[data-cf]').forEach(b => b.onclick = () => { checkFilter = b.dataset.cf; lsSet('dr-check-filter', checkFilter); render(); });
   wireMap(stops.map(s => ({ ...s, state: open && open.siteId === s.siteId ? 'onsite' : isDone(s) ? 'done' : next && next.siteId === s.siteId ? 'next' : !ready(s) ? 'wait' : '' })), 'run-' + r.id, r.color, true, baseOf(r));
+  if ($('#cbOpen')) $('#cbOpen').onclick = crewBoard;
   if ($('#goHome')) $('#goHome').onclick = () => { lsSet(PICK, home); lsSet(HOME, null); window.scrollTo(0, 0); render(); };
   if (gotoSite) { const li = $(`li.stop[data-site="${CSS.escape(gotoSite)}"]`); gotoSite = null;
     if (li) { li.scrollIntoView({ block: 'center' }); li.classList.add('flash'); setTimeout(() => li.classList.remove('flash'), 2500); } }

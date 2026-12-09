@@ -450,6 +450,18 @@ export const FLHA_DEFAULT = {
     '6. Lifting and Repetitive Motion', '7. Handling Materials - De-Icer', '8. Loading & Unloading Equipment', '9. Working Alone'],
   controls: ['3-Point Contact', 'Barricades, Alarms, & Mirrors', 'Equipment Operating Procedures', 'High Visibility Clothing', 'Personal Protective Equipment',
     'Safe Driving Management', 'Safe Lifting Procedures', 'Situational Awareness', 'Working Alone Procedures'],
+  // Which controls go with each hazard: crews see these first after picking the hazard. The office edits them on the FLHA tab.
+  hc: {
+    '1. Slip, Trips, & Falls': ['3-Point Contact', 'Personal Protective Equipment', 'Situational Awareness'],
+    '2. Extreme Weather': ['Personal Protective Equipment', 'Safe Driving Management', 'Situational Awareness', 'Working Alone Procedures'],
+    '3. Traffic & Pedestrian Hazards': ['Barricades, Alarms, & Mirrors', 'High Visibility Clothing', 'Safe Driving Management', 'Situational Awareness'],
+    '4. Pinch Points, Rotating, Flying Debris': ['Equipment Operating Procedures', 'Personal Protective Equipment', 'Situational Awareness'],
+    '5. Crushing & Entanglement': ['Barricades, Alarms, & Mirrors', 'Equipment Operating Procedures', 'Personal Protective Equipment', 'Situational Awareness'],
+    '6. Lifting and Repetitive Motion': ['Safe Lifting Procedures', 'Personal Protective Equipment'],
+    '7. Handling Materials - De-Icer': ['Personal Protective Equipment', 'Safe Lifting Procedures'],
+    '8. Loading & Unloading Equipment': ['3-Point Contact', 'Barricades, Alarms, & Mirrors', 'Equipment Operating Procedures', 'Situational Awareness'],
+    '9. Working Alone': ['Working Alone Procedures', 'Situational Awareness']
+  },
   sev: ['1 Minor', '2 Serious', '3 Major'],
   like: ['A Likely', 'B Possible', 'C Remote'],
   ppe: ['Hi-vis vest / jacket', 'Safety boots', 'Gloves', 'Ice cleats', 'Safety glasses', 'Hearing protection'],
@@ -464,6 +476,8 @@ export const FLHA_DEFAULT = {
 };
 export const FLHA_MIN = 3;
 export const flhaCfg = m => { const c = { ...FLHA_DEFAULT }; if (m) for (const k of Object.keys(FLHA_DEFAULT)) if (m[k] != null) c[k] = m[k]; return c; };
+// The controls that go with a hazard (still on the controls list). None set, or a hazard the crew typed: the whole list.
+export const flhaControlsFor = (cfg, h) => { const all = cfg.controls || [], m = ((cfg.hc || {})[h] || []).filter(x => all.includes(x)); return m.length ? m : all; };
 export const flhaRowOk = r => r && r.h && r.c && r.s && r.l;
 // A visit's FLHA can hold several tasks (tasks: [...]); task is them joined, for display. ppeOk: crew confirmed all PPE with one tap.
 // signed: ids of crew who signed; the pictures are in sigs/{sigFrom} (sigFrom = the visit where they signed; "no change" reuses it).
