@@ -794,9 +794,8 @@ dialog.cbdlg .db { max-height: calc(90vh - 120px); overflow: auto }
   body.app-crew header.top .row { gap: 6px; flex-wrap: nowrap }
   body.app-crew header.top button { min-height: 50px; min-width: 50px; padding: 10px 12px; font-size: 1.05rem; border-radius: 10px; border-width: 1.5px; white-space: nowrap; flex: none }
   body.app-crew header.top .hdlogo { height: 44px; margin-right: 2px }
-  body.app-crew .rtbtns { display: grid; grid-template-columns: 1fr 1fr; gap: 8px }
+  body.app-crew .rtbtns { display: grid; grid-template-columns: 1fr; gap: 8px }
   body.app-crew .rtbtns .btn.sm { min-height: 56px; padding: 10px 12px; font-size: 1.05rem; font-weight: 700; justify-content: center; text-align: center; width: 100% }
-  body.app-crew .rtbtns #cbOpen { grid-column: 1 / -1 }
   body.app-crew .rhead .legs { display: grid; grid-template-columns: 1fr; gap: 8px }
   body.app-crew .rhead .legs .btn.sm { min-height: 54px; font-size: 1.05rem; font-weight: 700; justify-content: center; width: 100% }
 }
