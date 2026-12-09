@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
-  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, shrinkPhoto, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
+  crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, shrinkPhoto, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRate, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
 import { initDocs, docsTab, openDoc } from './safetydocs.js';
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
@@ -358,9 +358,9 @@ function flhaTab(p) {
     <div class="card"><h2>Lists</h2><p class="small muted">One item per line. Changes reach crews’ phones right away.</p>
       <div class="two">${FL_LISTS.map(([k, l, h]) => `<div><label class="f">${l}</label><textarea id="fl_${k}" rows="${Math.min(12, Math.max(4, c[k].length + 1))}" style="width:100%">${esc(c[k].join('\n'))}</textarea>${h ? `<div class="small muted">${h}</div>` : ''}</div>`).join('')}</div>
       <p class="row"><button class="btn primary" id="flSaveLists" type="button">Save lists</button><button class="btn" id="flReset" type="button">Put back the standard lists</button></p></div>
-    <div class="card"><h2>Controls and severity for each hazard</h2><p class="small muted">After a crew picks a hazard, they only see the controls ticked here (they can still tap “Show all controls” or type their own), and the severity starts at the one set here (they can change it). A hazard with nothing ticked shows every control. On one FLHA, each hazard and each control can only be used once.</p>
-      <div id="flHc">${c.hazards.map((h, i) => { const on = (c.hc || {})[h] || []; return `<div style="padding:8px 0;border-top:1px solid var(--line)"><div class="row" style="justify-content:space-between;align-items:center"><b>${esc(h)}</b><label class="small" style="display:flex;gap:6px;align-items:center">Severity <select data-hs="${i}" style="width:auto"><option value="">Crew picks</option>${c.sev.map(x => `<option ${((c.hs || {})[h]) === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div><div class="chips" style="margin-top:6px">${c.controls.map(x => `<label class="chip ${on.includes(x) ? 'on' : ''}" style="cursor:pointer"><input type="checkbox" data-hc="${i}" value="${esc(x)}" ${on.includes(x) ? 'checked' : ''} style="width:auto;margin-right:4px">${esc(x)}</label>`).join('')}</div></div>`; }).join('')}</div>
-      <p class="row"><button class="btn primary" id="flSaveHc" type="button">Save controls and severity</button></p></div>
+    <div class="card"><h2>Controls and rating for each hazard</h2><p class="small muted">After a crew picks a hazard, they only see the controls ticked here (they can still tap “Show all controls” or type their own). When they pick the control, the severity and likelihood fill in from what’s set here (they can change them). A hazard with nothing ticked shows every control. On one FLHA, each hazard and each control can only be used once.</p>
+      <div id="flHc"></div>
+      <p class="row"><button class="btn primary" id="flSaveHc" type="button">Save controls and ratings</button></p></div>
     <div class="card" hidden><h2>General answers to start with</h2><div class="two">
       <div><label class="f">Working alone</label><select id="flAlone">${['No', 'Yes'].map(x => `<option ${g.alone === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
       <div><label class="f">Muster point</label><input id="flMuster" value="${esc(g.muster || '')}"></div>
@@ -392,8 +392,18 @@ function flhaTab(p) {
   $('#flSaveRows').onclick = () => { const ok = rows.filter(flhaRowOk); if (ok.length < FLHA_MIN) return toast(`Fill in at least ${FLHA_MIN} full hazards`, 'bad'); save({ defaults: { ...(c.defaults || {}), [S.flT]: ok } }); };
   $('#flSaveLists').onclick = () => { const d = {}; for (const [k, l] of FL_LISTS) { d[k] = $('#fl_' + k).value.split('\n').map(x => x.trim()).filter(Boolean); if (!d[k].length) return toast(l + ' can’t be empty', 'bad'); } save(d); };
   $('#flReset').onclick = () => { if (confirm('Put back the standard lists, general answers and usual hazards? Your changes here will be replaced.')) save(JSON.parse(JSON.stringify(FLHA_DEFAULT))); };
-  $$('[data-hc]').forEach(x => x.onchange = () => x.closest('label').classList.toggle('on', x.checked));
-  $('#flSaveHc').onclick = () => { const hc = {}, hs = {}; c.hazards.forEach((h, i) => { const on = $$(`[data-hc="${i}"]`).filter(x => x.checked).map(x => x.value); if (on.length) hc[h] = on; const s = $(`[data-hs="${i}"]`).value; if (s) hs[h] = s; }); backend.update('meta/flha', { hc, hs }).catch(() => backend.set('meta/flha', { hc, hs }, { merge: true })).then(() => toast('Saved'), e => toast(errText(e), 'bad')); };
+  // Working copy: ticked controls and the rating of each hazard + control.
+  const HC = Object.fromEntries(c.hazards.map(h => [h, [...((c.hc || {})[h] || [])]])), HR = Object.fromEntries(c.hazards.map(h => [h, Object.fromEntries(c.controls.map(x => { const r = flhaRate(c, h, x); return [x, [r.s, r.l]]; }))]));
+  const opt = (list, v) => list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('');
+  const hcPaint = () => { $('#flHc').innerHTML = c.hazards.map((h, i) => { const on = HC[h]; return `<div style="padding:10px 0;border-top:1px solid var(--line)"><b>${esc(h)}</b>
+      <div class="chips" style="margin-top:6px">${c.controls.map(x => `<label class="chip ${on.includes(x) ? 'on' : ''}" style="cursor:pointer"><input type="checkbox" data-hc="${i}" value="${esc(x)}" ${on.includes(x) ? 'checked' : ''} style="width:auto;margin-right:4px">${esc(x)}</label>`).join('')}</div>
+      ${on.length ? `<table class="tbl" style="margin-top:6px;max-width:640px"><thead><tr><th>With this control</th><th>Severity</th><th>Likelihood</th></tr></thead><tbody>${on.map(x => `<tr><td>${esc(x)}</td>
+        <td><select data-hr="${i}" data-c="${esc(x)}" data-k="0" style="width:auto"><option value="">Crew picks</option>${opt(c.sev, HR[h][x][0])}</select></td><td><select data-hr="${i}" data-c="${esc(x)}" data-k="1" style="width:auto"><option value="">Crew picks</option>${opt(c.like, HR[h][x][1])}</select></td></tr>`).join('')}</tbody></table>` : '<div class="small muted">No controls ticked: crews see every control and pick the rating themselves.</div>'}</div>`; }).join('');
+    $$('[data-hc]').forEach(x => x.onchange = () => { const h = c.hazards[+x.dataset.hc]; HC[h] = c.controls.filter(y => y === x.value ? x.checked : HC[h].includes(y)); hcPaint(); });
+    $$('[data-hr]').forEach(x => x.onchange = () => { HR[c.hazards[+x.dataset.hr]][x.dataset.c][+x.dataset.k] = x.value; }); };
+  hcPaint();
+  $('#flSaveHc').onclick = () => { const hc = {}, hr = {}; for (const h of c.hazards) { if (HC[h].length) hc[h] = HC[h]; const p = {}; for (const x of HC[h]) p[x] = HR[h][x]; if (HC[h].length) hr[h] = p; }
+    backend.update('meta/flha', { hc, hr }).catch(() => backend.set('meta/flha', { hc, hr }, { merge: true })).then(() => toast('Saved'), e => toast(errText(e), 'bad')); };
   $('#flSaveGen').onclick = () => save({ general: { alone: $('#flAlone').value, erp: $('#flErp').value, muster: $('#flMuster').value.trim() } });
   $('#flSaveMap').onclick = () => save({ taskByPlan: Object.fromEntries(plans.map(([k]) => [k, $('#flp_' + k).value])), taskBySvc: Object.fromEntries(svcs.map(([k]) => [k, $('#fls_' + k).value])) });
 }

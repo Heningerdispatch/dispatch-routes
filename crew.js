@@ -2,7 +2,7 @@
 import { backend } from './backend.js';
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
-  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
+  crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaRate, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
 import { startClock, stopClock } from './timeclock.js';
 import { startCrewSign } from './safetyforms.js';
@@ -412,7 +412,9 @@ function flhaForm(v, opt = null) {
       if (el.value === '__all') { row._allc = true; row.c = ''; }
       else if (el.value === '__other') { row['_' + k] = true; row[k] = ''; } else row[k] = el.value;
       // New hazard: its own controls list; a control that doesn't go with it is cleared.
-      if (k === 'h' && el.value !== '__other') { delete row._allc; if (row.c && !row._c && !flhaControlsFor(cfg, row.h).includes(row.c)) row.c = ''; if ((cfg.hs || {})[row.h]) row.s = cfg.hs[row.h]; }
+      if (k === 'h' && el.value !== '__other') { delete row._allc; if (row.c && !row._c && !flhaControlsFor(cfg, row.h).includes(row.c)) row.c = ''; }
+      // Severity and likelihood fill in from the hazard + control (the crew can still change them).
+      if ((k === 'h' || k === 'c') && row.h && !row._h) { const rt = row.c && !row._c ? flhaRate(cfg, row.h, row.c) : { s: (cfg.hs || {})[row.h] || '', l: '' }; row.s = rt.s; row.l = rt.l; }
       paint(); });
     q('input[data-ri]').forEach(el => { el.oninput = () => { edited = true; F.rows[+el.dataset.ri][el.dataset.rk] = el.value; upd(); }; el.onblur = () => paint(); });
     q('[data-list]').forEach(b => b.onclick = () => { const row = F.rows[+b.dataset.list]; delete row['_' + b.dataset.lk]; row[b.dataset.lk] = ''; if (b.dataset.lk === 'h') { row.c = ''; delete row._c; delete row._allc; } paint(); });

@@ -465,6 +465,11 @@ export const FLHA_DEFAULT = {
   // The severity a hazard starts with when a crew picks it (they can change it).
   hs: { '1. Slip, Trips, & Falls': '1 Minor', '2. Extreme Weather': '2 Serious', '3. Traffic & Pedestrian Hazards': '2 Serious', '4. Pinch Points, Rotating, Flying Debris': '2 Serious',
     '5. Crushing & Entanglement': '3 Major', '6. Lifting and Repetitive Motion': '1 Minor', '7. Handling Materials - De-Icer': '1 Minor', '8. Loading & Unloading Equipment': '2 Serious', '9. Working Alone': '1 Minor' },
+  // How likely, once that control is in place (used when the office hasn't set a hazard + control pair).
+  hl: { '3-Point Contact': 'B Possible', 'Barricades, Alarms, & Mirrors': 'C Remote', 'Equipment Operating Procedures': 'C Remote', 'High Visibility Clothing': 'B Possible',
+    'Personal Protective Equipment': 'B Possible', 'Safe Driving Management': 'C Remote', 'Safe Lifting Procedures': 'C Remote', 'Situational Awareness': 'B Possible', 'Working Alone Procedures': 'C Remote' },
+  // hr: { hazard: { control: [severity, likelihood] } }: set by the office for each pair.
+  hr: {},
   sev: ['1 Minor', '2 Serious', '3 Major'],
   like: ['A Likely', 'B Possible', 'C Remote'],
   ppe: ['Hi-vis vest / jacket', 'Safety boots', 'Gloves', 'Ice cleats', 'Safety glasses', 'Hearing protection'],
@@ -485,6 +490,8 @@ export const flhaControlsFor = (cfg, h) => { const all = cfg.controls || [], m =
 export const flhaDup = rows => { const seen = { h: new Set(), c: new Set() };
   for (const r of rows || []) for (const k of ['h', 'c']) { const v = String(r[k] || '').trim().toLowerCase(); if (!v) continue; if (seen[k].has(v)) return k === 'h' ? 'hazard' : 'control'; seen[k].add(v); }
   return ''; };
+// Severity and likelihood for a hazard + control: the office's pair, else the hazard's severity and the control's likelihood.
+export const flhaRate = (cfg, h, ctl) => { const p = ((cfg.hr || {})[h] || {})[ctl]; return p ? { s: p[0] || '', l: p[1] || '' } : { s: (cfg.hs || {})[h] || '', l: (cfg.hl || {})[ctl] || '' }; };
 export const flhaRowOk = r => r && r.h && r.c && r.s && r.l;
 // A visit's FLHA can hold several tasks (tasks: [...]); task is them joined, for display. ppeOk: crew confirmed all PPE with one tap.
 // signed: ids of crew who signed; the pictures are in sigs/{sigFrom} (sigFrom = the visit where they signed; "no change" reuses it).
