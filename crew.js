@@ -586,6 +586,7 @@ function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(
 function homeAct(k) {
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
+  if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());
   if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
@@ -625,6 +626,7 @@ function render() {
   clearInterval(tick); tick = null;
   if (view === null) view = routeInfo().picked ? 'route' : 'home';   // a route already under way opens straight to it
   $('#homeBtn').hidden = !S.user || view === 'home';
+  if ($('#clock')) $('#clock').hidden = view !== 'home';   // the time clock lives on the Home screen, not on the route
   if (view !== null) { const r0 = !preview && !['home', 'addr', 'profile', 'hosp'].includes(view); $('#homeBtn').textContent = r0 ? '☰ Home' : '‹ Back';
     // Always within thumb reach on the route: a floating ☰ Home (opens the slide-in Home panel).
     let fab = $('#chFab'); if (!fab) { fab = document.createElement('button'); fab.type = 'button'; fab.id = 'chFab'; fab.className = 'chfab noprint'; fab.innerHTML = '<span aria-hidden="true">☰</span> Home'; fab.onclick = () => openHomePanel(); document.body.appendChild(fab); }
@@ -805,7 +807,7 @@ function showRoute() {
       <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
       <div class="prog"><b>${doneN} of ${stops.length} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
-      <div class="row" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="swRoute">🔄 Switch route / see other jobs</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button></div>
+      <div class="row rtbtns" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="swRoute">🔄 Change route</button></div>
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
