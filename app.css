@@ -800,3 +800,6 @@ dialog.cbdlg .db { max-height: calc(90vh - 120px); overflow: auto }
   body.app-crew .rhead .legs .btn.sm { min-height: 54px; font-size: 1.05rem; font-weight: 700; justify-content: center; width: 100% }
 }
 #clock[hidden] { display: none !important }
+
+.chhosp.shut { opacity: .65 } .chhosp .hopen { color: var(--ok, #1e7b45) } .chhosp .hsoon { color: #9a6700 } .chhosp .hshut { color: #b8323a }
+html[data-theme=dark] .chhosp.near { background: #3a1d1f } @media (prefers-color-scheme: dark) { html:not([data-theme=light]) .chhosp.near { background: #3a1d1f } }

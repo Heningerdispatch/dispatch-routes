@@ -131,28 +131,45 @@ export const HOSPITALS = [
   { n: 'Rockyview General Hospital', k: 'er', a: '7007 14 Street SW, Calgary', ph: '403-943-3000', ll: [50.9905, -114.0985] },
   { n: 'South Health Campus', k: 'er', a: '4448 Front Street SE, Calgary', ph: '403-956-1111', ll: [50.8823, -113.9530] },
   { n: 'Strathmore District Health Services', k: 'er', a: '200 Brent Boulevard, Strathmore', ph: '403-361-7000', ll: [51.0420, -113.3990] },
-  { n: 'Sheldon M. Chumir Health Centre', k: 'uc', a: '1213 4 Street SW, Calgary', ph: '403-955-6200', ll: [51.0411, -114.0717], note: 'Urgent care, 24 hours' },
-  { n: 'South Calgary Health Centre', k: 'uc', a: '31 Sunpark Plaza SE, Calgary', ph: '403-943-9300', ll: [50.8975, -114.0420], note: 'Urgent care, daytime and evening' },
-  { n: 'Cochrane Community Health Centre', k: 'uc', a: '60 Grande Boulevard, Cochrane', ph: '403-851-6000', ll: [51.1690, -114.4580], note: 'Urgent care, daytime and evening' },
-  { n: 'Airdrie Community Health Centre', k: 'uc', a: '604 Main Street S, Airdrie', ph: '403-912-8400', ll: [51.2780, -114.0130], note: 'Urgent care, 24 hours' }];
+  // hrs: [opens, last new patients] in 24-hour clock, every day; none = 24 hours.
+  { n: 'Sheldon M. Chumir Health Centre', k: 'uc', a: '1213 4 Street SW, Calgary', ph: '403-955-6200', ll: [51.0411, -114.0717] },
+  { n: 'South Calgary Health Centre', k: 'uc', a: '31 Sunpark Plaza SE, Calgary', ph: '403-943-9300', ll: [50.8975, -114.0420], hrs: [8, 20] },
+  { n: 'Cochrane Community Health Centre', k: 'uc', a: '60 Grande Boulevard, Cochrane', ph: '403-851-6000', ll: [51.1690, -114.4580], hrs: [8, 22] },
+  { n: 'Okotoks Health and Wellness Centre', k: 'uc', a: '11 Cimarron Common, Okotoks', ph: '403-995-2600', ll: [50.7262, -113.9890], hrs: [8, 22] },
+  { n: 'Airdrie Community Health Centre', k: 'uc', a: '604 Main Street S, Airdrie', ph: '403-912-8400', ll: [51.2780, -114.0130] }];
+// Open right now? Calgary time (the phone's clock). soon: closes within 45 minutes (they may send new patients elsewhere near closing).
+const hAt = (h, n) => { const d = new Date(n); d.setHours(h, 0, 0, 0); return d.getTime(); };
+const ampm = h => h === 12 ? '12 PM' : h === 0 || h === 24 ? 'midnight' : h > 12 ? (h - 12) + ' PM' : h + ' AM';
+function openState(h, now = Date.now()) {
+  if (h.k === 'er' || !h.hrs) return { open: true, soon: false, txt: h.k === 'er' ? 'Open 24/7' : 'Open 24 hours' };
+  const [o, c] = h.hrs, op = hAt(o, now), cl = hAt(c, now);
+  if (now >= op && now < cl) { const left = cl - now, soon = left < 45 * 6e4; return { open: true, soon, txt: soon ? `Closing soon: last patients ${ampm(c)} (${Math.max(1, Math.round(left / 6e4))} min)` : `Open now · until ${ampm(c)}` }; }
+  return { open: false, soon: false, txt: `Closed now · opens ${ampm(o)}${now >= cl ? ' tomorrow' : ''} (hours ${ampm(o)}–${ampm(c)})` };
+}
 const km = (a, b) => { const R = 6371, r = x => x * Math.PI / 180, dLa = r(b[0] - a[0]), dLo = r(b[1] - a[1]); const h = Math.sin(dLa / 2) ** 2 + Math.cos(r(a[0])) * Math.cos(r(b[0])) * Math.sin(dLo / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
 const HP = { at: null, busy: false };
 export function showHospitals() {
   H.title('Hospitals');
-  const here = HP.at, list = HOSPITALS.map(h => ({ ...h, d: here ? km([here.lat, here.lon], h.ll) : null })).sort((a, b) => here ? a.d - b.d : (a.k === b.k ? 0 : a.k === 'er' ? -1 : 1));
-  // Closest emergency department and closest urgent care, both flagged.
-  const nearER = here ? list.find(h => h.k === 'er' && !h.kids) : null, nearUC = here ? list.find(h => h.k === 'uc') : null;
-  const row = h => `<div class="chhosp ${h === nearER ? 'near' : ''}" ${h.kids ? 'style="opacity:.8"' : ''}>${h === nearER ? '<div class="chflag">⭐ Closest emergency department</div>' : h === nearUC ? '<div class="chflag uc">Closest urgent care</div>' : ''}
-    <div><b>${esc(h.n)}</b> <span class="tag ${h.k === 'er' ? 'red' : 'amber'}">${h.k === 'er' ? 'Emergency 24/7' : 'Urgent care'}</span>${h.note && h.k === 'er' ? ` <span class="small muted">${esc(h.note)}</span>` : ''}</div>
-    <div class="small">${esc(h.a)}${h.d != null ? ` · <b>${h.d < 10 ? h.d.toFixed(1) : Math.round(h.d)} km</b> away` : ''}${h.k === 'uc' && h.note ? ` · ${esc(h.note.replace(/^Urgent care, /, ''))}` : ''}</div>
-    <div class="row" style="gap:6px;margin-top:6px"><a class="btn sm" href="tel:${esc(h.ph.replace(/\D/g, ''))}">📞 ${esc(h.ph)}</a><a class="btn sm primary" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.n + ', ' + h.a + ', Alberta')}" target="_blank" rel="noopener">📍 Directions</a></div></div>`;
+  const here = HP.at, now = Date.now();
+  const list = HOSPITALS.map(h => ({ ...h, d: here ? km([here.lat, here.lon], h.ll) : null, st: openState(h, now) }))
+    .sort((a, b) => (b.st.open - a.st.open) || (here ? a.d - b.d : (a.k === b.k ? 0 : a.k === 'er' ? -1 : 1)));
+  // Go here: the closest place that's open right now (emergency or urgent care, not about to close). Also flag the closest emergency department.
+  const best = here ? list.filter(h => h.st.open && !h.st.soon && !h.kids).sort((a, b) => a.d - b.d)[0] : null;
+  const nearER = here ? list.filter(h => h.k === 'er' && !h.kids).sort((a, b) => a.d - b.d)[0] : null;
+  if (best) list.sort((a, b) => (b === best) - (a === best));   // the one to go to sits at the top
+  const flag = h => h === best ? `<div class="chflag">⭐ Closest open now${h.k === 'uc' ? ': urgent care' : ': emergency'}</div>` : h === nearER ? '<div class="chflag">🚑 Closest emergency department</div>' : '';
+  const row = h => `<div class="chhosp ${h === best ? 'near' : ''} ${h.st.open ? '' : 'shut'}">${flag(h)}
+    <div><b>${esc(h.n)}</b> <span class="tag ${h.k === 'er' ? 'red' : 'amber'}">${h.k === 'er' ? 'Emergency' : 'Urgent care'}</span></div>
+    <div class="small"><b class="${h.st.open ? (h.st.soon ? 'hsoon' : 'hopen') : 'hshut'}">${esc(h.st.txt)}</b>${h.d != null ? ` · <b>${h.d < 10 ? h.d.toFixed(1) : Math.round(h.d)} km</b> away` : ''}</div>
+    <div class="small muted">${esc(h.a)}</div>
+    <div class="row" style="gap:6px;margin-top:6px"><a class="btn sm" href="tel:${esc(h.ph.replace(/\D/g, ''))}">📞 ${esc(h.ph)}</a><a class="btn sm ${h === best ? 'primary' : ''}" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.n + ', ' + h.a + ', Alberta')}" target="_blank" rel="noopener">📍 Directions</a></div></div>`;
   H.app.innerHTML = `<a class="btn full danger" href="tel:911" style="margin-top:12px;font-size:1.15rem;padding:14px">📞 Call 911: life-threatening emergency</a>
-    <p class="small muted" style="margin:8px 2px">Emergency departments are open 24/7. Urgent care is for injuries that aren’t life-threatening. Report every injury to your supervisor.</p>
-    <div class="small" style="margin:4px 2px 8px" id="hpWhere">${here ? `📍 Sorted by distance from where you are now.` : HP.busy ? '📍 Finding where you are…' : '<button class="btn sm" type="button" id="hpFind">📍 Find the closest to me</button>'}</div>
+    <p class="small muted" style="margin:8px 2px">Emergency departments are open 24/7. Urgent care is for injuries that aren’t life-threatening, and some close at night. Not sure? Call Health Link at <a href="tel:811">811</a>. Report every injury to your supervisor.</p>
+    <div class="small" style="margin:4px 2px 8px" id="hpWhere">${here ? `📍 Closest to where you are now, open places first. Times are each place’s usual hours: call ahead if you can.` : HP.busy ? '📍 Finding where you are…' : '<button class="btn sm" type="button" id="hpFind">📍 Find the closest to me</button>'}</div>
     <div class="card" style="padding:0">${list.map(row).join('')}</div>`;
   const f = $('#hpFind', H.app); if (f) f.onclick = locate;
-  if (!here && !HP.busy && !HP.tried) locate();
+  if (!HP.busy && ((!here && !HP.tried) || (here && now - (HP.atMs || 0) > 3 * 6e4))) locate();   // fresh spot each visit (they move around)
 }
 async function locate() { HP.busy = true; HP.tried = true; if (H.view() === 'hosp') showHospitals();
-  const { getGeo } = await import('./common.js'); const g = await getGeo(); HP.busy = false; if (g) HP.at = g; else if (H.view() === 'hosp') { showHospitals(); const w = $('#hpWhere', H.app); if (w) w.insertAdjacentHTML('afterbegin', '<span style="color:#b8323a">Couldn’t get your location (turn on location for the app). </span>'); return; }
+  const { getGeo } = await import('./common.js'); const g = await getGeo(); HP.busy = false; if (g) { HP.at = g; HP.atMs = Date.now(); } else if (H.view() === 'hosp') { showHospitals(); const w = $('#hpWhere', H.app); if (w) w.insertAdjacentHTML('afterbegin', '<span style="color:#b8323a">Couldn’t get your location (turn on location for the app). </span>'); return; }
   if (H.view() === 'hosp') showHospitals(); }
