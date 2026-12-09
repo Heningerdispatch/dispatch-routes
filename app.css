@@ -803,3 +803,10 @@ dialog.cbdlg .db { max-height: calc(90vh - 120px); overflow: auto }
 
 .chhosp.shut { opacity: .65 } .chhosp .hopen { color: var(--ok, #1e7b45) } .chhosp .hsoon { color: #9a6700 } .chhosp .hshut { color: #b8323a }
 html[data-theme=dark] .chhosp.near { background: #3a1d1f } @media (prefers-color-scheme: dark) { html:not([data-theme=light]) .chhosp.near { background: #3a1d1f } }
+
+/* My day: notices to everyone */
+.ntcard .ntc { border: 1px solid var(--line); border-left: 5px solid #1d5fa8; border-radius: 10px; padding: 10px 12px; margin-top: 10px; background: var(--panel) }
+.ntcard .ntc.new { background: #eef4fc } .ntcard .ntc.urgent { border-left-color: #b8323a } .ntcard .ntc.urgent.new { background: #fff1f0 }
+.ntcard .ntt { font-weight: 800; font-size: 1.05rem } .ntcard .ntb { margin-top: 4px; white-space: normal; line-height: 1.4 }
+html[data-theme=dark] .ntcard .ntc.new { background: #18263a } html[data-theme=dark] .ntcard .ntc.urgent.new { background: #3a1d1f }
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) .ntcard .ntc.new { background: #18263a } html:not([data-theme=light]) .ntcard .ntc.urgent.new { background: #3a1d1f } }

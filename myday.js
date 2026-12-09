@@ -7,7 +7,51 @@
 import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
-const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [], known: null };
+const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [], known: null, notes: [], nseen: {}, nKnown: null };
+
+/* ---------- Notices: one message for everyone in the office, at the top of each person's My day ----------
+   meta/notices = { list: [{ id, t, body, urgent, until, by, at }] }   meta/nseen_{personId} = { ids: { noticeId: ms } } (each person taps "Got it") */
+const liveNotes = () => M.notes.filter(n => !n.until || n.until >= today()).sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || b.at - a.at);
+export const newNoticeCount = () => liveNotes().filter(n => !M.nseen[n.id] && n.by !== (X && X.me())).length;
+function noticeForm(n) {
+  X.dialog(n ? 'Edit notice' : '📢 Notice to everyone', `<p class="small muted" style="margin-top:0">Shows at the top of everyone’s My day until they tap “Got it”. You’ll see who has read it.</p>
+    <label>Headline<input id="ntT" value="${esc((n && n.t) || '')}" placeholder="e.g. Office closed Friday Dec 26"></label>
+    <label>Message<textarea id="ntB" rows="5" placeholder="What everyone needs to know">${esc((n && n.body) || '')}</textarea></label>
+    <div class="two"><label>Show until (optional)<input type="date" id="ntU" value="${esc((n && n.until) || '')}"></label>
+      <label class="chk" style="align-self:end"><input type="checkbox" id="ntR" ${n && n.urgent ? 'checked' : ''} style="width:auto"> 🔴 Important (shown in red, at the top)</label></div>`,
+    [...(n ? [{ label: 'Remove', cls: 'danger', two: 'Tap again to remove it for everyone', run: async dd => { await saveNotes(M.notes.filter(x => x.id !== n.id)); dd.close(); } }] : []), { label: 'Cancel' },
+     { label: n ? 'Save' : 'Post to everyone', cls: 'primary', run: async dd => { const t = $('#ntT').value.trim(), body = $('#ntB').value.trim(); if (!t && !body) return toast('Write the notice first', 'bad');
+       const r = { id: (n && n.id) || nid() + nid(), t, body, urgent: $('#ntR').checked, until: $('#ntU').value, by: (n && n.by) || X.me(), at: (n && n.at) || Date.now(), ...(n ? { edited: Date.now() } : {}) };
+       if (await saveNotes(n ? M.notes.map(x => x.id === n.id ? r : x) : [r, ...M.notes].slice(0, 30))) { toast(n ? 'Notice updated' : '📢 Posted to everyone'); dd.close(); } } }]);
+}
+async function saveNotes(list) { try { await X.backend.set('meta/notices', { list }); return true; } catch (e) { toast(errText(e), 'bad'); return false; } }
+async function noticeSeen(id) { const ids = { ...M.nseen, [id]: Date.now() }; M.nseen = ids; X.draw(); try { await X.backend.set('meta/nseen_' + X.me(), { ids }); } catch (e) { toast(errText(e), 'bad'); } }
+async function noticeReaders(n, el) {
+  const ppl = (X.officePeople ? X.officePeople() : []).filter(p => p.id !== n.by); el.textContent = 'Checking…';
+  const got = await Promise.all(ppl.map(p => X.backend.get('meta/nseen_' + p.id).then(d => [p, d && d.ids && d.ids[n.id]]).catch(() => [p, null])));
+  const yes = got.filter(g => g[1]), no = got.filter(g => !g[1]);
+  el.innerHTML = `<b>Read by ${yes.length} of ${got.length}</b>${yes.length ? ': ' + yes.map(([p, ms]) => `✅ ${esc(p.name.split(' ')[0])} <span class="muted">${esc(new Date(ms).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))}</span>`).join(', ') : ''}${no.length ? `<br>Not yet: ${no.map(([p]) => esc(p.name.split(' ')[0])).join(', ')}` : ''}`;
+}
+function noticesHTML() {
+  const live = liveNotes(), me = X.me(), fresh = live.filter(n => !M.nseen[n.id] && n.by !== me), old = live.filter(n => !fresh.includes(n));
+  const when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+  const card = (n, isNew) => `<div class="ntc ${n.urgent ? 'urgent' : ''} ${isNew ? 'new' : ''}">
+    ${n.t ? `<div class="ntt">${n.urgent ? '🔴 ' : ''}${esc(n.t)}</div>` : ''}${n.body ? `<div class="ntb">${esc(n.body).replace(/\n/g, '<br>')}</div>` : ''}
+    <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · ${esc(when(n.at))}${n.until ? ' · showing until ' + esc(dLong(n.until)) : ''}</div>
+    <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}">✓ Got it</button>` : ''}
+      ${n.by === me || X.isOwner() ? `<button class="link small" type="button" data-ntrd="${n.id}">👀 Who has read it</button><button class="link small" type="button" data-nted="${n.id}">✎ Edit / remove</button>` : ''}</div>
+    <div class="small" data-ntrl="${n.id}" style="margin-top:4px"></div></div>`;
+  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3><button class="btn sm" type="button" id="ntAdd">+ Notice to everyone</button></div>
+    ${fresh.map(n => card(n, true)).join('')}
+    ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
+    ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one and it shows here for everyone.</p>' : ''}</div>`;
+}
+function wireNotices(p) {
+  const a = $('#ntAdd', p); if (a) a.onclick = () => noticeForm(null);
+  $$('[data-ntok]', p).forEach(b => b.onclick = () => noticeSeen(b.dataset.ntok));
+  $$('[data-nted]', p).forEach(b => b.onclick = () => noticeForm(M.notes.find(n => n.id === b.dataset.nted)));
+  $$('[data-ntrd]', p).forEach(b => b.onclick = () => { const n = M.notes.find(x => x.id === b.dataset.ntrd), el = $(`[data-ntrl="${b.dataset.ntrd}"]`, p); if (n && el) noticeReaders(n, el); });
+}
 // New tasks from others nobody has tapped "Got it" on yet: a red count on My day, a banner, and a pop-up note when one arrives.
 export const newTaskCount = () => M.inbox.filter(a => !a.done && !a.seenAt).length + [...M.inbox, ...M.given].filter(a => (a.newFor || []).includes(X && X.me())).length;
 // Status and comments on a task someone sent (atasks/{id}): status 'progress', comments [{ by, at, t }], newFor [pid] = who hasn't read the latest.
@@ -54,6 +98,10 @@ export function initMyDay(ctx) {
   ctx.unsubs.push(ctx.backend.watchList('atasks', [['by', '==', ctx.me()]], l => { const before = newTaskCount(), was = new Set(M.given.filter(a => (a.newFor || []).includes(ctx.me())).map(a => a.id + (a.comments || []).length));
     M.given = l; if (M.gLoaded) l.filter(a => (a.newFor || []).includes(ctx.me()) && !was.has(a.id + (a.comments || []).length)).forEach(a => toast(`💬 ${X.pname(a.to).split(' ')[0]} commented on “${a.t}”`)); M.gLoaded = true;
     if (newTaskCount() !== before && !M.typing) ctx.draw(); else re(); }, e => { M.tErr = errText(e); re(); }));
+  ctx.unsubs.push(ctx.backend.watch('meta/notices', d => { const l = (d && d.list) || [];
+    if (M.nKnown) l.filter(n => !M.nKnown.has(n.id) && n.by !== ctx.me()).forEach(n => toast(`📢 Notice from ${X.pname(n.by).split(' ')[0]}: ${n.t || n.body.slice(0, 60)}`));
+    M.notes = l; M.nKnown = new Set(l.map(n => n.id)); if (!M.typing) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watch('meta/nseen_' + ctx.me(), d => { M.nseen = (d && d.ids) || {}; if (ctx.tab() === 'my' && !M.typing) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));
 }
 const mine = () => M.mine || { tasks: [], done: {}, pins: [] };
@@ -115,9 +163,10 @@ export function myDayTab(p) {
   { const dn = mine().done || {}, old = (mine().tasks || []).filter(t => t.freq === 'once' && dn[t.id] === 'once');
     if (M.mine && old.length && !M.filedOld) { M.filedOld = true; saveMine({ tasks: mine().tasks.filter(t => !old.includes(t)), archive: [...old.map(t => ({ ...t, doneAt: dn[t.id + '_at'] ? new Date(dn[t.id + '_at'] + 'T12:00').getTime() : Date.now() })), ...(mine().archive || [])].slice(0, 150) }); return; } }
   const me = X.person() || {}, hr = new Date().getHours(), first = (me.name || '').split(' ')[0];
-  const flags = X.flags(), td = todays(), week = items(today(), addD(today(), 7)).filter(i => !M.off[i.src]), pins = mine().pins || [], tabs = X.tabs();
+  const flags = X.flags().filter(f => f.go !== 'my'), td = todays(), week = items(today(), addD(today(), 7)).filter(i => !M.off[i.src]), pins = mine().pins || [], tabs = X.tabs();
   const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
+  ${noticesHTML()}
   ${disp}
   ${X.alerts ? X.alerts() : ''}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
@@ -151,6 +200,7 @@ export function myDayTab(p) {
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${(pins.length ? pins : X.defaultPins()).map(k => { const t = tabs.find(x => x[0] === k); return t ? `<button class="btn" type="button" data-go="${esc(k)}">${esc(t[1])}</button>` : ''; }).join('')}</div></div>`;
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   if (X.wireAlerts) X.wireAlerts(p);
+  wireNotices(p);
   $('#tkAdd', p).onclick = () => taskForm(null);
   $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
   $$('[data-at]', p).forEach(c => c.onchange = async () => { if (c.checked) { const li = c.closest('li'); if (li) li.classList.add('filing'); toast('✅ Done: filed under Completed'); } try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now(), seenAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });
