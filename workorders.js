@@ -871,7 +871,7 @@ function shopTimeHTML(w, shop) {
     <p class="small muted">Shop time puts the hours on the unit. It doesn’t change anyone’s time clock or pay.</p>`;
 }
 function wireShopTime(d, w) {
-  const st = $('#wtStart', d); if (st) st.onclick = () => startWork(w);
+  const st = $('#wtStart', d); if (st) st.onclick = () => { if (st.disabled) return; st.disabled = true; st.textContent = 'Starting…'; startWork(w).finally(() => { if (document.body.contains(st)) { st.disabled = false; st.textContent = `▶ Start work on unit ${w.unit}`; } }); };
   const sp = $('#wtStop', d); if (sp) sp.onclick = () => { const t = myRun(); if (t) stopFlow(t, () => openWO(w.id)); };
   wireTimePhotos(d);
   $$('[data-wt]', d).forEach(b => b.onclick = () => editTime(W.times.find(t => t.id === b.dataset.wt), w));
@@ -885,8 +885,11 @@ export async function startWork(w, ok) {
 }
 // Shop time on a work order or a maintenance inspection (tg: { woId, inspId?, woNo, assetId, unit, reopen }).
 async function startTimer(tg, ok, done) {
-  // Already running on something else: stop that first (with its photo), then start this.
+  // One tap = one timer. Checking the location can take a few seconds; taps during that wait used to start extra timers.
+  if (W.starting && Date.now() - W.starting < 30000) return toast('Starting your time… one moment');
   const run = myRun();
+  if (run && (tg.inspId ? run.inspId === tg.inspId : !run.inspId && run.woId === tg.woId)) { toast(`Your time on ${run.woNo} is already running`); return done ? done() : null; }
+  // Already running on something else: stop that first (with its photo), then start this.
   if (run && !(ok && ok.stopped)) return stopFlow(run, () => startTimer(tg, { ...(ok || {}), stopped: true }, done), { back: () => openTimeItem(run), why: `To start on ${tg.woNo}, first stop your time on ${run.woNo} (unit ${run.unit}).` });
   // Safeguard: someone on the time clock should be clocked in before starting shop time (it still doesn't change their pay).
   const ck = (() => { try { return clockInfo(); } catch (e) { return {}; } })();
@@ -894,17 +897,20 @@ async function startTimer(tg, ok, done) {
     [{ label: 'Cancel', run: () => tg.reopen() }, { label: 'Start anyway', cls: 'primary', run: () => startTimer(tg, { ...(ok || {}), clockOk: true }, done) }]);
   // Safeguard: is the phone at the shop? If not (more than ~400 m away), they confirm they're working somewhere else; the entry is marked.
   let where = ok && ok.where !== undefined ? ok.where : undefined;
-  if (where === undefined) { toast('Checking your location…'); const g = await getGeo(); const km = g ? kmTo(g.lat, g.lon, YARD.lat, YARD.lon) : null;
+  if (where === undefined) { toast('Checking your location…'); W.starting = Date.now(); let g = null; try { g = await getGeo(); } finally { W.starting = 0; } const km = g ? kmTo(g.lat, g.lon, YARD.lat, YARD.lon) : null;
     where = g ? { lat: g.lat, lon: g.lon, acc: g.acc, km: Math.round(km * 10) / 10, off: km > 0.4 } : { none: true };
     if (where.off) return dlg('You’re not at the shop', `<p>Your phone shows you about <b>${where.km} km</b> from the shop.</p><p>Are you working on unit ${esc(tg.unit)} somewhere else (a job site, roadside)?</p>`,
       [{ label: 'Cancel', run: () => tg.reopen() }, { label: 'Yes, I’m working away from the shop', cls: 'primary', run: () => startTimer(tg, { ...(ok || {}), where }, done) }]); }
   const now = Date.now();
+  // Last check: nothing started meanwhile (another tap, or this person on another phone).
+  if (myRun()) { const r2 = myRun(); toast(`Your time on ${r2.woNo} is already running`); return; }
+  if (W.starting) return; W.starting = now;
   try {
     const id = CX.backend.newId(), t = { woId: tg.woId || '', ...(tg.inspId ? { inspId: tg.inspId } : {}), woNo: tg.woNo, assetId: tg.assetId || '', unit: tg.unit || '', pid: me(), startMs: now, endMs: null, by: me(), at: now, src: 'timer', edits: [], where };
     await CX.backend.set('wotime/' + id, t); W.times = [...W.times.filter(x => x.id !== id), { id, ...t }];
     window.dispatchEvent(new Event('hlwotime'));
-    await done();
-  } catch (e) { toast(errText(e), 'bad'); }
+    W.starting = 0; await done();
+  } catch (e) { toast(errText(e), 'bad'); } finally { W.starting = 0; }
 }
 // Stopping shop time (crew app): a photo of the work is required (Shop Foreman's rule), plus a note on work orders.
 // The photo is kept in wophotos/wt-{timeId}; the time entry gets photo: true.
