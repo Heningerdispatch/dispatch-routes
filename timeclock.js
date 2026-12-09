@@ -3,7 +3,7 @@
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp, docWin } from './common.js';
 
 /* ---------- Settings and dates ---------- */
-export const TIME_DEFAULT = { radius: 250, early: 15, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
+export const TIME_DEFAULT = { radius: 250, early: 15, needStart: false, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 // Settings saved before the 8 a day / 88 a pay period rule kept the old 70 / 80 warnings: move those to 78 / 88.
 export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; return c; };
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
@@ -230,7 +230,7 @@ function drawClock() {
   } else {
     const { okNow, later } = nextStart(now);
     const hint = okNow ? (okNow.ms ? `Start ${t12(okNow.ms)}${okNow.label ? ' · ' + okNow.label : ''}` : okNow.label || '') + ' · at ' + whereTxt(okNow)
-      : later ? `Next start ${t12(later.ms)}${new Date(later.ms).toDateString() !== new Date().toDateString() ? ' ' + day(later.ms) : ''} at ${whereTxt(later)} · clock in from ${t12(later.ms - C.cfg.early * 60e3)}` : 'No start time scheduled';
+      : later ? `Next start ${t12(later.ms)}${new Date(later.ms).toDateString() !== new Date().toDateString() ? ' ' + day(later.ms) : ''} at ${whereTxt(later)} · clock in from ${t12(later.ms - C.cfg.early * 60e3)}` : C.cfg.needStart ? 'No start time scheduled' : 'Clock in when you start work';
     el.innerHTML = `<div class="tc off"><div class="tcl">⏱ <b>Not clocked in</b><div class="small">${esc(hint)}</div></div>
       <div class="row"><button class="btn sm" type="button" id="tcMine">My hours</button>${toBtn}<button class="btn sm primary" type="button" id="tcIn">Clock in</button></div></div>`;
     $('#tcIn').onclick = clockIn;
@@ -417,7 +417,8 @@ async function clockIn() {
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
   const why = [];
   if (!g) why.push('nogps'); else if (!atPlace(g, n)) why.push('far');
-  if (!okNow) why.push(later ? 'early' : 'nosched');
+  // needStart off (Settings): no start time from the office is fine; they clock in when they start. Too early for a set start still asks.
+  if (!okNow && (later || C.cfg.needStart)) why.push(later ? 'early' : 'nosched');
   if ((!C.dev || !C.dev.dev) && isPhone()) CX.backend.set('devices/' + CX.me(), { dev: devId(), label: devLabel(), at: Date.now() }).catch(() => {});   // first clock-in on a phone makes it theirs
   if (wrongPhone()) { why.push('phone'); askPhone(); }
   const others = sharedWith(CX.me()); if (others.length) why.push('shared');
@@ -822,6 +823,7 @@ function settingsHTML() {
   const box = (name, list) => ad.map(a => `<label class="chk"><input type="checkbox" data-${name}="${a.id}" ${list.includes(a.id) ? 'checked' : ''}> ${esc(a.name)}</label>`).join(' ');
   return `<div class="two"><div><label class="f" for="tsR">Clock-in distance (metres from the shop or a site)</label><input id="tsR" type="number" min="50" max="2000" value="${c.radius}"></div>
     <div><label class="f" for="tsE">Earliest clock-in (minutes before start)</label><input id="tsE" type="number" min="0" max="120" value="${c.early}"></div></div>
+    <label class="chk" style="margin-top:6px"><input type="checkbox" id="tsNS" ${c.needStart ? 'checked' : ''} style="width:auto"> Need a start time from the office to clock in <span class="small muted">(off: people with no schedule, shift or dispatch can clock in any time without asking the office; a set start time still stops them clocking in too early)</span></label>
     <label class="f" for="tsRD">Round each shift to</label><select id="tsRD">${[[15, 'Nearest quarter hour (0.25)'], [30, 'Nearest half hour (0.50)'], [0, 'Exact minutes']].map(([v, l]) => `<option value="${v}" ${+c.round === v ? 'selected' : ''}>${l}</option>`).join('')}</select><p class="small muted" style="margin:2px 0 8px">Clock-in and clock-out times are kept exactly as punched. The shift length is rounded once, and those hours are used for overtime, banked time, reports and QuickBooks.</p>
     <label class="f" for="tsOT">Overtime rule</label><select id="tsOT"><option value="period88" ${c.otRule !== 'week44' ? 'selected' : ''}>Over 8 hrs a day or over 88 hrs in the 2-week pay period</option><option value="week44" ${c.otRule === 'week44' ? 'selected' : ''}>Over 8 hrs a day or over 44 hrs a week (Alberta standard)</option></select>
     <p class="small muted" style="margin:2px 0 0">Whichever gives more overtime is paid. The 88-hour rule needs a written 2-week averaging arrangement with each employee (or group).</p>
@@ -863,7 +865,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), needStart: $('#tsNS').checked, otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor };
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
