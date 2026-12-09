@@ -8,7 +8,7 @@ import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initAcct, acctTab, codeTab, billsTab, acctCounts } from './accounting.js';
-import { initMyDay, myDayTab, calTab, newTaskCount } from './myday.js';
+import { initMyDay, myDayTab, calTab, newTaskCount, newTaskForm } from './myday.js';
 import { startLock } from './applock.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
 import { auditDates } from './coraudit.js';
@@ -24,12 +24,12 @@ import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } f
 import { onbFacts } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
-import { poBackHTML, wirePoBack } from './purchasing.js';
-import { startMsgs, msgTab, msgNewReplies } from './messages.js';
+import { poBackHTML, wirePoBack, newPOForm } from './purchasing.js';
+import { startMsgs, msgTab, msgNewReplies, newMessage } from './messages.js';
 import { initWeather, wxTab } from './weather.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset } from './assets.js';
-import { inspTab } from './workorders.js';
+import { inspTab, woToClose } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab } from './inventory.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault } from './workorders.js';
@@ -274,13 +274,48 @@ function drawNowForce() { const ae = document.activeElement; if (ae && ae.blur) 
 const isPhone = () => window.matchMedia && matchMedia('(max-width: 700px)').matches;
 const OSUB = { my: 'Tasks, calendar', snow: 'Live dashboard, dispatch, routes', time: 'Hours, timesheets, time off', contracts: 'Contracts & billing', po: 'Purchase orders, bills, inventory',
   fleet: 'Assets, work orders, pre-use', safety: 'Forms, documents, COR', addr: 'Find a site, open the map', reports: 'Reports, employee list', admin: 'Employees, access, backup' };
+// Phone home: what needs doing first (big rows), quick starts, then the modules.
 function drawOfficeHome(mods, y) {
-  const me = meP() || {}, hr = new Date().getHours();
+  const me = meP() || {}, hr = new Date().getHours(), fl = myFlags();
   app.innerHTML = `<div class="ohome"><div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
-    <div class="chgrid">${mods.map(m => { const b = [...new Set(m.tabs.map(([k]) => badge(baseTab(k))).filter(Boolean))].join('');
-      return `<button type="button" class="chtile${m.k === 'snow' && running().length ? ' hot' : ''}" data-mod="${m.k}"><span class="chi">${m.icon}</span><b>${esc(m.label)}</b><span>${esc(OSUB[m.k] || '')}</span>${b ? `<span>${b}</span>` : ''}</button>`; }).join('')}</div></div>`;
+        <div class="chgrid">${mods.map(m => { const b = [...new Set(m.tabs.map(([k]) => badge(baseTab(k))).filter(Boolean))].join('');
+      return `<button type="button" class="chtile${m.k === 'snow' && running().length ? ' hot' : ''}" data-mod="${m.k}"><span class="chi">${m.icon}</span><b>${esc(m.label)}</b><span>${esc(OSUB[m.k] || '')}</span>${b ? `<span>${b}</span>` : ''}</button>`; }).join('')}</div>
+    <section class="otodo" id="otodo" aria-label="To do now"><h3>To do now</h3>${fl.length ? fl.map(f => `<button type="button" class="otrow ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span><i aria-hidden="true">›</i></button>`).join('')
+      : '<div class="otdone">✓ You’re all caught up</div>'}</section>
+    <section class="oquick" aria-label="Start something">${newOpts().map(([k, ic, l]) => `<button type="button" class="oqbtn" data-new="${k}"><span aria-hidden="true">${ic}</span>${esc(l)}</button>`).join('')}</section>
+</div>${botBar('home')}`;
   $$('[data-mod]', app).forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.ohome = false; S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
-  window.scrollTo(0, y);
+  $$('.otrow[data-go]', app).forEach(b => b.onclick = () => { const t = b.dataset.go; S.ohome = false; S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); });
+  wireBot(); window.scrollTo(0, y);
+}
+// ＋ New: the things people start most from a phone.
+function newOpts() {
+  return [...(modOk('po') ? [['po', '🧾', 'New PO']] : []), ...(modOk('assets') ? [['wo', '🔧', 'Work order']] : []), ['msg', '💬', 'Message'], ['task', '✅', 'Task']];
+}
+function startNew(k) {
+  const go = t => { S.ohome = false; S.tab = t; lsSet('dr-admin-tab', t); drawNow(); };
+  if (k === 'po') { go('po'); setTimeout(() => newPOForm(), 50); }
+  else if (k === 'wo') { go('wo'); setTimeout(() => newWOForm(), 50); }
+  else if (k === 'msg') { go('msgs'); setTimeout(() => newMessage(), 50); }
+  else if (k === 'task') { go('my'); setTimeout(() => newTaskForm(), 50); }
+}
+// Phone bottom bar: Home (with how many things need you), ＋ New, Messages.
+function botBar(on) {
+  if (!isPhone()) return '';
+  const n = myFlags().reduce((a, f) => a + (+f.n || 0), 0), m = msgNewReplies() || 0;
+  return `<nav class="obot noprint" aria-label="Quick">
+    <button type="button" data-bot="home" aria-current="${on === 'home'}"><span aria-hidden="true">🏠</span>Home${n ? `<em>${n > 99 ? '99+' : n}</em>` : ''}</button>
+    <button type="button" data-bot="new"><span aria-hidden="true">＋</span>New</button>
+    <button type="button" data-bot="msgs" aria-current="${on === 'msgs'}"><span aria-hidden="true">💬</span>Messages${m ? `<em>${m}</em>` : ''}</button></nav>`;
+}
+function wireBot() {
+  document.body.classList.toggle('hasbot', !!$('.obot', app));
+  $$('[data-new]', app).forEach(b => b.onclick = () => startNew(b.dataset.new));
+  $$('[data-bot]', app).forEach(b => b.onclick = () => { const k = b.dataset.bot;
+    if (k === 'home') { if (S.ohome && isPhone() && $('#otodo')) return $('#otodo').scrollIntoView({ behavior: 'smooth', block: 'start' }); S.ohome = true; S.ohomeTab = S.tab; window.scrollTo(0, 0); drawNow(); }
+    else if (k === 'msgs') { S.ohome = false; S.tab = 'msgs'; lsSet('dr-admin-tab', 'msgs'); window.scrollTo(0, 0); drawNow(); }
+    else { const d = dialog('Start something', `<div class="onewgrid">${newOpts().map(([k2, ic, l]) => `<button type="button" class="oqbtn" data-nw="${k2}"><span aria-hidden="true">${ic}</span>${esc(l)}</button>`).join('')}</div>`, [{ label: 'Cancel' }]);
+      $$('[data-nw]', d).forEach(x => x.onclick = () => { d.close(); startNew(x.dataset.nw); }); } });
 }
 function drawNow() {
   if (!S.ident || S.busy) return;
@@ -294,6 +329,7 @@ function drawNow() {
   if (phone && S.ohome) return drawOfficeHome(mods, y);
   app.innerHTML = `<div class="oshell${phone ? ' ophone' : ''}"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
     <div class="omain">${phone ? `<div class="ohomebar noprint"><button class="btn sm" type="button" data-ohome>‹ Home</button><b>${mod.icon} ${esc(mod.label)}</b></div>` : ''}<nav class="otabs noprint" role="tablist"${phone && mod.tabs.length < 2 ? ' hidden' : ''}>${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? `<div class="banner warn noprint" style="margin:8px 0">👀 <b>${lvl(tabMod(S.tab)) === 'approve' ? 'Approve only.' : 'View only.'}</b> ${lvl(tabMod(S.tab)) === 'approve' ? 'You can see everything here and give your OK on timesheets, but not change hours, absences or settings.' : viewLvl(tabMod(S.tab)) ? 'You can see everything here, but not change it. Ask the Owner if you need to.' : 'You can look around this module, but nothing you change here will save yet.'}</div>` : ''}<div id="pane"></div></div></div>`;
+  if (phone) { app.insertAdjacentHTML('beforeend', botBar(S.tab === 'msgs' ? 'msgs' : '')); wireBot(); }
   const oh = $('[data-ohome]'); if (oh) oh.onclick = () => { S.ohome = true; S.ohomeTab = S.tab; window.scrollTo(0, 0); drawNow(); };
   $$('[data-mod]').forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
@@ -3581,12 +3617,14 @@ function myPins() {
 function myFlags() {
   const out = [], add = (n, label, go, color) => { if (n) out.push({ n, label, go, color }); };
   add(msgNewReplies(), 'New replies to your messages', 'msgs', 'blue');
+  if (modOk('dispatch')) add((S.crewTk || []).length, 'Crew field tickets to check', 'events', 'amber');
   if (running().length) add(running().length, `Snow event${running().length > 1 ? 's' : ''} running`, 'dash', 'blue');
   if (modOk('time')) { const t = timeFlags(); if (t) { add(t.review, 'Time clock items to review', 'time', 'amber'); add(t.lreq, 'Time-off requests', 'time:off', 'amber'); add(t.stale, 'Clocked in over 14 hours', 'time', 'red'); } }
   if (modOk('po')) { add(poBadge(), 'POs waiting for your approval', 'po', 'amber'); add(poBackMine(), 'POs accounting sent back to you', 'po', 'red'); if (poCanBooks()) { const c = acctCounts(); add(c.code, 'POs waiting for coding review', 'pocode', 'amber'); add(c.bills, 'Bills to enter in QuickBooks', 'pobills', 'amber'); } const g = groupOf(S.gcfg || groupsCfg(null), meP());
     if (g.poBooks) add(allPOs().filter(p => p.status === 'received' && p.pay !== 'card').length, 'Bills to enter in QuickBooks', 'poacct', 'amber'); }
   if (modOk('assets')) { add(allWOs().filter(w => w.status === 'new' && w.src === 'report' && (w.notify || []).includes(S.me) && w.where === 'field').length, 'Field repair requests sent to you', 'wo', 'red'); add(allWOs().filter(w => w.status === 'new' && w.src === 'report' && (w.notify || []).includes(S.me) && w.where !== 'field').length, 'Repair requests sent to you', 'wo', 'amber');
     add(allWOs().filter(w => w.status === 'new').length, 'New work orders', 'wo', 'amber');
+    add(woToClose(), 'Work orders to check & close', 'wo', 'amber');
     add(assetList().filter(a => a.active !== false && /non operational/i.test(a.status || '')).length, 'Units out of service', 'fdash', 'red'); }
   if (modOk('sforms')) { add(safetyAlerts(), 'Safety items overdue or due', 'sdash', 'red'); }
   return out;

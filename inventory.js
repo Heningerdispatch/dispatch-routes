@@ -6,6 +6,7 @@
 import { $, $$, esc, t12, day, toast, errText, twoTap } from './common.js';
 import { assetList, assetLabel, assetByUnit } from './assets.js';
 import { unitPick, wirePick } from './unitpick.js';
+import { scanCode } from './scan.js';
 const assetById = id => assetList().find(a => a.id === id) || null;
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
 
@@ -19,6 +20,11 @@ const uomPer = it => { const u = uomOf(it), m = UOMS.find(x => x[0] === u); retu
 const UOM_DEF = { 'Oils & fluids': 'litre', 'Ice melt & sand': 'bag' };
 const uomSel = (id, sel) => { const v = uomOf({ uom: sel }), known = UOMS.some(x => x[0] === v);
   return `<select id="${id}">${UOMS.map(([k, sh]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${k === 'litre' ? 'litres (L)' : k === 'each' ? 'each (ea)' : k}</option>`).join('')}${known ? '' : `<option value="${esc(v)}" selected>${esc(v)}</option>`}</select>`; };
+// Barcodes and supplier SKUs on an item (several allowed). Lookups check the part # too, so the same item is never made twice.
+const codesOf = x => [...(x.codes || []), x.partNo].filter(Boolean).map(c => String(c).trim().toUpperCase());
+export const findByCode = code => { const c = String(code || '').trim().toUpperCase(); return c ? invItems().find(x => codesOf(x).includes(c)) : null; };
+const addCode = async (it, code) => { const c = String(code || '').trim(); if (!c || codesOf(it).includes(c.toUpperCase())) return; const codes = [...(it.codes || []), c];
+  await I.ctx.backend.update('inv/' + it.id, { codes }); I.items = I.items.map(x => x.id === it.id ? { ...x, codes } : x); };
 export const INV_CATS = ['Tires', 'Filters', 'Oils & fluids', 'Blades & cutting edges', 'Parts', 'Ice melt & sand', 'Shop supplies', 'Other'];
 const guessCat = t => { t = String(t || '').toLowerCase(); return /tire|tyre/.test(t) ? 'Tires' : /filter/.test(t) ? 'Filters' : /oil|fluid|grease|coolant|antifreeze|def\b|hydraulic/.test(t) ? 'Oils & fluids' : /blade|edge|tine|chain/.test(t) ? 'Blades & cutting edges' : /salt|ice ?melt|sand|grit/.test(t) ? 'Ice melt & sand' : /glove|rag|shop|towel|cleaner/.test(t) ? 'Shop supplies' : 'Parts'; };
 const LOCS = ['Shop', 'Yard', 'Sand yard', 'Truck'];
@@ -71,13 +77,13 @@ async function move(item, kind, q, extra = {}) {
 /* ---------- Office: Purchasing → Inventory ---------- */
 export function invTab(p) {
   const all = invItems(), low = lowStock(), w = I.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = all.filter(x => (!I.cat || (x.cat || 'Other') === I.cat) && w.every(t => [x.name, x.partNo, x.cat, x.loc, x.vendor].join(' ').toLowerCase().includes(t)));
+  const list = all.filter(x => (!I.cat || (x.cat || 'Other') === I.cat) && w.every(t => [x.name, x.partNo, x.brand, x.cat, x.loc, x.vendor, ...(x.codes || [])].join(' ').toLowerCase().includes(t)));
   const value = all.reduce((s, x) => s + Math.max(0, +x.qty || 0) * (+x.cost || 0), 0);
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Inventory</h2>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="ivIn" type="button">📥 Receive</button><button class="btn" id="ivOut" type="button">📤 Take out</button><button class="btn" id="ivCount" type="button">🔢 Count</button><button class="btn" id="ivRep" type="button">🖨 Reports</button><button class="btn primary" id="ivAdd" type="button">+ Add item</button></div></div>
     <div class="astiles" style="margin-top:10px"><div class="astile"><b>${all.length}</b><span>Items</span></div><button type="button" class="astile ${low.length ? 'on' : ''}" id="ivLow"><b>${low.length}</b><span>At or below minimum</span></button><div class="astile"><b>${money(value)}</b><span>Value on hand (avg cost)</span></div></div>
     <p class="small muted" style="margin:6px 0 0">Parts are still expensed when bought. This keeps count of what’s on the shelf and which unit or job used it.</p></div>
-    <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><input id="ivQ" type="search" placeholder="🔍 Part #, name, location, vendor" value="${esc(I.q)}" style="flex:1 1 200px;width:auto">
+    <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><input id="ivQ" type="search" placeholder="🔍 Part #, name, barcode, location, vendor" value="${esc(I.q)}" style="flex:1 1 200px;width:auto"><button class="btn" id="ivScan" type="button">📷 Scan</button>
       <select id="ivC" style="width:auto"><option value="">All categories</option>${INV_CATS.map(c => `<option ${c === I.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
     ${list.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Part #</th><th>Item</th><th>Location</th><th style="text-align:right">On hand</th><th style="text-align:right">Min</th><th style="text-align:right">Avg cost</th><th style="text-align:right">Value</th></tr></thead><tbody>
       ${list.map(x => `<tr data-iv="${x.id}" style="cursor:pointer"><td>${esc(x.partNo || '')}</td><td><b>${esc(x.name)}</b><div class="small muted">${esc(x.cat || '')}</div></td><td>${esc(x.loc || '')}</td>
@@ -86,6 +92,10 @@ export function invTab(p) {
     <div class="card"><h3 style="margin-top:0">Latest movements</h3>${txTable(I.tx.slice().sort((a, b) => b.at - a.at).slice(0, 25), true)}</div>
     ${I.ctx.owner && I.ctx.owner() && (I.items.length || I.tx.length) ? '<p style="text-align:right"><button class="btn sm danger" id="ivWipe" type="button">Clear all inventory and start over</button></p>' : ''}`;
   $('#ivAdd', p).onclick = () => itemForm(null);
+  $('#ivScan', p).onclick = async () => { const c = await scanCode('Find an item'); if (!c) return; const it = findByCode(c);
+    if (it) return itemView(it.id);
+    dlg('Not in inventory yet', `<p>No item has the code <b>${esc(c)}</b>.</p><p class="small muted">If it’s something you already stock under another name, open that item, tap ✎ Edit and add this code to it. Otherwise add it as a new item.</p>`,
+      [{ label: 'Close' }, { label: '＋ New item with this code', cls: 'primary', run: () => itemForm(null, null, { codes: [c] }) }]); };
   if ($('#ivWipe', p)) $('#ivWipe', p).onclick = () => dlg('Clear all inventory?', `<p>This deletes <b>all ${I.items.length} items</b> and <b>all ${I.tx.length} movements</b> for good, including parts put on work orders (they come off those work orders).</p>
     <p class="small muted">Received POs that were put into stock can be put in again. Nothing else changes: POs, work orders and assets stay.</p><label class="f" for="ivWc">Type CLEAR to confirm</label><input id="ivWc" autocomplete="off">`,
     [{ label: 'Cancel' }, { label: 'Clear all', cls: 'danger', run: async d => { if ($('#ivWc').value.trim().toUpperCase() !== 'CLEAR') return toast('Type CLEAR to confirm', 'bad'); d.close(); await delItems(I.items.slice(), true); } }]);
@@ -112,25 +122,31 @@ function lowView() {
 export function itemView(id) {
   const x = I.items.find(y => y.id === id); if (!x) return;
   const L = I.tx.filter(t => t.itemId === id).sort((a, b) => b.at - a.at).slice(0, 60);
-  dlg(x.name, `<p class="small muted" style="margin-top:0">${esc([x.partNo, x.cat, x.loc, x.vendor && 'from ' + x.vendor].filter(Boolean).join(' · '))}</p>
+  dlg(x.name, `<p class="small muted" style="margin-top:0">${esc([x.brand, x.partNo, x.cat, x.loc, x.vendor && 'from ' + x.vendor, x.pack > 1 && `packs of ${num(x.pack)} ${uomShort(x)}`].filter(Boolean).join(' · '))}${(x.codes || []).length ? `<br>Codes: ${x.codes.map(esc).join(', ')}` : ''}</p>
     <div class="astiles"><div class="astile"><b>${num(x.qty)}</b><span>${esc(uomShort(x))} on hand</span></div><div class="astile"><b>${x.min ? num(x.min) : '–'}</b><span>Minimum</span></div><div class="astile"><b>${money(x.cost)}</b><span>Average cost</span></div></div>
     <h3>History</h3>${txTable(L, false)}`,
     [{ label: 'Close' }, ...(I.ctx.canDelete && I.ctx.canDelete() ? [{ label: '🗑 Delete', cls: 'danger', two: 'Tap again: deletes the item and all its movements', run: () => delItems([x]) }] : []), { label: '✎ Edit', run: () => itemForm(x) }, { label: '🔢 Count', run: () => countOne(x) }, { label: '📤 Take out', run: () => useForm({ itemId: x.id }) }, { label: '📥 Receive', cls: 'primary', run: () => receiveForm({ itemId: x.id }) }]);
 }
-function itemForm(x, after) {
-  const isNew = !x; x = x || { uom: 'each', loc: 'Shop', cat: 'Parts', min: '' };
+function itemForm(x, after, pre) {
+  const isNew = !x; x = x || { uom: 'each', loc: 'Shop', cat: 'Parts', min: '', ...(pre || {}) };
   dlg(isNew ? 'Add an inventory item' : 'Edit ' + x.name, `<label class="f" for="ifN">Item</label><input id="ifN" value="${esc(x.name || '')}" placeholder="e.g. Tire LT275/70R18">
     <div class="two"><div><label class="f" for="ifP">Part # <span class="small muted">(optional)</span></label><input id="ifP" value="${esc(x.partNo || '')}"></div>
       <div><label class="f" for="ifC">Category</label><select id="ifC">${INV_CATS.map(c => `<option ${c === x.cat ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>
       <div><label class="f" for="ifU">Unit of measure</label>${uomSel('ifU', x.uom || 'each')}</div>
       <div><label class="f" for="ifL">Kept at</label><input id="ifL" list="ifLL" value="${esc(x.loc || '')}"><datalist id="ifLL">${LOCS.map(u => `<option value="${u}">`).join('')}</datalist></div>
       <div><label class="f" for="ifM">Minimum to keep <span class="small muted">(low-stock alert)</span></label><input id="ifM" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.min ?? '')}"></div>
-      <div><label class="f" for="ifV">Usual vendor</label><input id="ifV" value="${esc(x.vendor || '')}"></div></div>
+      <div><label class="f" for="ifV">Usual vendor</label><input id="ifV" value="${esc(x.vendor || '')}"></div>
+      <div><label class="f" for="ifB">Brand <span class="small muted">(optional)</span></label><input id="ifB" value="${esc(x.brand || '')}"></div>
+      <div><label class="f" for="ifK2">Comes in packs of <span class="small muted">(e.g. a drum = 208, a box = 100)</span></label><input id="ifK2" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.pack ?? '')}" placeholder="1"></div></div>
+    <label class="f" for="ifCodes">Barcodes and supplier SKUs <span class="small muted">(one per line)</span></label><textarea id="ifCodes" rows="2" placeholder="Scan or type: 0 12345 67890 5, NAPA 1515">${esc((x.codes || []).join('\n'))}</textarea>
+    <button class="btn sm" type="button" id="ifScan">📷 Scan a barcode into this item</button>
     ${isNew ? `<div class="two"><div><label class="f" for="ifQ">On hand now <span class="small muted" data-uq></span></label><input id="ifQ" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div><div><label class="f" for="ifK">Cost <span data-up>each</span></label><input id="ifK" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></div></div>` : ''}`,
     [{ label: 'Cancel', run: d => { d.close(); if (after) after(null); } }, ...(isNew || !(I.ctx.canDelete && I.ctx.canDelete()) ? [] : [{ label: 'Remove item', cls: 'danger', two: 'Tap again to remove it from the list', run: async d => { await I.ctx.backend.update('inv/' + x.id, { active: false }); toast('Removed'); d.close(); } }]),
       { label: 'Save', cls: 'primary', run: async d => {
         const name = $('#ifN').value.trim(); if (!name) return toast('Name the item', 'bad');
-        const data = { name, partNo: $('#ifP').value.trim(), cat: $('#ifC').value, uom: $('#ifU').value || 'each', loc: $('#ifL').value.trim(), min: $('#ifM').value === '' ? null : +$('#ifM').value, vendor: $('#ifV').value.trim() };
+        const data = { name, partNo: $('#ifP').value.trim(), cat: $('#ifC').value, uom: $('#ifU').value || 'each', loc: $('#ifL').value.trim(), min: $('#ifM').value === '' ? null : +$('#ifM').value, vendor: $('#ifV').value.trim(),
+          brand: $('#ifB').value.trim(), pack: +$('#ifK2').value > 0 ? +$('#ifK2').value : null, codes: [...new Set($('#ifCodes').value.split(/\n|,/).map(c => c.trim()).filter(Boolean))] };
+        const dup = data.codes.map(c => findByCode(c)).find(o => o && o.id !== x.id); if (dup) return toast(`That code is already on “${dup.name}”`, 'bad');
         try {
           if (isNew) { const id = I.ctx.backend.newId(), q = +$('#ifQ').value || 0, c = +$('#ifK').value || 0, it = { ...data, qty: 0, cost: c, active: true, by: me(), at: Date.now() };
             await I.ctx.backend.set('inv/' + id, it); const full = { id, ...it }; I.items = [...I.items, full];
@@ -141,6 +157,8 @@ function itemForm(x, after) {
   // Labels follow the unit; a new item in Oils & fluids starts in litres (Ice melt & sand in bags).
   let touched = !isNew; const lab = () => { const u = { uom: $('#ifU').value }; $$('[data-uq]').forEach(e => { e.textContent = '(' + uomShort(u) + ')'; }); $$('[data-up]').forEach(e => { e.textContent = 'per ' + uomPer(u); }); };
   $('#ifU').onchange = () => { touched = true; lab(); };
+  $('#ifScan').onclick = async () => { const c = await scanCode('Scan this item’s barcode'); if (!c) return; const o = findByCode(c); if (o && o.id !== x.id) return toast(`That code is already on “${o.name}”`, 'bad');
+    const t = $('#ifCodes'); if (!t.value.split(/\n|,/).map(v => v.trim().toUpperCase()).includes(c.toUpperCase())) t.value = (t.value.trim() ? t.value.trim() + '\n' : '') + c; toast('Code added: tap Save'); };
   $('#ifC').onchange = () => { if (!touched) { $('#ifU').value = UOM_DEF[$('#ifC').value] || 'each'; lab(); } };
   lab();
 }
@@ -161,7 +179,7 @@ function receiveForm(pre = {}) {
 export function useForm(pre = {}, back) {
   const fromWO = !!pre.woId;
   dlg('📤 Take parts from stock', `${fromWO ? `<p class="small muted" style="margin-top:0">For ${esc(pre.woNo)} · unit ${esc(pre.unit || '')}</p>` : ''}
-    <label class="f" for="usI">Item</label><select id="usI">${itemOpts(pre.itemId, false)}</select><div class="small muted" id="usH"></div>
+    <label class="f" for="usI">Item</label><div class="row" style="gap:6px;flex-wrap:nowrap"><select id="usI" style="flex:1">${itemOpts(pre.itemId, false)}</select><button class="btn" type="button" id="usScan" aria-label="Scan the item's barcode">📷</button></div><div class="small muted" id="usH"></div>
     <label class="f" for="usQ">Quantity <span class="small muted" data-uq></span></label><input id="usQ" type="number" inputmode="decimal" min="0" step="any">
     ${fromWO ? '' : `<label class="f" for="usW">Work order <span class="small muted">(optional: puts the part on that work order and its unit)</span></label><select id="usW"><option value="">Loading work orders…</option></select>
       <label class="f">For unit <span class="small muted">(tap a category, or search)</span></label>${unitPick('usU', pre.assetId ? (assetById(pre.assetId) || {}).unit : '')}
@@ -175,6 +193,8 @@ export function useForm(pre = {}, back) {
       if (q > (+it.qty || 0)) { if (!d._over) { d._over = 1; return toast(`Only ${num(it.qty)} ${uomShort(it)} on hand. Tap Take out again if the count is wrong and you really have them.`, 'bad'); } }
       try { await move(it, 'use', q, { assetId: a ? a.id : '', unit: a ? a.unit : (wo ? wo.unit || '' : pre.unit || ''), woId: wo ? wo.id : pre.woId || '', woNo: wo ? wo.no : pre.woNo || '', job, note: $('#usN').value.trim() });
         toast(`${num(q)} ${uomShort(it)} of ${it.name} taken out`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  $('#usScan').onclick = async () => { const c = await scanCode('Scan the part'); if (!c) return; const it = findByCode(c); if (!it) return toast(`No item has the code ${c}. Add it in Inventory first.`, 'bad');
+    $('#usI').value = it.id; $('#usI').dispatchEvent(new Event('change')); $('#usQ').focus(); };
   let wos = [];
   if (!fromWO) { wirePick('usU');
     // Open work orders, newest first; picking one fills in its unit.
@@ -219,32 +239,49 @@ function countForm() {
   $('#cnPrint').onclick = () => printList(true);
 }
 /* ---------- From a purchase order: put the received lines into stock ---------- */
+// Receive into stock: for each line of a received PO, which stock item it is (scan, pick, or a new one), how many came and how many
+// each one holds (1 drum × 208 L, 2 boxes × 100 screws). Cost per unit = the line's share of the receipt before GST ÷ what went on the shelf.
+// Lines left on "Used now" stay charged to the PO's unit / job, as before.
 export function poToStock(po, back) {
   const lines = (po.lines && po.lines.length ? po.lines : [{ desc: po.desc || po.vendor || '', qty: 1, price: po.amt || 0 }]).map(l => ({ ...l }));
   const done = I.tx.filter(t => t.poId === po.id && t.kind === 'in');
-  // What the line cost in all; the stock cost each = that ÷ how many go on the shelf (a $2,919.59 barrel in as 208 L = $14.04 a litre).
-  const lineTot = l => (+l.qty || 1) * (+l.price || 0);
-  dlg(`📦 ${po.no} into inventory`, `${done.length ? `<div class="banner warn small">Already put in: ${done.map(t => `${num(t.qty)} ${esc(uomShort(t.uom ? t : I.items.find(y => y.id === t.itemId) || {}))} ${esc(t.item)}`).join(', ')}</div>` : ''}
-    <p class="small muted" style="margin-top:0">For each line, pick the stock item (or make a new one) and how many go on the shelf. Leave a line on “Not for stock” if it was used right away.</p>
-    ${lines.map((l, i) => `<div class="card" style="padding:10px;margin:6px 0"><b>${esc(l.desc || 'Line ' + (i + 1))}</b> <span class="small muted">${esc(l.qty ?? '')} × ${money(l.price)} = ${money(lineTot(l))}</span>
-      <div class="two" style="margin-top:6px"><div><select data-pl="${i}"><option value="">Not for stock</option><option value="__new">＋ New item: ${esc((l.desc || '').slice(0, 40))}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select></div>
-      <div><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty ?? '')}" placeholder="How many on the shelf"><div class="small muted" data-pc="${i}"></div></div></div>
-      <div data-puw="${i}" hidden style="margin-top:6px"><label class="small">New item counted in ${uomSel('pu' + i, UOM_DEF[guessCat(l.desc)] || 'each')}</label></div></div>`).join('')}
+  const lineTot0 = l => (+l.qty || 1) * (+l.price || 0), sum0 = lines.reduce((a, l) => a + lineTot0(l), 0);
+  // The receipt's final amount (with GST) brought back to before GST, shared over the lines like the PO was.
+  const g = po.gstMode || (po.gst === false ? 'none' : 'in'), recvPre = po.recv && po.recv.amount != null ? (g === 'none' ? +po.recv.amount : +po.recv.amount / 1.05) : null;
+  const lineTot = l => recvPre != null && sum0 ? lineTot0(l) * recvPre / sum0 : lineTot0(l);
+  const codes = {};   // barcodes scanned for lines that become new items
+  const d = dlg(`📦 Receive into stock · ${po.no}`, `${done.length ? `<div class="banner warn small">Already received into stock: ${done.map(t => `${num(t.qty)} ${esc(uomShort(t.uom ? t : I.items.find(y => y.id === t.itemId) || {}))} ${esc(t.item)}`).join(', ')}</div>` : ''}
+    <p class="small muted" style="margin-top:0">For each line: scan or pick the stock item (or make a new one), then how many came and how much each holds. Leave a line on <b>Used now</b> if it didn’t go on the shelf.${recvPre != null ? ` Costs use the receipt: ${money(recvPre)} before GST.` : ''}</p>
+    ${lines.map((l, i) => `<div class="card rcline" style="padding:12px;margin:8px 0"><b>${esc(l.desc || 'Line ' + (i + 1))}</b> <span class="small muted">${money(lineTot(l))} before GST</span>
+      <div class="row" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><select data-pl="${i}" style="flex:1"><option value="">Used now (not for stock)</option><option value="__new">＋ New item: ${esc((l.desc || '').slice(0, 40))}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select>
+        <button class="btn" type="button" data-ps="${i}" aria-label="Scan the barcode">📷</button></div>
+      <div data-pw="${i}" hidden><div class="two" style="margin-top:8px"><div><label class="f">How many came</label><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty || 1)}"></div>
+        <div><label class="f">Each one holds <span class="small muted" data-pu2="${i}"></span></label><input data-ph="${i}" type="number" inputmode="decimal" min="0" step="any" value="1"></div></div>
+        <div data-puw="${i}" hidden style="margin-top:6px"><label class="f">New item counted in</label>${uomSel('pu' + i, UOM_DEF[guessCat(l.desc)] || 'each')}</div>
+        <div class="rcsum" data-pc="${i}"></div></div></div>`).join('')}
     ${po.woId ? `<label class="chk" style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="ptWo" checked style="width:auto"> <span>Take ${esc(po.no)} off ${esc(po.woNo || 'its work order')}: it’s going into stock, so the work order only gets what’s taken out for it (no double counting).</span></label>` : ''}`,
-    [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Put into stock', cls: 'primary', run: async d => { let n = 0;
-      try { for (let i = 0; i < lines.length; i++) { const v = $(`[data-pl="${i}"]`, d).value, q = +$(`[data-pq="${i}"]`, d).value; if (!v || !(q > 0)) continue; const l = lines[i];
+    [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Receive into stock', cls: 'primary', run: async d => { let n = 0;
+      try { for (let i = 0; i < lines.length; i++) { const v = $(`[data-pl="${i}"]`, d).value, sh = shelf(i); if (!v || !(sh > 0)) continue; const l = lines[i], holds = +$(`[data-ph="${i}"]`, d).value || 1;
           let it = I.items.find(x => x.id === v);
-          if (v === '__new') { const id = I.ctx.backend.newId(), nw = { name: l.desc || 'Item', partNo: '', cat: guessCat(l.desc), uom: ($('#pu' + i, d) || {}).value || 'each', loc: 'Shop', min: null, vendor: po.vendor || '', qty: 0, cost: lineTot(l) / q, active: true, by: me(), at: Date.now() };
+          if (v === '__new') { const id = I.ctx.backend.newId(), nw = { name: l.desc || 'Item', partNo: '', cat: guessCat(l.desc), uom: ($('#pu' + i, d) || {}).value || 'each', loc: 'Shop', min: null, vendor: po.vendor || '', qty: 0, cost: lineTot(l) / sh, pack: holds > 1 ? holds : null, codes: codes[i] ? [codes[i]] : [], active: true, by: me(), at: Date.now() };
             await I.ctx.backend.set('inv/' + id, nw); it = { id, ...nw }; I.items = [...I.items, it]; }
-          await move(it, 'in', q, { cost: lineTot(l) ? lineTot(l) / q : +it.cost || 0, poId: po.id, poNo: po.no }); n++; }
-        if (!n) return toast('Pick at least one line to put into stock', 'bad');
+          else { if (codes[i]) await addCode(it, codes[i]); if (holds > 1 && +it.pack !== holds) { await I.ctx.backend.update('inv/' + it.id, { pack: holds }); it = { ...it, pack: holds }; } }
+          await move(it, 'in', sh, { cost: lineTot(l) ? lineTot(l) / sh : +it.cost || 0, poId: po.id, poNo: po.no, note: holds > 1 ? `${num(+$(`[data-pq="${i}"]`, d).value)} × ${num(holds)} ${uomShort(it)}` : undefined }); n++; }
+        if (!n) return toast('Pick at least one line to receive into stock', 'bad');
         const off = po.woId && $('#ptWo', d) && $('#ptWo', d).checked;
-        try { await I.ctx.backend.update('pos/' + po.id, { invAt: Date.now(), ...(off ? { woId: null, woNo: null, log: [...(po.log || []), { by: me(), at: Date.now(), what: `Put into stock; taken off ${po.woNo || 'the work order'}` }] } : {}) }); } catch (e) {}
-        toast(`${n} line${n > 1 ? 's' : ''} put into stock`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
-  const pc = i => { const q = +$(`[data-pq="${i}"]`).value, sel = $(`[data-pl="${i}"]`), el = $(`[data-pc="${i}"]`); if (!el) return; const it = sel.value === '__new' ? { uom: ($('#pu' + i) || {}).value } : I.items.find(x => x.id === sel.value);
-    el.textContent = sel.value && q > 0 && lineTot(lines[i]) ? `= ${money(lineTot(lines[i]) / q)} per ${it ? uomShort(it) : 'each'}` : ''; };
-  $$('[data-pl]').forEach(sel => sel.onchange = () => { const w = $(`[data-puw="${sel.dataset.pl}"]`); if (w) w.hidden = sel.value !== '__new'; pc(sel.dataset.pl); });
-  $$('[data-pq]').forEach(x => x.oninput = () => pc(x.dataset.pq)); lines.forEach((_, i) => { const u = $('#pu' + i); if (u) u.addEventListener('change', () => pc(i)); });
+        try { await I.ctx.backend.update('pos/' + po.id, { invAt: Date.now(), ...(off ? { woId: null, woNo: null, log: [...(po.log || []), { by: me(), at: Date.now(), what: `Received into stock; taken off ${po.woNo || 'the work order'}` }] } : {}) }); } catch (e) {}
+        toast(`${n} line${n > 1 ? 's' : ''} received into stock`); (d.close(), back && back()); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  const shelf = i => (+$(`[data-pq="${i}"]`, d).value || 0) * (+$(`[data-ph="${i}"]`, d).value || 0);
+  const itOf = i => { const v = $(`[data-pl="${i}"]`, d).value; return v === '__new' ? { uom: ($('#pu' + i, d) || {}).value } : I.items.find(x => x.id === v); };
+  const pc = i => { const it = itOf(i), sh = shelf(i), el = $(`[data-pc="${i}"]`, d), u = it ? uomShort(it) : 'each'; $(`[data-pu2="${i}"]`, d).textContent = `(${u})`;
+    el.innerHTML = it && sh > 0 ? `On the shelf: <b>${num(sh)} ${esc(u)}</b>${lineTot(lines[i]) ? ` · <b>${money(lineTot(lines[i]) / sh)}</b> per ${esc(u)}` : ''}${codes[i] ? ` · code ${esc(codes[i])}` : ''}` : ''; };
+  const sel = i => { const v = $(`[data-pl="${i}"]`, d).value, it = I.items.find(x => x.id === v);
+    $(`[data-pw="${i}"]`, d).hidden = !v; $(`[data-puw="${i}"]`, d).hidden = v !== '__new'; if (it && +it.pack > 1) $(`[data-ph="${i}"]`, d).value = it.pack; pc(i); };
+  $$('[data-pl]', d).forEach(x => x.onchange = () => sel(+x.dataset.pl));
+  $$('[data-pq],[data-ph]', d).forEach(x => x.oninput = () => pc(+(x.dataset.pq ?? x.dataset.ph)));
+  lines.forEach((_, i) => { const u = $('#pu' + i, d); if (u) u.addEventListener('change', () => pc(i)); });
+  $$('[data-ps]', d).forEach(b => b.onclick = async () => { const i = +b.dataset.ps, c = await scanCode('Scan: ' + (lines[i].desc || 'this line')); if (!c) return;
+    const it = findByCode(c); codes[i] = c; $(`[data-pl="${i}"]`, d).value = it ? it.id : '__new'; sel(i); toast(it ? `Found: ${it.name}` : 'New code: it’ll be saved on the new item'); });
 }
 /* ---------- On a work order: parts taken from stock (shows on the WO and its printout) ---------- */
 export function woPartsHTML(w, canAct) {

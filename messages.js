@@ -149,3 +149,6 @@ export function crewMsg(id) {
       try { await sendReply(m, me(), t); await markRead(m, true); toast('Sent'); crewMsg(id); } catch (e) { toast(errText(e), 'bad'); } } }]);
   M.view = () => crewMsg(id);
 }
+
+// Write a new message from anywhere (the phone's ＋ New).
+export const newMessage = () => compose();

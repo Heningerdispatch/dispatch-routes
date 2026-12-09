@@ -14,8 +14,9 @@ export function wirePick(id) {
   const row = a => `<button type="button" class="uprow" data-upu="${esc(a.unit)}"><b>${esc(a.unit)}</b><span>${esc(lbl(a))}</span>${a.status && a.status !== 'Operational' ? `<small class="tag amber">${esc(a.status)}</small>` : ''}</button>`;
   const paint = () => {
     const a = assetByUnit(inp.value);
-    if (a) { host.innerHTML = `<div class="upsel"><div><b>${esc(a.unit)}</b><div class="small">${esc(lbl(a))}</div></div><button type="button" class="btn sm" data-upx>Change</button></div>`;
-      $('[data-upx]', host).onclick = () => { inp.value = ''; cat = a.cat || ''; inp.dispatchEvent(new Event('input')); paint(); }; return; }
+    if (a) { host.innerHTML = `<div class="upsel"><div><b>${esc(a.unit)}</b><div class="small">${esc(lbl(a))}</div></div><div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn sm" data-upx>Change</button><button type="button" class="btn sm" data-upc aria-label="Clear the unit">✕ Clear</button></div></div>`;
+      $('[data-upx]', host).onclick = () => { inp.value = ''; cat = a.cat || ''; inp.dispatchEvent(new Event('input')); paint(); };
+      $('[data-upc]', host).onclick = () => { inp.value = ''; cat = ''; q = ''; inp.dispatchEvent(new Event('input')); paint(); }; return; }
     const rec = recentUnits().map(u => all.find(x => x.unit === u)).filter(Boolean), w = q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = w.length ? all.filter(x => w.every(t => [x.unit, assetLabel(x), x.desc, x.cat].join(' ').toLowerCase().includes(t))) : cat ? all.filter(x => (x.cat || 'Other') === cat) : [];
     host.innerHTML = `<input type="search" class="upq" placeholder="🔍 Unit # or name" value="${esc(q)}" autocomplete="off">

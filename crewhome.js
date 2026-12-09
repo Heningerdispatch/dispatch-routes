@@ -24,15 +24,16 @@ const tile = (k, icon, label, sub, cls = '') => `<button type="button" class="ch
 // A titled group of tiles; empty groups are left out.
 const group = (title, tiles) => { const t = tiles.filter(Boolean).join(''); return t ? `<div class="chsec">${esc(title)}</div><div class="chgrid">${t}</div>` : ''; };
 
-export function showHome() {
-  const me = H.people().find(p => p.id === H.me()) || {}, c = H.can(), r = H.routeInfo(), hr = new Date().getHours(), ck = clockInfo();
+// el: where to draw it (the page, or the slide-in Home panel over the route).
+export function showHome(el) {
+  const me = H.people().find(p => p.id === H.me()) || {}, c = H.can(), r = H.routeInfo(), hr = new Date().getHours(), ck = clockInfo(), inPanel = !!el;
   const t12 = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' });
-  H.title('Heninger Landscaping');
-  H.app.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
+  el = el || H.app; if (!inPanel) H.title('Heninger Landscaping');
+  el.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
     ${(wk => wk ? `<div class="banner ${wk.long ? 'warn' : 'info'} chwork"><div>🔧 <b>Working on ${esc(wk.woNo)} · unit ${esc(wk.unit)}</b><div class="small">since ${esc(t12(wk.startMs))}${wk.long ? ' · still running: did you forget to stop?' : wk.late ? ' · it’s after 5 pm: still working?' : ''}</div></div>
       <div class="row" style="gap:6px"><button class="btn sm" type="button" data-ch="wkopen">Open</button><button class="btn sm danger" type="button" data-ch="wkstop">■ Stop</button></div></div>` : '')(H.work && H.work())}
     ${H.poBack ? H.poBack() : ''}
-    ${r.running && r.picked ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
+    ${r.running && r.picked && !inPanel ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     ${group('Today', [
       ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : '',
       tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
@@ -50,8 +51,8 @@ export function showHome() {
       tile('hosp', '🏥', 'Hospitals', 'Closest emergency & urgent care', 'red')])}
     ${group('Me', [(n => tile('msgs', '💬', 'Messages', n ? `${n} new` : 'From the office', n ? 'hot' : ''))(H.msgN ? H.msgN() : 0), tile('me', '👤', 'My profile', 'Contacts, tickets & certificates')])}
     `;
-  $$('[data-ch]', H.app).forEach(b => b.onclick = () => H.act(b.dataset.ch));
-  if (H.wirePoBack) H.wirePoBack(H.app);
+  $$('[data-ch]', el).forEach(b => b.onclick = () => H.act(b.dataset.ch));
+  if (H.wirePoBack) H.wirePoBack(el);
 }
 
 /* ---------- Address Book ---------- */

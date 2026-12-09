@@ -215,3 +215,6 @@ function ics(e) {
   const txt = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Heninger HL//EN', 'BEGIN:VEVENT', `UID:${e.id}@hl`, `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, st, en, `SUMMARY:${e.title.replace(/[,;]/g, ' ')}`, e.notes ? `DESCRIPTION:${e.notes.replace(/\n/g, '\\n').replace(/[,;]/g, ' ')}` : '', 'END:VEVENT', 'END:VCALENDAR'].filter(Boolean).join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = e.title.replace(/[^\w ]/g, '').slice(0, 40) + '.ics'; a.click();
 }
+
+// Add a task from anywhere (the phone's ＋ New).
+export const newTaskForm = () => taskForm();

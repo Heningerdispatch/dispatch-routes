@@ -261,7 +261,7 @@ export function openPO(id) {
   if (canAp) { btns.push({ label: 'Not approved', cls: 'danger', run: () => reject(po) }); btns.push({ label: 'Approve', cls: 'primary', run: () => setSt(po, 'approved', 'Approved') }); }
   if (canRecv) btns.push({ label: 'Received', cls: 'primary', run: () => receive(po) });
   if (po.back && po.status === 'received' && (mine || g.poAll || g.poBooks)) btns.push({ label: '✓ Fixed: back to accounting', cls: 'primary', run: async () => { await setSt(po, 'received', 'Fixed, sent back to accounting', { back: null }); openPO(po.id); } });
-  if (['received', 'coded', 'closed'].includes(po.status) && invReady()) btns.push({ label: po.invAt ? '📦 In inventory ✓ (add more)' : '📦 Put into inventory', run: () => poToStock(po, () => openPO(po.id)) });
+  if (['received', 'coded', 'closed'].includes(po.status) && invReady()) btns.push({ label: po.invAt ? '📦 In stock ✓ (receive more)' : '📦 Receive into stock', run: () => poToStock(po, () => openPO(po.id)) });
   if (['received', 'coded', 'closed'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this PO and its photos for good', run: async d => { await delPO(po); d.close(); } });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
@@ -309,15 +309,19 @@ function receive(po) {
   dlg(`Received ${po.no}`, `<label class="f" for="rcA">Final amount on the receipt (with GST)</label><input id="rcA" type="number" inputmode="decimal" step="0.01" value="${poTotals(po).total.toFixed(2)}">
     <label class="f" for="rcI">Invoice / receipt # (optional)</label><input id="rcI">${photoPicker()}
     <label class="f" for="rcN">Note (optional)</label><input id="rcN" placeholder="e.g. 1 part back-ordered">
-    <p class="small muted">No receipt yet? Save now and use <b>📷 Add photo</b> on the PO when the invoice comes in.</p>`,
+    <p class="small muted">No receipt yet? Save now and use <b>📷 Add photo</b> on the PO when the invoice comes in.</p>
+    ${invReady() ? `<label class="f">Anything going on the shelf (parts inventory)?</label><div class="seg2" id="rcS"><button type="button" data-rs="no" aria-pressed="true">No, used now</button><button type="button" data-rs="yes" aria-pressed="false">Yes, into stock</button></div>` : ''}`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Save', cls: 'primary', run: async () => {
       const amount = +$('#rcA').value; if (!(amount >= 0) || $('#rcA').value === '') return toast('Enter the final amount', 'bad');
       try {
         const nPh = await savePhotos(po, imgs);
         await setSt(po, 'received', 'Received' + (imgs.length ? ` with ${imgs.length} photo${imgs.length > 1 ? 's' : ''}` : ''), { nPh, recv: { by: me(), at: Date.now(), amount: Math.round(amount * 100) / 100, inv: $('#rcI').value.trim(), note: $('#rcN').value.trim() } });
+        const toStock = $('#rcS [data-rs="yes"]') && $('#rcS [data-rs="yes"]').getAttribute('aria-pressed') === 'true';
+        if (toStock) { const fresh = allPOs().find(x => x.id === po.id) || po; return poToStock({ ...fresh, status: 'received', recv: { amount: Math.round(amount * 100) / 100 } }, () => openPO(po.id)); }
         openPO(po.id);
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  $$('#rcS [data-rs]').forEach(b => b.onclick = () => $$('#rcS [data-rs]').forEach(x => x.setAttribute('aria-pressed', String(x === b))));
   wirePhotos(po, imgs);
 }
 function addPhotos(po) {
@@ -550,3 +554,6 @@ async function printReport(o) {
     <div class="foot">Printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div>`;
   pkPrint(title, `<section class="pg">${body}</section>`, { win });
 }
+
+// Start a new PO from anywhere (the phone's ＋ New).
+export const newPOForm = () => poForm(null);

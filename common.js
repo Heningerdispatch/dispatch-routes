@@ -207,10 +207,21 @@ export function visitIndex(visits) {
 // Header (both apps): logo, "Heninger Landscaping", the person's name with initials, and an Office | Crew switch for people who use both.
 // The side you're on is lit; office is navy, crew is deep green.
 export function appLook(kind) {
-  document.body.classList.add('app-' + kind); refreshBtn();
+  document.body.classList.add('app-' + kind); refreshBtn(); themeBtn();
   const h1 = document.querySelector('header.top h1'); if (h1) { h1.textContent = 'Heninger Landscaping'; h1.classList.add('hdwm'); }
   const m = document.querySelector('meta[name="theme-color"]'); if (m) m.content = kind === 'office' ? '#17324f' : '#1f3d2b';
   const ac = document.getElementById('acctBtn'); if (ac && window.matchMedia('(max-width: 600px)').matches) { ac.setAttribute('aria-label', 'Account'); ac.title = 'Account'; ac.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/></svg>'; }
+}
+// 🌙 in the header: Auto (follows the phone) → Night → Day. Remembered on this device, for both apps.
+const THEMES = [['', '🌓', 'Auto: follows your phone'], ['dark', '🌙', 'Night mode'], ['light', '☀️', 'Day mode']];
+export function setTheme(t) { const el = document.documentElement; if (t) el.dataset.theme = t; else delete el.dataset.theme; try { t ? localStorage.setItem('hl-theme', t) : localStorage.removeItem('hl-theme'); } catch (e) {} }
+const curTheme = () => document.documentElement.dataset.theme || '';
+function themeBtn() {
+  const row = document.querySelector('header.top .row'); if (!row || document.getElementById('thBtn')) return;
+  const b = document.createElement('button'); b.type = 'button'; b.id = 'thBtn';
+  const paint = () => { const t = THEMES.find(x => x[0] === curTheme()) || THEMES[0]; b.textContent = t[1]; b.title = t[2] + ' (tap to change)'; b.setAttribute('aria-label', t[2] + '. Tap to change.'); };
+  b.onclick = () => { const i = THEMES.findIndex(x => x[0] === curTheme()), n = THEMES[(i + 1) % THEMES.length]; setTheme(n[0]); paint(); toast(n[2]); };
+  paint(); const anchor = document.getElementById('rfBtn') || document.getElementById('acctBtn'); anchor ? row.insertBefore(b, anchor) : row.appendChild(b);
 }
 // ⟳ in the header: gets the newest version of the app and fresh data (same as closing and reopening the app).
 function refreshBtn() {

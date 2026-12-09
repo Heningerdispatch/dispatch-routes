@@ -612,6 +612,10 @@ function render() {
   clearInterval(tick); tick = null;
   if (view === null) view = routeInfo().picked ? 'route' : 'home';   // a route already under way opens straight to it
   $('#homeBtn').hidden = !S.user || view === 'home';
+  if (view !== null) { const r0 = !preview && !['home', 'addr', 'profile', 'hosp'].includes(view); $('#homeBtn').textContent = r0 ? '☰ Home' : '‹ Back';
+    // Always within thumb reach on the route: a floating ☰ Home (opens the slide-in Home panel).
+    let fab = $('#chFab'); if (!fab) { fab = document.createElement('button'); fab.type = 'button'; fab.id = 'chFab'; fab.className = 'chfab noprint'; fab.innerHTML = '<span aria-hidden="true">☰</span> Home'; fab.onclick = () => openHomePanel(); document.body.appendChild(fab); }
+    fab.hidden = !(S.user && r0); }
   if (view === 'home') return showHome();
   if (view === 'addr') return showAddr();
   if (view === 'profile') return showProfile();
@@ -951,7 +955,20 @@ function goTo(eventId, routeId, siteId) {
 
 /* ---------- Menu ---------- */
 // ‹ Back: out of a route you're only looking at, otherwise back to the home screen.
-$('#homeBtn').onclick = () => { if (preview) { preview = null; } else view = 'home'; window.scrollTo(0, 0); render(); };
+$('#homeBtn').onclick = () => { if (onRoute()) return openHomePanel(); if (preview) { preview = null; } else view = 'home'; window.scrollTo(0, 0); render(); };
+// On the route: ☰ Home slides the home screen in from the left, over the route. ✕ (or tapping outside) slides it away and the route is
+// exactly as it was (same place on the page, nothing reloaded). Tapping a tile closes the panel and opens that thing.
+const onRoute = () => !!S.user && !preview && !['home', 'addr', 'profile', 'hosp', null].includes(view);
+function openHomePanel() {
+  let ov = $('#chPanel');
+  if (!ov) { ov = document.createElement('div'); ov.id = 'chPanel'; ov.className = 'chpanel';
+    ov.innerHTML = '<div class="chp-in" role="dialog" aria-modal="true" aria-label="Home"><div class="chp-top"><b>Home</b><button type="button" class="btn go" id="chpBack">✕ Back to my route</button></div><div class="chp-body"></div></div>';
+    document.body.appendChild(ov); ov.onclick = e => { if (e.target === ov) closeHomePanel(); }; $('#chpBack', ov).onclick = closeHomePanel; }
+  const body = $('.chp-body', ov); showHome(body);
+  $$('[data-ch]', body).forEach(b => b.onclick = () => { const k = b.dataset.ch; closeHomePanel(); if (k !== 'route') setTimeout(() => homeAct(k), 220); });
+  document.documentElement.classList.add('chp-lock'); requestAnimationFrame(() => ov.classList.add('open'));
+}
+function closeHomePanel() { const ov = $('#chPanel'); if (!ov) return; ov.classList.remove('open'); document.documentElement.classList.remove('chp-lock'); }
 $('#menuBtn').onclick = () => {
   const b = $('#menuBody');
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) && !window.navigator.standalone;

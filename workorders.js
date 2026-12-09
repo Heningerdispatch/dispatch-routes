@@ -1149,3 +1149,6 @@ async function inspToWO(x, bad) {
     openWO(wo.id);
   } catch (e) { toast(errText(e), 'bad'); }
 }
+
+// Finished work orders waiting for the Shop Foreman / office to check and close.
+export const woToClose = () => canClose() ? W.wos.filter(w => w.status === 'done').length : 0;

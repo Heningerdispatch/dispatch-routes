@@ -5,11 +5,12 @@
   --radius: 10px; --body: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #0f151b; --panel: #18212a; --fg: #e8eef3; --muted: #9aa9b6; --line: #2b3742; --ink: #0b1116;
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) { --bg: #0f151b; --panel: #18212a; --fg: #e8eef3; --muted: #9aa9b6; --line: #2b3742; --ink: #0b1116;
+    --accent: #6aa8ec; --ok: #5fd08f; --ok-bg: #163527; --ok-line: #2c6a47; --next: #f0a25a; --next-bg: #3a2814;
+    --warn: #ff7b72; --warn-bg: #3d1c1a; --amber: #f2c14e; --amber-bg: #3a3014; color-scheme: dark; } }
+html[data-theme=dark] { --bg: #0f151b; --panel: #18212a; --fg: #e8eef3; --muted: #9aa9b6; --line: #2b3742; --ink: #0b1116;
     --accent: #6aa8ec; --ok: #5fd08f; --ok-bg: #163527; --ok-line: #2c6a47; --next: #f0a25a; --next-bg: #3a2814;
     --warn: #ff7b72; --warn-bg: #3d1c1a; --amber: #f2c14e; --amber-bg: #3a3014; color-scheme: dark; }
-}
 * { box-sizing: border-box }
 html, body { margin: 0 }
 body { background: var(--bg); color: var(--fg); font: 16px/1.4 var(--body); -webkit-tap-highlight-color: transparent; min-height: 100vh }
@@ -566,7 +567,8 @@ header.top .hdswitch { background: #2f9e44; color: #fff; text-decoration: none; 
 
 #clock.flash .tc{animation:tcflash 1.6s ease 2}
 @keyframes tcflash{0%,100%{box-shadow:none}50%{box-shadow:0 0 0 4px #f5b301}}
-@media (prefers-color-scheme: dark) { canvas.mpad { filter: invert(1) hue-rotate(180deg); border-color: #444 !important } }
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) canvas.mpad { filter: invert(1) hue-rotate(180deg); border-color: #444 !important } }
+html[data-theme=dark] canvas.mpad { filter: invert(1) hue-rotate(180deg); border-color: #444 !important }
 .chwork { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap }
 .remov { position: fixed; inset: 0; z-index: 10002; background: rgba(0,0,0,.55); display: flex; align-items: center; justify-content: center; padding: 18px }
 .remcard { background: var(--panel); color: var(--fg); border-radius: 14px; padding: 20px; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 40px rgba(0,0,0,.35) }
@@ -638,7 +640,8 @@ body.app-office .hdseg .on { background: #fff; color: #17324f } body.app-crew .h
 .assec { font-size: .72rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 14px 0 6px }
 /* Assets tab: overview tiles tinted by status; category blocks white with a blue top stripe */
 :root { --st-ok: #1f7a43; --st-okb: #e2f4e8; --st-am: #8a5300; --st-amb: #fdf0d8; --st-rd: #a61b1b; --st-rdb: #fde4e3; --st-bl: #1d4f91; --st-blb: #e1ecf9 }
-@media (prefers-color-scheme: dark) { :root { --st-ok: #6fd69a; --st-okb: #15301f; --st-am: #f0b46a; --st-amb: #3a2814; --st-rd: #f19a9a; --st-rdb: #3b1717; --st-bl: #9cc3f0; --st-blb: #152a42 } }
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) { --st-ok: #6fd69a; --st-okb: #15301f; --st-am: #f0b46a; --st-amb: #3a2814; --st-rd: #f19a9a; --st-rdb: #3b1717; --st-bl: #9cc3f0; --st-blb: #152a42 } }
+html[data-theme=dark] { --st-ok: #6fd69a; --st-okb: #15301f; --st-am: #f0b46a; --st-amb: #3a2814; --st-rd: #f19a9a; --st-rdb: #3b1717; --st-bl: #9cc3f0; --st-blb: #152a42 }
 .astile.st-ok { background: var(--st-okb); border-color: transparent } .astile.st-ok b, .astile.st-ok span { color: var(--st-ok) }
 .astile.st-am { background: var(--st-amb); border-color: transparent } .astile.st-am b, .astile.st-am span { color: var(--st-am) }
 .astile.st-rd { background: var(--st-rdb); border-color: transparent } .astile.st-rd b, .astile.st-rd span { color: var(--st-rd) }
@@ -689,3 +692,88 @@ details.dgrp > summary { cursor: pointer; padding: 8px 4px; list-style: revert }
 #ctDlg label.f { display: block; font-weight: 700; margin: 8px 0 3px; font-size: .92rem } #ctDlg label.f input { font-weight: 400; margin-top: 3px }
 .ctbk { border-left: 5px solid var(--st-am, #8a5300); background: color-mix(in srgb, var(--st-amb, #fdf0d8) 60%, var(--panel)) }
 .ctrow { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line) } @media (max-width: 640px) { .ctrow { flex-direction: column; align-items: stretch } }
+
+/* Light forced on a phone set to dark (Day mode) */
+html[data-theme=light] { color-scheme: light }
+
+/* ---------- Office app on a phone: big targets for big fingers, workflow home, bottom bar ---------- */
+.otodo { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 6px 12px 10px; margin: 10px 0 }
+.otodo h3, .ohsub { margin: 10px 2px 6px; font-size: .95rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted) }
+.otrow { display: grid; grid-template-columns: 58px 1fr 20px; align-items: center; gap: 10px; width: 100%; min-height: 64px; margin: 6px 0; padding: 8px 12px; text-align: left;
+  border-radius: 12px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font: inherit; font-size: 1.05rem; font-weight: 600; cursor: pointer; touch-action: manipulation }
+.otrow b { font-size: 1.7rem; line-height: 1; text-align: center } .otrow i { font-style: normal; font-size: 1.6rem; color: var(--muted) }
+.otrow.red { border-color: #b8323a; background: color-mix(in srgb, #b8323a 9%, var(--panel)) } .otrow.red b { color: var(--warn) }
+.otrow.amber { border-color: #c96a12; background: color-mix(in srgb, #c96a12 9%, var(--panel)) } .otrow.amber b { color: var(--next) }
+.otrow.blue { border-color: #2c6aa0; background: color-mix(in srgb, #2c6aa0 9%, var(--panel)) } .otrow.blue b { color: var(--accent) }
+.otrow:active { transform: scale(.99) }
+.otdone { padding: 18px 8px; text-align: center; font-weight: 700; color: var(--ok); font-size: 1.1rem }
+.oquick, .onewgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 12px 0 }
+.oqbtn { display: flex; align-items: center; gap: 10px; min-height: 62px; padding: 10px 14px; border-radius: 12px; border: 2px solid var(--accent); background: var(--panel); color: var(--fg);
+  font: inherit; font-size: 1.05rem; font-weight: 700; cursor: pointer; text-align: left; touch-action: manipulation }
+.oqbtn span { font-size: 1.5rem }
+.obot { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; display: grid; grid-template-columns: repeat(3, 1fr); background: var(--ink); padding: 6px 8px; padding-bottom: max(8px, env(safe-area-inset-bottom)); box-shadow: 0 -2px 10px rgba(0,0,0,.2) }
+.obot button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; min-height: 58px; border: 0; border-radius: 10px; background: transparent; color: #cfd9e3; font: inherit; font-size: .85rem; font-weight: 700; cursor: pointer }
+.obot button span { font-size: 1.5rem; line-height: 1.1 } .obot button[aria-current="true"] { background: rgba(255,255,255,.12); color: #fff }
+.obot em { position: absolute; top: 2px; left: calc(50% + 8px); min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; background: #d9534f; color: #fff; font-style: normal; font-size: .8rem; line-height: 22px }
+@media (max-width: 700px) {
+  body.app-office .wrap { padding-bottom: 110px }
+  body.app-office .btn { min-height: 52px; font-size: 1.02rem; padding: 10px 16px; border-radius: 11px }
+  body.app-office .btn.sm { min-height: 46px; padding: 8px 14px; font-size: .98rem }
+  body.app-office input:not([type=checkbox]):not([type=radio]):not([type=range]), body.app-office select, body.app-office textarea { min-height: 50px; font-size: 17px; border-radius: 10px }
+  body.app-office textarea { min-height: 90px }
+  body.app-office input[type=checkbox], body.app-office input[type=radio] { width: 26px; height: 26px; min-height: 0 }
+  body.app-office button.link { min-height: 42px; padding: 6px 4px; font-size: 1rem }
+  body.app-office .otabs button { min-height: 50px; padding: 10px 16px; font-size: 1rem; border-radius: 12px }
+  body.app-office dialog .df { gap: 8px; flex-wrap: wrap } body.app-office dialog .df .btn { flex: 1 1 40%; min-height: 54px }
+  body.app-office .sdtile { min-height: 84px; padding: 14px }
+  body.app-office header.top button, body.app-office header.top .hdseg a, body.app-office header.top .hdseg span { min-height: 42px; min-width: 42px }
+  body.app-office .t td, body.app-office .t th { padding-top: 9px; padding-bottom: 9px }
+  body.app-office .ohomebar .btn { min-height: 48px }
+}
+@media print { .obot { display: none !important } }
+html[data-theme=dark] .otabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #0b1116 }
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) .otabs button[aria-selected="true"] { background: var(--accent); border-color: var(--accent); color: #0b1116 } }
+@media (max-width: 700px) { body.app-office.hasbot #toast, body.app-office.hasbot .toast { bottom: calc(86px + env(safe-area-inset-bottom)) !important } }
+
+/* Phone: tabs wrap onto rows instead of sliding sideways */
+@media (max-width: 700px) {
+  body.app-office .otabs { flex-wrap: wrap; overflow: visible; margin: 8px 0 12px; padding: 0; gap: 8px }
+  body.app-office .otabs button { flex: 1 1 calc(50% - 8px); white-space: normal; text-align: center; line-height: 1.2 }
+  body.app-office .chgrid + .otodo { margin-top: 16px }
+}
+/* Phone: the PO form, big for big fingers (both apps) */
+@media (max-width: 700px) {
+  dialog.podlg .db { font-size: 1.08rem }
+  dialog.podlg label.f, dialog.podlg .db > label { font-size: 1.1rem; margin-top: 14px }
+  dialog.podlg input:not([type=checkbox]):not([type=radio]), dialog.podlg select, dialog.podlg textarea { min-height: 60px; font-size: 19px; padding: 10px 14px; border-radius: 12px; width: 100% }
+  dialog.podlg textarea { min-height: 100px }
+  dialog.podlg input[type=checkbox], dialog.podlg input[type=radio] { width: 28px; height: 28px }
+  dialog.podlg .btn, dialog.podlg .seg2 button, dialog.podlg .pill { min-height: 56px; font-size: 1.08rem; padding: 10px 18px }
+  dialog.podlg .df .btn { min-height: 62px; font-size: 1.15rem; flex: 1 }
+  dialog.podlg .uprow, dialog.podlg .upcat { min-height: 64px; font-size: 1.05rem }
+}
+
+/* Crew: Home slides in from the left over the route */
+.chpanel { position: fixed; inset: 0; z-index: 60; background: rgba(0,0,0,0); pointer-events: none; transition: background .22s }
+.chpanel.open { background: rgba(0,0,0,.45); pointer-events: auto }
+.chp-in { position: absolute; top: 0; bottom: 0; left: 0; width: min(92vw, 460px); background: var(--bg); transform: translateX(-102%); transition: transform .22s ease-out;
+  display: flex; flex-direction: column; box-shadow: 6px 0 24px rgba(0,0,0,.3); padding-top: env(safe-area-inset-top) }
+.chpanel.open .chp-in { transform: none }
+.chp-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; background: var(--ink); color: #fff }
+.chp-top b { font-size: 1.15rem } .chp-top .btn { min-height: 50px; font-size: 1.02rem }
+.chp-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 14px 30px }
+html.chp-lock, html.chp-lock body { overflow: hidden }
+.chfab { position: fixed; left: 14px; bottom: max(16px, env(safe-area-inset-bottom)); z-index: 40; display: inline-flex; align-items: center; gap: 8px; min-height: 58px; padding: 0 20px;
+  border-radius: 29px; border: 0; background: var(--ink); color: #fff; font: inherit; font-size: 1.1rem; font-weight: 700; box-shadow: 0 4px 14px rgba(0,0,0,.35); cursor: pointer }
+.chfab span { font-size: 1.35rem } .chfab[hidden] { display: none }
+html[data-theme=dark] .chfab { background: #2c6aa0 } @media (prefers-color-scheme: dark) { html:not([data-theme=light]) .chfab { background: #2c6aa0 } }
+@media (min-width: 900px) { .chfab { display: none } }
+/* Barcode scanner */
+dialog.scanov { border: 0; padding: 0; background: transparent; width: min(520px, 96vw); max-width: 96vw; max-height: 96dvh; margin: max(12px, env(safe-area-inset-top)) auto auto } dialog.scanov::backdrop { background: rgba(0,0,0,.6) }
+.scanbox { width: min(520px, 100%); background: var(--panel); color: var(--fg); border-radius: 14px; padding: 14px }
+.scanhd { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 10px } .scanhd b { font-size: 1.1rem }
+.scanv { position: relative; background: #000; border-radius: 10px; overflow: hidden; min-height: 200px } .scanv video { width: 100%; display: block }
+.scanv[hidden] { display: none }
+.scanbox input { min-height: 54px; font-size: 18px }
+.rcsum { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--ok-bg); font-size: .98rem } .rcsum:empty { display: none }
+@media (max-width: 480px) { .upsel { flex-wrap: wrap } .upsel > .row { width: 100% } .upsel > .row .btn { flex: 1 } }
