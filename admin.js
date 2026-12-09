@@ -28,7 +28,7 @@ import { poBackHTML, wirePoBack, newPOForm } from './purchasing.js';
 import { startMsgs, msgTab, msgNewReplies, newMessage } from './messages.js';
 import { initWeather, wxTab } from './weather.js';
 import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash, poReportTab } from './purchasing.js';
-import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset } from './assets.js';
+import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset, printAssetCards, printAssetNotes } from './assets.js';
 import { inspTab, woToClose } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab } from './inventory.js';
@@ -2020,6 +2020,7 @@ const RTYPES = [
   ['tickets', 'Field tickets by person', 'Every completed site visit for one person (or everyone) over a date range, optionally at one site. Open or print the field tickets from here.'],
   ['photos', 'Site photos', 'See site photos without printing a field ticket. Search by date, site and person, tap a photo to see it full size, or print them with the logo.'],
   ['shifts', 'Shifts & sites', 'Each person’s clock-in to clock-out, with the field tickets they were on inside that shift: time on site vs travel and other, and any tickets outside a clocked shift.', 'Time'],
+  ['acards', 'Asset cards', 'One page per unit, with its photo and details: pick a category or one unit, and add its full history or insurance and registration if you want. Also the asset list with notes.', 'Fleet & shop'],
   ['fleet', 'Fleet status', 'Every unit now: status, hours or km, last pre-use, open work orders, next service and registration, grouped by category.', 'Fleet & shop'],
   ['maint', 'Maintenance cost', 'Per unit over a date range: work orders, mechanic hours, parts spend (POs linked to the unit) and fuel, with category totals.', 'Fleet & shop'],
   ['wolog', 'Work orders', 'Every work order opened in a date range: unit, problem, where it came from, status, days to finish, tech hours, parts and mechanic.', 'Fleet & shop'],
@@ -2578,7 +2579,15 @@ function phPrint() {
       return `<div class="pv"><h3>${esc(site.name)}${site.jobCode ? ' (' + esc(site.jobCode) + ')' : ''} · ${esc(dayTime(x.v.startMs))} · ${esc((x.v.crew || [x.v.startBy]).map(pname).join(', '))}${x.v.status === 'done' ? ' · ' + esc(ticketNo(x.v)) : ''}</h3>
         <div class="g">${x.ph.map(p => `<figure><img src="${p.img}" alt=""><figcaption>${esc(p.t)}</figcaption></figure>`).join('')}</div></div>`; }).join('')}</section>`);
 }
-const RUN = { summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
+async function rpAcards() {
+  const L = assetList().filter(a => a.unit && (RP.au ? a.id === RP.au : !RP.cat || a.cat === RP.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  RP.acList = L;
+  return { title: `Asset cards · ${RP.au && L[0] ? L[0].unit : RP.cat || 'All units'}`, file: 'Asset cards',
+    notes: [`${L.length} unit${L.length === 1 ? '' : 's'}${RP.ah ? ' · with full history' : ''}${RP.ad ? ' · with insurance and registration' : ''}`],
+    extra: L.length ? `<p class="noprint" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="acPrint" type="button">🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}</button>${RP.au ? '' : '<button class="btn" id="acNotes" type="button">🖨 Asset list with notes</button>'}</p>` : '',
+    cols: ['Unit', 'Category', 'Year / make / model', 'Serial / VIN', 'Plate', 'Status'], rows: L.map(a => ({ c: [{ t: a.unit, b: true }, a.cat || '', assetLabel(a), a.vin || '', a.plate || '', a.status || ''] })) };
+}
+const RUN = { acards: rpAcards, summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
   fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
@@ -2624,6 +2633,10 @@ function rpFilters() {
   const catSel = `<label class="grow">Category<select id="rpCat"><option value="">All categories</option>${CATS.map(c => `<option ${RP.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`;
   if (t === 'fleet') return `<div class="row">${catSel}<label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpFlag" ${RP.flagOnly ? 'checked' : ''} style="width:auto"> Only units needing attention</label></div>`;
   if (t === 'maint') return range + `<div class="row" style="margin-top:6px">${catSel}</div>`;
+  if (t === 'acards') { const us = assetList().filter(a => a.unit && (!RP.cat || a.cat === RP.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+    return `<div class="row">${catSel}<label class="grow">Unit<select id="rpAu"><option value="">All units${RP.cat ? ' in ' + esc(RP.cat) : ''}</option>${us.map(a => `<option value="${esc(a.id)}" ${RP.au === a.id ? 'selected' : ''}>${esc(a.unit)} · ${esc(assetLabel(a))}</option>`).join('')}</select></label></div>
+      <label class="chk"><input type="checkbox" id="rpAh" ${RP.ah ? 'checked' : ''} style="width:auto"> Include full history (work orders, pre-use inspections, fuel, purchase orders, changes)</label>
+      <label class="chk"><input type="checkbox" id="rpAd" ${RP.ad ? 'checked' : ''} style="width:auto"> Include the insurance pink card and registration</label>`; }
   if (t === 'wolog') return range + `<div class="row" style="margin-top:6px"><label class="grow">Status<select id="rpWst">${[['', 'All'], ['open', 'Still open'], ['closed', 'Done or closed']].map(([k, l]) => `<option value="${k}" ${(RP.wst || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
     <label class="grow">From<select id="rpWsrc">${[['', 'Anywhere'], ['report', 'Crew reports'], ['preuse', 'Pre-use defects'], ['schedule', 'Service due'], ['shop', 'Shop / office']].map(([k, l]) => `<option value="${k}" ${(RP.wsrc || '') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   if (t === 'preuse') return range + `<div class="row" style="margin-top:6px"><label class="grow">Show<select id="rpPg">${[['unit', 'By unit'], ['person', 'By person'], ['defects', 'Defects only']].map(([k, l]) => `<option value="${k}" ${(RP.pgroup || 'unit') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
@@ -2667,7 +2680,7 @@ function reports(p, grp) {
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
-  if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : window.print();
+  if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : RP.type === 'acards' && $('#acPrint') ? $('#acPrint').click() : window.print();
   if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
@@ -2678,7 +2691,11 @@ function reports(p, grp) {
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
   on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId'); on('rpPerson', 'person');
   if ($('#rpMiss')) $('#rpMiss').onchange = e => { RP.missOnly = e.target.checked; };
-  on('rpPlan', 'plan'); on('rpSort', 'sort'); if ($('#rpGc')) $('#rpGc').onchange = e => { RP.gclient = e.target.checked; }; if ($('#rpSq2')) $('#rpSq2').oninput = e => { RP.sq = e.target.value; };
+  on('rpPlan', 'plan'); on('rpSort', 'sort'); on('rpAu', 'au');
+  if (RP.type === 'acards' && $('#rpCat')) $('#rpCat').addEventListener('change', e => { RP.cat = e.target.value; RP.au = ''; RP.out = null; drawNowForce(); });
+  if ($('#rpAh')) $('#rpAh').onchange = e => { RP.ah = e.target.checked; }; if ($('#rpAd')) $('#rpAd').onchange = e => { RP.ad = e.target.checked; };
+  if ($('#acPrint')) $('#acPrint').onclick = async () => { const b = $('#acPrint'), L = RP.acList || []; b.disabled = true; b.textContent = 'Getting it ready…'; try { await printAssetCards(L, !!RP.ah, !!RP.ad, false); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; b.textContent = `🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}`; };
+  if ($('#acNotes')) $('#acNotes').onclick = () => printAssetNotes(RP.acList || [], RP.cat || ''); if ($('#rpGc')) $('#rpGc').onchange = e => { RP.gclient = e.target.checked; }; if ($('#rpSq2')) $('#rpSq2').oninput = e => { RP.sq = e.target.value; };
   if ($('#smPrint')) $('#smPrint').onclick = () => summaryPrint(RP.out);
   on('rpCat', 'cat'); on('rpWst', 'wst'); on('rpWsrc', 'wsrc'); on('rpPg', 'pgroup'); on('rpPog', 'pogroup');
   if ($('#rpFlag')) $('#rpFlag').onchange = e => { RP.flagOnly = e.target.checked; };

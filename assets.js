@@ -329,16 +329,20 @@ function shrink(file, max) {
 }
 
 /* ---------- Reports: list, or asset cards (one page each), optionally with full history ---------- */
+// For the Reports Centre.
+export const printAssetCards = (list, hist, docs, pkg) => printCards(list, hist, docs, pkg);
+export const printAssetNotes = (list, cat) => printNotes(list, cat);
 function printForm(list, single) {
   const what = single ? `${list[0].unit}` : `${list.length} asset${list.length === 1 ? '' : 's'}${A.cat ? ' in ' + A.cat : ''}${A.st ? ' · ' + A.st : ''}${A.q ? ' matching “' + A.q + '”' : ''}`;
   const d = dlg(single ? `Print ${list[0].unit}` : 'Print assets', `<p class="small muted" style="margin-top:0">${esc(what)}${single ? '' : ' (what’s showing now: pick a category or search first to narrow it)'}.</p>
-    ${single ? '' : `<label class="chk"><input type="radio" name="apk" value="list" checked> A list (one line per asset)</label><label class="chk"><input type="radio" name="apk" value="cards"> Asset cards (one page per asset, with photo)</label>`}
+    ${single ? '' : `<label class="chk"><input type="radio" name="apk" value="notes" checked> Asset list with notes: unit #, VIN, plate, year, make, model and a space to write by each</label><label class="chk"><input type="radio" name="apk" value="list"> Detailed list (status, hours / km, registration, insurance, next service)</label><label class="chk"><input type="radio" name="apk" value="cards"> Asset cards (one page per asset, with photo)</label>`}
     <div id="apOpts" ${single ? '' : 'hidden'}><label class="chk"><input type="checkbox" id="apHist"> Include full history (work orders, pre-use inspections, fuel, purchase orders, changes). Handy when selling a unit.</label>
     <label class="chk"><input type="checkbox" id="apDocs"> Include the insurance pink card and registration (photos print; PDFs are noted)</label>
     <label class="chk"><input type="checkbox" id="apPkg"> Auditor package: also print every work order in full (repair request, work done, parts) with its maintenance checklist, one after another</label></div>`,
     [{ label: 'Cancel', run: dd => single ? openAsset(list[0].id) : dd.close() }, { label: 'Print', cls: 'primary', run: async dd => {
       const kind = single ? 'cards' : $$('[name="apk"]', dd).find(x => x.checked).value;
       if (kind === 'list') { printList(list); return dd.close(); }
+      if (kind === 'notes') { printNotes(list); return dd.close(); }
       const btn = $$('.df button', dd).pop(); btn.disabled = true; btn.textContent = 'Getting it ready…';
       try { await printCards(list, $('#apHist', dd).checked || $('#apPkg', dd).checked, $('#apDocs', dd).checked, $('#apPkg', dd).checked); } catch (e) { toast(errText(e), 'bad'); }
       btn.disabled = false; btn.textContent = 'Print'; if (!single) dd.close(); }}]);
@@ -351,6 +355,28 @@ function printList(list) {
     ${g.map(a => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td>${esc(a.type || '')}</td><td>${esc(a.vin || '')}</td><td>${esc(a.plate || '')}</td><td>${esc(a.status || '')}</td><td class="n">${[a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join('<br>')}</td>
       <td class="${a.regExp && ymdMs(a.regExp) < Date.now() ? 'red' : ''}">${esc(dd2(a.regExp))}</td><td class="${a.insExp && ymdMs(a.insExp) < Date.now() ? 'red' : ''}">${esc(dd2(a.insExp))}</td><td>${esc(dd2(a.svcNext))}${a.svcNextHrs ? ` / ${esc(a.svcNextHrs)} h` : ''}</td></tr>`).join('')}</tbody></table>` : ''; }).join('');
   printDoc('Asset list', `<section class="pg">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `${list.length} assets${A.st ? ' · ' + esc(A.st) : ''}`, co)}${body}</section>`, { landscape: true });
+}
+// Asset list with notes: unit, VIN, plate, year, make, model, and a ruled space to write by each asset. Grouped by category.
+function printNotes(list, cat = A.cat) {
+  const cats = cat ? [cat] : CATS.concat(['']), co = CX.company ? CX.company() : {};
+  const css = `<style>
+    .an-band{display:flex;border:1px solid #c9d3cb;border-radius:6px;overflow:hidden;margin:8px 0 2px}.an-band div{flex:1;padding:6px 10px;border-left:1px solid #c9d3cb}.an-band div:first-child{border-left:0;background:#20412a;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    .an-band b{display:block;font-size:17px;line-height:1.1}.an-band span{font-size:9px;text-transform:uppercase;letter-spacing:.06em;opacity:.85}
+    .an-cat{margin:14px 0 4px;padding:4px 10px;background:#eef3ef;border-left:4px solid #2f6b3a;color:#20412a;font-weight:700;font-size:12px;break-after:avoid;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    table.an{width:100%;border-collapse:collapse;font-size:10.5px;table-layout:fixed}
+    table.an th{background:#eef3ef;border-bottom:2px solid #2f6b3a;text-align:left;padding:4px 6px;font-size:9px;text-transform:uppercase;letter-spacing:.05em;color:#20412a;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+    table.an td{border-bottom:1px solid #c9d3cb;padding:5px 6px;vertical-align:top;word-break:break-word}
+    table.an tr{break-inside:avoid}
+    table.an td.u{font-weight:700;font-size:11.5px}table.an td.v{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:9.5px}
+  </style>`;
+  const nCat = cats.filter(c => list.some(a => c ? a.cat === c : !CATS.includes(a.cat))).length;
+  const body = cats.map(c => { const g = list.filter(a => c ? a.cat === c : !CATS.includes(a.cat)).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true })); if (!g.length) return '';
+    return `<div class="an-cat">${esc(c || 'No category')} · ${g.length}</div><table class="an"><colgroup><col style="width:8%"><col style="width:17%"><col style="width:8%"><col style="width:5%"><col style="width:10%"><col style="width:12%"><col></colgroup>
+      <thead><tr><th>Unit #</th><th>Serial / VIN</th><th>Plate</th><th>Year</th><th>Make</th><th>Model</th><th>Notes</th></tr></thead><tbody>
+      ${g.map(a => `<tr><td class="u">${esc(a.unit)}</td><td class="v">${esc(a.vin || '')}</td><td>${esc(a.plate || '')}</td><td>${esc(a.year || '')}</td><td>${esc(a.make || '')}</td><td>${esc(a.model || '')}</td><td class="nt" style="height:34px"></td></tr>`).join('')}</tbody></table>`; }).join('');
+  printDoc('Asset list', css + `<section class="pg">${header(cat ? cat.toUpperCase() : 'ASSET LIST', `Unit, VIN, plate, year, make and model, with room for notes${A.st ? ' · ' + esc(A.st) : ''}`, co)}
+    <div class="an-band"><div><b>${list.length}</b><span>Assets</span></div><div><b>${nCat}</b><span>Categories</span></div><div><b>${list.filter(a => a.plate).length}</b><span>Plated</span></div><div><b>${list.filter(a => !a.vin).length}</b><span>Missing VIN</span></div><div><b>${new Date().toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}</b><span>Printed</span></div></div>
+    ${body}<p style="font-size:9px;color:#6b7a87;margin-top:10px">From the HL app’s asset list. Write changes in the notes column and update the asset in Fleet &amp; Shop.</p></section>`, { landscape: true });
 }
 async function printCards(list, hist, docs, pkg = false) {
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
