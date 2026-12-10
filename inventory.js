@@ -230,13 +230,41 @@ function countOne(x) {
 // Count everything at once (a shelf count); only the differences are saved.
 function countForm() {
   const L = invItems(); if (!L.length) return toast('No items yet', 'bad');
-  dlg('🔢 Count the shelf', `<p class="small muted" style="margin-top:0">Enter what’s actually there. Leave a line blank if you didn’t count it. Only differences are saved, as count fixes.</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Item</th><th>Kept at</th><th style="text-align:right">App says</th><th>Counted</th></tr></thead><tbody>${L.map(x => `<tr><td>${esc(x.name)}<div class="small muted">${esc(x.partNo || '')}</div></td><td class="small">${esc(x.loc || '')}</td><td style="text-align:right">${num(x.qty)} ${esc(uomShort(x))}</td><td><input data-cnt="${x.id}" type="number" inputmode="decimal" min="0" step="any" style="width:90px"></td></tr>`).join('')}</tbody></table></div>
+  const d = dlg('🔢 Count the shelf', `<p class="small muted" style="margin-top:0">Scan an item’s barcode (or type its part #, code or name), enter how many are there, then scan the next one. You can also type counts straight into the list. Leave a line blank if you didn’t count it. Only differences are saved, as count fixes.</p>
+    <div class="cnbar"><button class="btn primary" type="button" id="cnScan">📷 Scan an item</button><input id="cnFind" type="search" placeholder="…or type a part #, barcode or name, then Enter" autocomplete="off" aria-label="Find an item to count"></div>
+    <div id="cnHits" class="cnhits"></div><div id="cnCur"></div>
+    <div class="small" id="cnN" style="margin:6px 0"></div>
+    <div class="tscroll" style="max-height:46vh"><table class="t"><thead><tr><th>Item</th><th>Kept at</th><th style="text-align:right">App says</th><th>Counted</th></tr></thead><tbody>${L.map(x => `<tr data-cnr="${x.id}"><td>${esc(x.name)}<div class="small muted">${esc(x.partNo || '')}</div></td><td class="small">${esc(x.loc || '')}</td><td style="text-align:right">${num(x.qty)} ${esc(uomShort(x))}</td><td><input data-cnt="${x.id}" type="number" inputmode="decimal" min="0" step="any" style="width:90px" aria-label="Counted ${esc(x.name)}"></td></tr>`).join('')}</tbody></table></div>
     <button class="btn sm" type="button" id="cnPrint" style="margin-top:6px">🖨 Print a count sheet</button>`,
     [{ label: 'Cancel' }, { label: 'Save count', cls: 'primary', run: async d => { let n = 0;
       try { for (const el of $$('[data-cnt]', d)) { if (el.value === '') continue; const x = I.items.find(y => y.id === el.dataset.cnt), diff = +el.value - (+x.qty || 0); if (diff) { await move(x, 'adjust', diff, { note: 'Shelf count' }); n++; } }
         toast(n ? `${n} item${n > 1 ? 's' : ''} adjusted` : 'Everything matches 👍'); d.close(); } catch (e) { toast(errText(e), 'bad'); } } }]);
-  $('#cnPrint').onclick = () => printList(true);
+  const inp = id => $(`[data-cnt="${id}"]`, d), tally = () => { const c = $$('[data-cnt]', d).filter(e => e.value !== '').length; $('#cnN', d).innerHTML = c ? `<b>${c}</b> of ${L.length} counted` : ''; };
+  $$('[data-cnt]', d).forEach(e => e.addEventListener('input', () => { e.closest('tr').classList.toggle('cnok', e.value !== ''); tally(); }));
+  // One item at a time: shows what the app says, take the count, then back to scanning.
+  const pick = x => {
+    $('#cnHits', d).innerHTML = ''; $('#cnFind', d).value = '';
+    const row = $(`[data-cnr="${x.id}"]`, d), cur = inp(x.id).value;
+    $$('tr.cnon', d).forEach(r => r.classList.remove('cnon')); if (row) { row.classList.add('cnon'); row.scrollIntoView({ block: 'nearest' }); }
+    $('#cnCur', d).innerHTML = `<div class="cncur"><div><b>${esc(x.name)}</b>${x.partNo ? ` <span class="small muted">${esc(x.partNo)}</span>` : ''}<div class="small muted">${x.loc ? esc(x.loc) + ' · ' : ''}app says ${num(x.qty)} ${esc(uomShort(x))}</div></div>
+      <div class="row" style="gap:6px;flex-wrap:nowrap"><input id="cnQ" type="number" inputmode="decimal" min="0" step="any" value="${esc(cur)}" placeholder="How many" style="width:110px" aria-label="How many ${esc(x.name)}">
+      <button class="btn primary" type="button" id="cnOk">✓ Next</button>${cur !== '' ? '<button class="btn" type="button" id="cnAdd" title="Add to what you already counted">＋ Add</button>' : ''}</div></div>`;
+    const q = $('#cnQ', d); q.focus(); q.select();
+    const put = add => { if (q.value === '') return toast('Enter how many', 'bad'); const e = inp(x.id), v = add && e.value !== '' ? +e.value + +q.value : +q.value; e.value = Math.round(v * 1000) / 1000; e.dispatchEvent(new Event('input')); $('#cnCur', d).innerHTML = ''; toast(`${x.name}: ${num(+e.value)}`); $('#cnFind', d).focus(); };
+    $('#cnOk', d).onclick = () => put(false); if ($('#cnAdd', d)) $('#cnAdd', d).onclick = () => put(true);
+    q.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); put(false); } };
+  };
+  const find = t => { t = String(t || '').trim(); if (!t) return;
+    const hit = findByCode(t); if (hit) return pick(hit);
+    const lt = t.toLowerCase(), m = L.filter(x => [x.name, x.partNo, x.loc, x.vendor].some(v => String(v || '').toLowerCase().includes(lt)) || codesOf(x).some(c => c.includes(t.toUpperCase())));
+    if (m.length === 1) return pick(m[0]);
+    $('#cnHits', d).innerHTML = m.length ? m.slice(0, 12).map(x => `<button type="button" class="btn sm" data-cnh="${x.id}">${esc(x.name)}${x.partNo ? ' · ' + esc(x.partNo) : ''}</button>`).join('') + (m.length > 12 ? `<span class="small muted">${m.length - 12} more: type more of the name</span>` : '') : `<span class="small" style="color:#b8323a">Nothing matches “${esc(t)}”. Check the code, or add the item in Inventory first.</span>`;
+    $$('[data-cnh]', d).forEach(b => b.onclick = () => pick(L.find(x => x.id === b.dataset.cnh)));
+  };
+  $('#cnFind', d).onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); find(e.target.value); } };
+  $('#cnScan', d).onclick = async () => { const c = await scanCode('Scan the item to count'); if (!c) return; const x = findByCode(c); if (x) pick(x); else { $('#cnFind', d).value = c; find(c); } };
+  $('#cnPrint', d).onclick = () => printList(true);
+  setTimeout(() => $('#cnFind', d) && $('#cnFind', d).focus(), 50);
 }
 /* ---------- From a purchase order: put the received lines into stock ---------- */
 // Receive into stock: for each line of a received PO, which stock item it is (scan, pick, or a new one), how many came and how many
