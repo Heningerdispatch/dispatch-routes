@@ -318,6 +318,10 @@ service cloud.firestore {
     match /contracts/{id} {
       allow read, write: if isAdmin();
     }
+    // One-off jobs (quotes and extra work outside the monthly contracts): office only.
+    match /oneoffs/{id} {
+      allow read, write: if isAdmin();
+    }
     // PO and work order numbers: anyone signed in takes the next number.
     match /meta/{id} {
       allow write: if isCrew() && id in ['poSeq', 'woSeq'];
