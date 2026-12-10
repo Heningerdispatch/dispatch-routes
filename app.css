@@ -582,7 +582,7 @@ html[data-theme=dark] canvas.mpad { filter: invert(1) hue-rotate(180deg); border
 .mdfrom { margin-top: 12px; padding: 8px 10px 2px; border-left: 4px solid var(--accent); background: color-mix(in srgb, var(--accent) 7%, transparent); border-radius: 0 8px 8px 0 }
 .mdsub { font-weight: 700; font-size: .95rem } .mdfrom .mdtasks li:first-child { border-top: 0 }
 .mdtasks li.unseen > label span { font-weight: 700 }
-.mdnew { display: grid; gap: 8px } .mdgiven { margin-top: 10px }
+.mdnew { display: grid; gap: 8px } .mdgiven { margin-top: 12px }
 .libcats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 8px 0 }
 .libcat { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 12px 6px; border: 1.5px solid var(--line); border-radius: 12px; background: var(--panel); color: var(--fg); font: inherit; cursor: pointer }
 .libcat span { font-size: 1.6rem; line-height: 1 } .libcat small { color: var(--muted) } .libcat.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent) }
