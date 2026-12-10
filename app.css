@@ -832,3 +832,15 @@ html[data-theme=dark] select.ooq { background-color: var(--panel); color: var(--
 /* My day notebook */
 .nbcard .nbn { border-top: 1px solid var(--line); padding: 8px 0; margin-top: 6px } .nbcard .nbn.pin { background: color-mix(in srgb, #f5c400 12%, transparent); padding: 8px; border-radius: 8px }
 .nbcard .nbt { margin-top: 4px; white-space: normal; line-height: 1.45 }
+/* My Day: 7-day forecast */
+.mdwx .wxstrip { display: grid; grid-template-columns: repeat(7, minmax(92px, 1fr)); gap: 6px; margin-top: 10px; overflow-x: auto; }
+.wxday { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 1px solid var(--line); border-radius: 10px; background: var(--card, #fff); color: inherit; font: inherit; cursor: pointer; text-align: center; min-width: 0; }
+.wxday:hover, .wxday.on { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 25%, transparent); }
+.wxday.snow { background: color-mix(in srgb, #1d5fa8 7%, var(--card, #fff)); }
+.wxday .wxdn { font-weight: 700; font-size: .85rem; }
+.wxday .wxhl { font-size: 1rem; white-space: nowrap; }
+.wxday .wxsh { font-size: .72rem; line-height: 1.2; color: var(--muted, #666); min-height: 2.4em; }
+.wxday .tag { font-size: .68rem; white-space: nowrap; }
+.mdwx .wxdet { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg2, rgba(0,0,0,.04)); font-size: .9rem; }
+.mdwx .wxdet p { margin: 4px 0; }
+@media (max-width: 700px) { .mdwx .wxstrip { grid-template-columns: repeat(7, 84px); } }

@@ -5,6 +5,7 @@
 // Calendar: office events (calev/{id} = { title, date, end, time, notes, kind, by, at }) plus items pulled from the modules
 //   (time off and sick days, stat holidays, safety due dates, audits, expiring tickets and papers, service due, new hires' first days).
 import { $, $$, esc, toast, errText } from './common.js';
+import { forecastHTML, wireForecast } from './forecast.js';
 
 let X = null;
 const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [], known: null, notes: [], nseen: {}, nKnown: null };
@@ -202,6 +203,7 @@ export function myDayTab(p) {
   const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
   ${noticesHTML()}
+  ${forecastHTML()}
   ${disp}
   ${X.alerts ? X.alerts() : ''}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
@@ -236,6 +238,7 @@ export function myDayTab(p) {
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   if (X.wireAlerts) X.wireAlerts(p);
   wireNotices(p);
+  wireForecast(p);
   p.insertAdjacentHTML('beforeend', notebookHTML()); wireNotebook(p);
   $('#tkAdd', p).onclick = () => taskForm(null);
   $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });

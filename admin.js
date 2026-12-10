@@ -35,7 +35,7 @@ import { startInv, invTab } from './inventory.js';
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault } from './workorders.js';
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
-import { startContracts, contractsTab } from './contracts.js';
+import { startContracts, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
@@ -264,7 +264,7 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
-const badge = k => k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() + newNoticeCount() ? ` <span class="tag red" title="New tasks and notices">${newTaskCount() + newNoticeCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="${fleetNews()} back in service in the last 2 days">${fleetNews()}</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
+const badge = k => k === 'events' && modOk('contracts') && oneOffsToSetUp().length ? ` <span class="tag amber" title="Approved jobs to set up">${oneOffsToSetUp().length}</span>` : k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() + newNoticeCount() ? ` <span class="tag red" title="New tasks and notices">${newTaskCount() + newNoticeCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="${fleetNews()} back in service in the last 2 days">${fleetNews()}</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
 const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports Centre'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
@@ -1039,7 +1039,7 @@ function events(p) {
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
     ['checks', '👀', 'Follow behind the crews', 'Same day: check sites as crews finish', DKIND.checks[2]], ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
-  p.innerHTML = `${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
+  p.innerHTML = `${ooSetupHTML()}${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">${DKIND[kindOf(e)][0]} ${esc(DKIND[kindOf(e)][1])} · started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).length} route${evRoutes(e).length === 1 ? '' : 's'}${prog(e) ? ' · <b>' + prog(e) + '</b>' : ''}</div></div>
         <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
     <div class="small muted" style="margin:10px 0 6px">Send something out</div>
@@ -1070,6 +1070,7 @@ function events(p) {
     <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Started</th><th>Ended</th><th>Routes</th><th></th></tr></thead><tbody>
     ${(q => S.events.filter(e => !q || (e.name + ' ' + dayTime(e.startMs)).toLowerCase().includes(q)).slice(0, q ? 60 : 10))((S.pastQ || '').toLowerCase().trim()).map(e => `<tr><td>${esc(e.name)}</td><td>${esc(dayTime(e.startMs))}</td><td>${e.active === true ? '<b>Running</b>' : esc(dayTime(e.endMs))}</td><td>${evRoutes(e).length}</td>
       <td><button class="link" data-view="${e.id}" type="button">View</button> · <button class="link" data-rep="${e.id}" type="button">Report</button>${canDeleteEvents() ? ` · <button class="link" data-editev="${e.id}" type="button">Edit</button>` : ''}${canDeleteEvents() && e.active !== true ? ` · <button class="link" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet</td></tr>'}</tbody></table></div></details>${ctSwitchHTML()}`;
+  wireOoSetup(p);
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; $$('[data-gcount]', p).forEach(t => { const n = $$(`input[data-plan="${t.dataset.gcount}"]:checked`, p).length; t.hidden = !n; t.textContent = n + ' picked'; }); });
   const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
   $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; });
@@ -1292,12 +1293,13 @@ function wireQuickJob(p) {
 // Planned hours: copy from the site's regular route if it has one.
 const qjStop = id => { const st = S.routes.filter(r => !r.archived && !r.temp).flatMap(r => r.stops || []).find(x => x.siteId === id) || {}; return { siteId: id, lo: st.lo ?? null, hi: st.hi ?? st.lo ?? null }; };
 const crewText = ids => ids.map(first).join(ids.length > 2 ? ', ' : ' & ').replace(/, ([^,]*)$/, ' & $1');
-async function sendQuickJob(name, siteIds, crew, callMs = null, svc = '', why = {}, bill = '') {
+async function sendQuickJob(name, siteIds, crew, callMs = null, svc = '', why = {}, bill = '', extra = {}) {
   const rid = backend.newId('routes'), eid = backend.newId('events');
   await backend.batch([
     { op: 'set', path: 'routes/' + rid, data: { plan: 'quick', temp: true, label: name, order: 0, color: '#7c3aed', area: 'Quick job', crewLabel: crewText(crew), machine: '', members: crew, stops: siteIds.map(qjStop), archived: false, hidden: false, svc, bill: bill || null } },
-    { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true, callMs, reason: why.reason || '', reasonNote: why.reasonNote || '' } }]);
+    { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true, callMs, reason: why.reason || '', reasonNote: why.reasonNote || '', ...extra } }]);
   ensureVisits(eid); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Quick job sent out · crew starts ' + whenTxt(callMs) : 'Quick job sent out'); drawNow();
+  return eid;
 }
 
 /* ---------- Addresses: browse every site, whether or not it's on a route ---------- */
@@ -1424,6 +1426,50 @@ function siteDetail(id) {
   };
   $('#sdTk', d).onclick = () => { const m = new Date(); m.setDate(1); m.setHours(0, 0, 0, 0); ticketsFor(id, m.getTime(), Date.now() + 1, s.name + ' field tickets'); };
   if (hasPin) drawSiteMap($('#smap', d), s);
+}
+/* Approved one-off jobs (Sales & Invoicing) waiting to be set up for a crew. Setting one up sends it out as a quick job
+   at its site, with the job's description as a note to the crew, and moves the job to In Progress. */
+function ooSetupHTML() {
+  if (!modOk('contracts')) return '';
+  const L = oneOffsToSetUp(); if (!L.length) return '';
+  return `<div class="card noprint" style="border-left:5px solid #b8620e"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">📋 Approved jobs to set up <span class="tag amber">${L.length}</span></h3><span class="small muted">From Sales &amp; Invoicing. Set each one up for a crew.</span></div>
+    <div class="polist" style="margin-top:8px">${L.map(o => { const st = oneOffSite(o); return `<div class="porow" style="display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap">
+      <div style="min-width:0;flex:1 1 260px"><b>${esc(o.name)}</b> ${o.jobType ? `<span class="tag blue">${esc(o.jobType)}</span>` : ''}<div class="small">${esc(o.desc || '')}</div>
+        <div class="small muted">${o.client ? esc(o.client) + ' · ' : ''}${st ? '📍 ' + esc(st.name) + (o.jobCode ? ' · ' + esc(o.jobCode) : '') : '<span class="tag red" style="margin-left:0">No site linked</span>'}${o.at ? ' · approved ' + esc(day(o.at)) : ''}</div></div>
+      <div class="row" style="gap:6px"><button class="btn sm" type="button" data-oojob="${esc(o.id)}">Open job</button><button class="btn sm primary" type="button" data-oosetup="${esc(o.id)}">Set up for a crew</button></div></div>`; }).join('')}</div></div>`;
+}
+function wireOoSetup(p) {
+  $$('[data-oojob]', p).forEach(b => b.onclick = () => openOneOff(b.dataset.oojob));
+  $$('[data-oosetup]', p).forEach(b => b.onclick = () => setUpOneOff(oneOffsToSetUp().find(o => o.id === b.dataset.oosetup)));
+}
+function setUpOneOff(o) {
+  if (!o) return; const st = oneOffSite(o);
+  if (!st) return dialog('Set up job', `<p><b>${esc(o.name)}</b> has no site in the Address Book yet, so a crew can’t be sent to it.</p><p class="small muted">Open the job and pick its site (or add a new one), then set it up here.</p>`,
+    [{ label: 'Cancel' }, { label: 'Open job', cls: 'primary', run: d => { d.close(); openOneOff(o.id); } }]);
+  const snow = /snow/i.test(o.jobType || ''), svc0 = /construct/i.test(o.jobType || '') ? 'construction' : snow ? '' : 'landscape';
+  const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name)), hasCon = (S.routes || []).some(r => !r.temp && (r.stops || []).some(x => x.siteId === st.id));
+  const note = [o.desc, o.notes].filter(Boolean).join('\n');
+  const body = `<p style="margin:4px 0"><b>${esc(st.name)}</b> <span class="muted small">${addrList(st.addresses).map(esc).join(' / ')}</span>${o.jobCode ? ` · <b>Job ${esc(o.jobCode)}</b>` : ''}</p>
+    <label class="f" for="osN">Job name (what the crew sees)</label><input id="osN" value="${esc((o.name + (o.desc ? ' – ' + o.desc : '')).slice(0, 70))}">
+    <div class="two"><div><label class="f" for="osS">Task</label><select id="osS">${snow ? `<option value="">Pick the task…</option>${QJ_TASKS.map(([k, l]) => `<option value="${k}">${l}</option>`).join('')}` : `<option value="${svc0}" selected>${svc0 === 'construction' ? 'Construction' : 'Landscape maintenance'}</option>`}</select></div>
+      <div><label class="f" for="osB">Billing</label><select id="osB">${QJ_BILL.map(([k, l]) => `<option value="${k}" ${k === (hasCon ? 'extra' : 'none') ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
+    ${whenField('osCall', null)}
+    <label class="f" for="osNote">Note to the crew <span class="muted small">(shows at the top of their job)</span></label><textarea id="osNote" rows="3">${esc(note)}</textarea>
+    <label class="f">Who’s doing it</label>
+    <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-osc="${esc(x.id)}">${esc(x.name)}</label>`).join('')}</div>
+    <p class="small muted">It goes to the top of their crew app right away as a quick job, with the start time and your note. The job moves to <b>In Progress</b> in Sales &amp; Invoicing.</p>
+    <p class="small"><button class="link" type="button" id="osSkip">Don’t need Dispatch for this one (take it off the list)</button></p><div class="err" id="osErr"></div>`;
+  const d = dialog('Set up job', body, [{ label: 'Cancel' }, { label: 'Send to crew', cls: 'go', run: async d => {
+    const crew = $$('[data-osc]:checked', d).map(x => x.dataset.osc), svc = $('#osS').value, nt = $('#osNote').value.trim(), callMs = readWhen('osCall');
+    if (!svc) return void ($('#osErr').textContent = 'Pick the task.');
+    if (!crew.length) return void ($('#osErr').textContent = 'Tick who’s doing it.');
+    try {
+      const eid = await sendQuickJob($('#osN').value.trim() || o.name, [st.id], crew, callMs, svc, {}, $('#osB').value, { oneoffId: o.id, jobCode: o.jobCode || '', notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
+      await oneOffSent(o, { eid, crew, callMs: callMs || null }); d.close();
+    } catch (e) { $('#osErr').textContent = errText(e); }
+  } }]);
+  wireWhen(d);
+  $('#osSkip', d).onclick = async () => { try { await oneOffSent(o, { skip: true }); d.close(); toast('Taken off the Dispatch list'); drawNow(); } catch (e) { $('#osErr').textContent = errText(e); } };
 }
 /* Put one address on a quick job: a new one sent out now, one that's running, or a new one you add more sites to first. */
 function adQuickJob(id) {
@@ -1788,7 +1834,7 @@ function jobCodesCard() {
 
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
-const SVC_LONG = { touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Snow & ice service' };
+const SVC_LONG = { landscape: 'Landscape maintenance', construction: 'Construction', touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Snow & ice service' };
 const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
   : r.plan === 'quick' ? (r.svc ? [SVC_LONG[r.svc]] : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
 /* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
