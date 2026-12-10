@@ -231,15 +231,15 @@ export function myDayTab(p) {
         return `</div><div class="card mdgiven"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📤 Tasks – Assigned to Others</h3><span class="small muted">${open} open</span></div>
           <ul class="tclist">${gl.map(gRow).join('') || '<li class="small muted">Nothing open.</li>'}</ul>
           ${fin.length ? `<details><summary class="small">✅ Done (${fin.length})</summary><ul class="tclist">${fin.map(gRow).join('')}</ul></details>` : ''}`; })() : ''}</div>
-    <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
-      ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div>
+    <div class="mdcol"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
+      ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div>${notebookHTML()}</div></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${(pins.length ? pins : X.defaultPins()).map(k => { const t = tabs.find(x => x[0] === k); return t ? `<button class="btn" type="button" data-go="${esc(k)}">${esc(t[1])}</button>` : ''; }).join('')}</div></div>`;
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   if (X.wireAlerts) X.wireAlerts(p);
   wireNotices(p);
   wireForecast(p);
-  p.insertAdjacentHTML('beforeend', notebookHTML()); wireNotebook(p);
+  wireNotebook(p);
   $('#tkAdd', p).onclick = () => taskForm(null);
   $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
   $$('[data-at]', p).forEach(c => c.onchange = async () => { if (c.checked) { const li = c.closest('li'); if (li) li.classList.add('filing'); toast('✅ Done: filed under Completed'); } try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now(), seenAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });
