@@ -53,6 +53,34 @@ function noticeList(live, fresh, old, full) {
     ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
     ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one and it shows here for everyone.</p>' : ''}</div>`;
 }
+/* ---------- Notebook: a private scratch pad on My day (only you see it) ----------
+   mytasks/{me}.notebook = [{ id, t, at, pin, edited }] */
+const NB = { q: '', all: false };
+function notebookHTML() {
+  const L = (mine().notebook || []).slice().sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || b.at - a.at), q = NB.q.trim().toLowerCase();
+  const F = q ? L.filter(n => n.t.toLowerCase().includes(q)) : L, show = NB.all || q ? F : F.slice(0, 6);
+  const when = ms => new Date(ms).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  return `<div class="card nbcard"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">📓 Notebook</h3><span class="small muted">Only you can see these</span></div>
+    <textarea id="nbT" rows="3" placeholder="Jot something down: a call, an idea, a reminder…" style="margin-top:8px"></textarea>
+    <div class="row" style="gap:8px;margin-top:6px;align-items:center"><button class="btn primary sm" type="button" id="nbAdd">Save note</button>${L.length > 5 ? `<input id="nbQ" type="search" placeholder="Search my notes" value="${esc(NB.q)}" style="flex:1;width:auto">` : ''}</div>
+    ${show.map(n => `<div class="nbn ${n.pin ? 'pin' : ''}"><div class="small muted">${n.pin ? '📌 ' : ''}${esc(when(n.at))}${n.edited ? ' · edited' : ''}
+        <span style="float:right"><button class="link small" type="button" data-nbp="${n.id}">${n.pin ? 'Unpin' : '📌 Pin'}</button> <button class="link small" type="button" data-nbe="${n.id}">✎ Edit</button> <button class="link small" type="button" data-nbd="${n.id}">🗑</button></span></div>
+      <div class="nbt">${esc(n.t).replace(/\n/g, '<br>')}</div></div>`).join('')}
+    ${!NB.all && !q && F.length > show.length ? `<button class="link small" type="button" id="nbMore">Show all ${F.length} notes</button>` : ''}
+    ${q && !F.length ? '<p class="small muted">No notes match.</p>' : ''}</div>`;
+}
+function wireNotebook(p) {
+  const t = $('#nbT', p); if (!t) return;
+  t.onfocus = () => { M.typing = true; }; t.onblur = () => { setTimeout(() => { M.typing = false; }, 300); };
+  const list = () => mine().notebook || [];
+  $('#nbAdd', p).onclick = () => { const v = t.value.trim(); if (!v) return toast('Write something first', 'bad'); M.typing = false; saveMine({ notebook: [{ id: Date.now().toString(36), t: v, at: Date.now() }, ...list()].slice(0, 500) }); toast('Note saved'); };
+  const q = $('#nbQ', p); if (q) q.oninput = () => { NB.q = q.value; const c = p.querySelector('.nbcard'); c.outerHTML = notebookHTML(); wireNotebook(p); const q2 = $('#nbQ', p); q2.focus(); q2.setSelectionRange(q2.value.length, q2.value.length); };
+  const m = $('#nbMore', p); if (m) m.onclick = () => { NB.all = true; X.draw(); };
+  $$('[data-nbp]', p).forEach(b => b.onclick = () => saveMine({ notebook: list().map(n => n.id === b.dataset.nbp ? { ...n, pin: !n.pin } : n) }));
+  $$('[data-nbd]', p).forEach(b => { let armed = false; b.onclick = () => { if (!armed) { armed = true; b.textContent = 'Tap again to delete'; setTimeout(() => { armed = false; b.textContent = '🗑'; }, 3000); return; } saveMine({ notebook: list().filter(n => n.id !== b.dataset.nbd) }); }; });
+  $$('[data-nbe]', p).forEach(b => b.onclick = () => { const n = list().find(x => x.id === b.dataset.nbe); if (!n) return;
+    X.dialog('Edit note', `<textarea id="nbE" rows="8">${esc(n.t)}</textarea>`, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: d => { const v = $('#nbE').value.trim(); if (!v) return toast('The note is empty', 'bad'); d.close(); saveMine({ notebook: list().map(x => x.id === n.id ? { ...x, t: v, edited: Date.now() } : x) }); } }]); });
+}
 export function wireNotices(p) {
   const a = $('#ntAdd', p); if (a) a.onclick = () => noticeForm(null);
   $$('[data-ntok]', p).forEach(b => b.onclick = () => noticeSeen(b.dataset.ntok));
@@ -208,6 +236,7 @@ export function myDayTab(p) {
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   if (X.wireAlerts) X.wireAlerts(p);
   wireNotices(p);
+  p.insertAdjacentHTML('beforeend', notebookHTML()); wireNotebook(p);
   $('#tkAdd', p).onclick = () => taskForm(null);
   $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
   $$('[data-at]', p).forEach(c => c.onchange = async () => { if (c.checked) { const li = c.closest('li'); if (li) li.classList.add('filing'); toast('✅ Done: filed under Completed'); } try { await X.backend.update('atasks/' + c.dataset.at, c.checked ? { done: true, doneAt: Date.now(), seenAt: Date.now() } : { done: false, doneAt: null }); } catch (e) { toast(errText(e), 'bad'); } });

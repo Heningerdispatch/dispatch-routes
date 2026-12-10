@@ -822,3 +822,13 @@ html[data-theme=dark] .ntcard .ntc.new { background: #18263a } html[data-theme=d
 .sdcols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px } @media (max-width: 900px) { .sdcols { grid-template-columns: 1fr } }
 .sdtodo { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 9px 2px; color: var(--fg); cursor: pointer; font: inherit }
 .sdtodo:hover { background: color-mix(in srgb, var(--ink) 6%, transparent) }
+
+/* One-off jobs: quick status / billing lists in the table */
+select.ooq { width: auto; max-width: 190px; min-width: 0; padding: 5px 24px 5px 9px; border-radius: 999px; font-weight: 700; font-size: .85rem; border: 1.5px solid var(--line) }
+select.ooq.st-amber { background-color: #fdf0e1; border-color: #c26a00; color: #8a4b00 } select.ooq.st-green { background-color: #e6f4ea; border-color: #1e7b45; color: #165c33 }
+select.ooq.st-blue { background-color: #e7f0fb; border-color: #1d5fa8; color: #174b85 } select.ooq.st-grey { background-color: #eef0f2; color: #4a5a68 }
+html[data-theme=dark] select.ooq { background-color: var(--panel); color: var(--fg) }
+
+/* My day notebook */
+.nbcard .nbn { border-top: 1px solid var(--line); padding: 8px 0; margin-top: 6px } .nbcard .nbn.pin { background: color-mix(in srgb, #f5c400 12%, transparent); padding: 8px; border-radius: 8px }
+.nbcard .nbt { margin-top: 4px; white-space: normal; line-height: 1.45 }
