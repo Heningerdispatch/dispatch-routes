@@ -14,7 +14,7 @@ const BILLED = { start: 'Beginning of month', end: 'End of month', oncall: 'On c
 const LB50 = 22.68;   // a 50 lb bag of ice melt, in kg
 const money = n => n == null || isNaN(n) ? '' : '$' + (Math.round(n * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = n => Math.round(n * 100) / 100;
-const C = { list: [], cfg: {}, unsubs: [], view: 'list', q: '', type: '', month: null, out: null, busy: false };
+const C = { list: [], cfg: {}, unsubs: [], view: 'dash', q: '', type: '', month: null, out: null, busy: false };
 // One-off jobs (the Job Tracker's "One-Off Job Tracker" tab): quotes and extra work outside the monthly contracts.
 //   oneoffs/{id} = { name, jobType, desc, terms, status, jobCode, siteId, bill, invDate, notes, created, src, by, at }
 const O = { list: [], q: '', st: 'open', jt: '' };
@@ -24,6 +24,8 @@ const OO_TYPES = ['Construction', 'Snow Removal', 'Landscape Maintenance', 'Lot 
 const OO_TERMS = ['On Completion', 'Per Visit', 'Progress / Milestone', 'Per Quote', 'Other'];
 const ooOpen = o => o.status !== 'Closed' && o.bill !== 'Invoiced - Final';
 const ooReady = o => o.status === 'Ready to Invoice' && o.bill !== 'Invoiced - Final';
+const ooAddr = o => o.addr || (o.siteId && CX && CX.sites()[o.siteId] && CX.sites()[o.siteId].address) || '';
+const ooNoAddr = o => !o.siteId && !String(o.addr || '').trim();
 export const oneOffReady = () => O.list.filter(ooReady).length;
 const MONTHLY = ['retainer', 'allin'], OTHER = ['oncall', 'misc'];
 let CX = null;
@@ -58,10 +60,11 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `One-off jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('bill', 'Month-end billing')}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `One-off jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('bill', 'Month-end billing')}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
   if (C.view === 'bill') return billingView($('#cvBody', p));
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
+  if (C.view === 'dash') return dashView($('#cvBody', p), p);
   const kinds = C.view === 'other' ? OTHER : MONTHLY, mine = C.list.filter(c => kinds.includes(c.type));
   const match = (c, q) => (!C.type || c.type === C.type || (C.type === 'issues' && issuesOf(c).length)) && (!q || [c.name, c.customer, c.jobCode, c.po, c.notes].join(' ').toLowerCase().includes(q));
   const rows = mine.filter(c => match(c, C.q.toLowerCase()));
@@ -80,17 +83,59 @@ export function contractsTab(p) {
   wireRows(p);
 }
 
+/* ---------- Dashboard: a high-level look at contracts, one-off jobs and billing ---------- */
+const mk = (d = new Date()) => mKey(d), prevMk = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mKey(d); };
+function dashView(el, p) {
+  const mon = C.list.filter(c => MONTHLY.includes(c.type)), oth = C.list.filter(c => OTHER.includes(c.type)), now = Date.now(), today = new Date().toISOString().slice(0, 10);
+  const open = O.list.filter(ooOpen), ready = O.list.filter(ooReady), quotes = O.list.filter(o => ['Estimating', 'Quote Sent'].includes(o.status)), working = O.list.filter(o => ['Approved', 'In Progress', 'Complete - Pending Review'].includes(o.status) && o.bill !== 'Invoiced - Final');
+  const thisM = mk(), lastM = prevMk(), invThis = O.list.filter(o => o.bill && String(o.invDate || '').startsWith(thisM)), invLast = O.list.filter(o => o.bill && String(o.invDate || '').startsWith(lastM));
+  const billed = m => mon.filter(c => (c.inv || {})[m]).length, live = m => mon.filter(c => (!c.start || c.start.slice(0, 7) <= m) && (!c.end || c.end.slice(0, 7) >= m)).length;
+  const days = d => d ? Math.floor((now - ymdMs(d)) / 864e5) : 0, old = open.filter(o => o.created && days(o.created) > 30);
+  const noCode = O.list.filter(o => ['Approved', 'In Progress', 'Complete - Pending Review', 'Ready to Invoice'].includes(o.status) && !o.jobCode && o.bill !== 'Invoiced - Final');
+  const ending = C.list.filter(c => c.end && c.end >= today && ymdMs(c.end) - now < 60 * 864e5);
+  const tile = (go, n, l, sub, cls = '') => `<button type="button" class="sdtile ${cls}" data-go="${go}"><b>${n}</b><span>${l}</span>${sub ? `<small>${sub}</small>` : ''}</button>`;
+  const todo = [
+    [ready.length, `one-off job${ready.length === 1 ? '' : 's'} ready to invoice`, 'oneoff:ready', 'amber'],
+    [live(lastM) - billed(lastM), `monthly contract${live(lastM) - billed(lastM) === 1 ? '' : 's'} not marked invoiced for ${mName(lastM)}`, 'bill', 'amber'],
+    [noCode.length, `approved one-off job${noCode.length === 1 ? '' : 's'} with no job code (add it in the Address Book)`, 'oneoff:open', 'amber'],
+    [old.length, `one-off job${old.length === 1 ? '' : 's'} open for more than 30 days`, 'oneoff:open', ''],
+    [quotes.filter(o => o.status === 'Quote Sent').length, 'quotes sent and waiting for an answer: follow up', 'oneoff:Quote Sent', ''],
+    [C.list.filter(c => !(c.siteIds || []).length).length, 'contracts not linked to an HL site (their visits won’t count toward billing)', 'list:issues', 'red'],
+    [C.list.filter(c => issuesOf(c).length).length, 'contracts with details missing (rates, dates, triggers)', 'list:issues', ''],
+    [ending.length, 'contracts ending in the next 60 days: plan renewals', 'list:', ''],
+    [O.list.filter(o => ooOpen(o) && ooNoAddr(o)).length, 'open one-off jobs with no address or linked site', 'oneoff:noaddr', '']].filter(x => x[0] > 0);
+  const byType = {}; open.forEach(o => { const k = o.jobType || 'Not set'; byType[k] = (byType[k] || 0) + 1; });
+  el.innerHTML = `<h2 style="margin:0 0 4px">Sales & Invoicing at a glance</h2><p class="small muted" style="margin:0 0 12px">Tap any number to open the list behind it.</p>
+    <div class="sdgrid">
+      ${tile('list:', mon.length, 'Monthly contracts', `${mon.filter(c => c.type === 'retainer').length} retainer · ${mon.filter(c => c.type === 'allin').length} all inclusive`)}
+      ${tile('list:', money(mon.reduce((a, c) => a + (+c.monthly || 0), 0)), 'Monthly contract value', 'per month, before extras')}
+      ${tile('other:', oth.length, 'On call & misc', 'billed as used')}
+      ${tile('oneoff:open', open.length, 'Open one-off jobs', `${quotes.length} quoting · ${working.length} approved / in progress`)}
+      ${tile('oneoff:ready', ready.length, 'Ready to invoice', 'one-off jobs', ready.length ? 'amber' : '')}
+      ${tile('oneoff:invoiced', invThis.length, `Invoiced in ${mName(thisM).split(' ')[0]}`, `${invLast.length} in ${mName(lastM).split(' ')[0]}`)}
+      ${tile('bill', `${billed(lastM)}/${live(lastM)}`, `Contracts billed · ${mName(lastM).split(' ')[0]}`, `${billed(thisM)}/${live(thisM)} for ${mName(thisM).split(' ')[0]} so far`, billed(lastM) < live(lastM) ? 'amber' : 'green')}
+      ${tile('oneoff:Quote Sent', quotes.filter(o => o.status === 'Quote Sent').length, 'Quotes out', `${quotes.filter(o => o.status === 'Estimating').length} still estimating`)}
+    </div>
+    <div class="sdcols"><div class="card" style="margin:0"><h3 style="margin-top:0">Needs attention</h3>
+      ${todo.length ? todo.map(([n, t, go, c]) => `<button type="button" class="sdtodo" data-go="${go}"><span class="tag ${c || 'grey'}">${n}</span> ${esc(t)} ›</button>`).join('') : '<p class="muted">Nothing waiting. Nice.</p>'}</div>
+      <div class="card" style="margin:0"><h3 style="margin-top:0">Open one-off jobs by type</h3>
+        ${Object.keys(byType).length ? `<table class="t"><tbody>${Object.entries(byType).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<tr><td>${esc(k)}</td><td style="text-align:right"><b>${n}</b></td></tr>`).join('')}</tbody></table>` : '<p class="muted">No open one-off jobs.</p>'}
+        <h3>Newest one-off jobs</h3>${O.list.slice(0, 5).map(o => `<button type="button" class="sdtodo" data-oo="${esc(o.id)}"><b>${esc(o.name)}</b> <span class="small muted">${esc(o.desc || '').slice(0, 60)}</span> ${o.status ? `<span class="tag ${ooTag(o.status)}" style="white-space:nowrap">${esc(o.status)}</span>` : ''}</button>`).join('') || '<p class="muted">None yet.</p>'}</div></div>`;
+  $$('[data-go]', el).forEach(b => b.onclick = () => { const [v, f = ''] = b.dataset.go.split(':'); C.view = v; if (v === 'oneoff') { O.st = f || 'open'; O.jt = ''; O.q = ''; } else C.type = f; contractsTab(p); window.scrollTo(0, 0); });
+  $$('[data-oo]', el).forEach(b => b.onclick = () => editOneOff(O.list.find(o => o.id === b.dataset.oo)));
+}
+
 /* ---------- One-off jobs ---------- */
 function oneOffView(el) {
   const q = O.q.trim().toLowerCase(), cnt = st => O.list.filter(o => o.status === st && !(st !== 'Closed' && o.bill === 'Invoiced - Final')).length;
-  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : o.status === O.st))
-    && (!O.jt || o.jobType === O.jt) && (!q || [o.name, o.desc, o.jobCode, o.notes, o.terms].join(' ').toLowerCase().includes(q)));
+  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : o.status === O.st))
+    && (!O.jt || o.jobType === O.jt) && (!q || [o.name, o.desc, o.jobCode, o.notes, o.terms, ooAddr(o)].join(' ').toLowerCase().includes(q)));
   const jts = [...new Set(O.list.map(o => o.jobType).filter(Boolean))].sort();
   const chip = (k, l, n) => `<button class="btn sm ${O.st === k ? 'primary' : ''}" data-oos="${esc(k)}" type="button">${esc(l)}${n != null ? ` (${n})` : ''}</button>`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">One-off jobs</h2><div class="row" style="gap:6px">
       <label class="btn">Import Job Tracker workbook<input type="file" id="ooImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ooNew" type="button">+ New one-off job</button></div></div>
     <p class="small muted">Quotes and extra work outside the monthly contracts, from quote to invoice. ${O.list.length} jobs · ${O.list.filter(ooOpen).length} open · <b>${oneOffReady()} ready to invoice</b></p>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Job type <select id="ooJT" style="width:auto"><option value="">All</option>${jts.map(x => `<option ${O.jt === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <input id="ooQ" type="search" placeholder="Search site, description, job code, notes" value="${esc(O.q)}" style="flex:1 1 220px;width:auto"></div>
     <div class="tscroll"><table class="t"><thead><tr><th>Property / site</th><th>Job type</th><th>Description</th><th>Billing terms</th><th>Status</th><th>Billing</th><th>Created</th></tr></thead><tbody id="ooRows">${ooRows(L)}</tbody></table></div>`;
@@ -104,7 +149,8 @@ function oneOffView(el) {
 }
 const ooTag = st => st === 'Ready to Invoice' ? 'amber' : st === 'Closed' ? 'grey' : st === 'Approved' || st === 'In Progress' ? 'green' : st === 'Complete - Pending Review' ? 'blue' : '';
 function ooRows(L) {
-  return L.map(o => `<tr><td><button class="link" data-oo="${esc(o.id)}" type="button"><b>${esc(o.name)}</b></button><div class="small muted">${esc(o.jobCode || 'No job code')}</div></td><td class="small">${esc(o.jobType || '')}</td>
+  return L.map(o => `<tr><td style="text-align:left;min-width:200px"><button class="link" data-oo="${esc(o.id)}" type="button" style="text-align:left;padding-left:0"><b>${esc(o.name)}</b></button>
+    <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small muted">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode || 'No job code')}</div></td><td class="small">${esc(o.jobType || '')}</td>
     <td class="small" style="max-width:320px">${esc(o.desc || '')}${o.notes ? `<div class="muted">${esc(o.notes)}</div>` : ''}</td><td class="small">${esc(o.terms || '')}</td>
     <td>${o.status ? `<span class="tag ${ooTag(o.status)}" style="white-space:nowrap">${esc(o.status)}</span>` : '<span class="muted small">–</span>'}</td>
     <td class="small">${o.bill ? `<b>${esc(o.bill)}</b>${o.invDate ? '<div class="muted">' + esc(day(ymdMs(o.invDate))) + '</div>' : ''}` : '<span class="muted">Not invoiced</span>'}</td><td class="small">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`).join('')
@@ -116,6 +162,7 @@ function editOneOff(o) {
   const sel = (id, list, v, blank) => `<select id="${id}">${blank != null ? `<option value="">${esc(blank)}</option>` : ''}${[...new Set([...list, ...(v && !list.includes(v) ? [v] : [])])].map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`;
   const d = CX.dialog(isNew ? 'New one-off job' : 'One-off job', `<label class="f">Property / site<input id="ooN" value="${esc(o.name)}" placeholder="e.g. Advent – 39 Technology Way SE"></label>
     <label class="f">Linked HL site <span class="small muted">(sets the job code)</span><select id="ooS"><option value="">Not linked</option>${sites.map(s => `<option value="${esc(s.id)}" ${o.siteId === s.id || (!o.siteId && o.jobCode && s.jobCode === o.jobCode) ? 'selected' : ''}>${esc(s.name)}${s.jobCode ? ' · ' + esc(s.jobCode) : ''}</option>`).join('')}</select></label>
+    <label class="f">Address <span class="small muted">(filled in from the linked site; type one for a job that isn’t a site yet)</span><input id="ooA" value="${esc(o.addr || ((o.siteId && CX.sites()[o.siteId]) ? CX.sites()[o.siteId].address || '' : ''))}" placeholder="e.g. 27 Durum Dr, Wheatland County"></label>
     <div class="two"><div><label class="f">Job type</label><input id="ooT" list="ooTL" value="${esc(o.jobType)}"><datalist id="ooTL">${OO_TYPES.map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div>
       <div><label class="f">Billing terms</label><input id="ooB" list="ooBL" value="${esc(o.terms)}"><datalist id="ooBL">${OO_TERMS.map(x => `<option>${esc(x)}</option>`).join('')}</datalist></div></div>
     <label class="f">Description / scope<textarea id="ooD" rows="3">${esc(o.desc)}</textarea></label>
@@ -128,10 +175,11 @@ function editOneOff(o) {
       const name = $('#ooN').value.trim(); if (!name) return toast('Name the property or site', 'bad');
       const si = $('#ooS').value, site = si && CX.sites()[si], bill = $('#ooBi').value;
       let invDate = $('#ooI').value; if (bill && !invDate) invDate = new Date().toISOString().slice(0, 10);
-      const data = { name, siteId: si || '', jobCode: site ? site.jobCode || '' : (si ? '' : o.jobCode || ''), jobType: $('#ooT').value.trim(), terms: $('#ooB').value.trim(), desc: $('#ooD').value.trim(),
+      const addr = $('#ooA').value.trim(), data = { name, addr: site && addr === (site.address || '') ? '' : addr, siteId: si || '', jobCode: site ? site.jobCode || '' : (si ? '' : o.jobCode || ''), jobType: $('#ooT').value.trim(), terms: $('#ooB').value.trim(), desc: $('#ooD').value.trim(),
         status: $('#ooSt').value, bill, invDate, created: $('#ooC').value, notes: $('#ooM').value.trim(), by: CX.me(), at: Date.now(), ...(o.src ? { src: o.src } : {}) };
       try { await CX.backend.set('oneoffs/' + (o.id || CX.backend.newId('oneoffs')), data); dd.close(); toast(isNew ? 'One-off job added' : 'Saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  const ss = $('#ooS'); if (ss) ss.onchange = () => { const st = CX.sites()[ss.value]; if (st && st.address) $('#ooA').value = st.address; };
   return d;
 }
 function rowsHTML(rows) {

@@ -813,3 +813,12 @@ html[data-theme=dark] .chhosp.near { background: #3a1d1f } @media (prefers-color
 .ntcard .ntt { font-weight: 800; font-size: 1.05rem } .ntcard .ntb { margin-top: 4px; white-space: normal; line-height: 1.4 }
 html[data-theme=dark] .ntcard .ntc.new { background: #18263a } html[data-theme=dark] .ntcard .ntc.urgent.new { background: #3a1d1f }
 @media (prefers-color-scheme: dark) { html:not([data-theme=light]) .ntcard .ntc.new { background: #18263a } html:not([data-theme=light]) .ntcard .ntc.urgent.new { background: #3a1d1f } }
+
+/* Sales & Invoicing dashboard */
+.sdgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 10px; margin-bottom: 14px }
+.sdtile { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; border: 1px solid var(--line); border-left: 5px solid var(--ink); background: var(--panel); color: var(--fg); border-radius: 12px; padding: 12px 14px; cursor: pointer; font: inherit }
+.sdtile:hover { border-color: var(--accent) } .sdtile b { font-size: 1.6rem; line-height: 1.1 } .sdtile span { font-weight: 700 } .sdtile small { color: var(--muted); font-size: .8rem }
+.sdtile.amber { border-left-color: #c26a00 } .sdtile.green { border-left-color: #1e7b45 }
+.sdcols { display: grid; grid-template-columns: 1.3fr 1fr; gap: 12px } @media (max-width: 900px) { .sdcols { grid-template-columns: 1fr } }
+.sdtodo { display: block; width: 100%; text-align: left; background: none; border: 0; border-top: 1px solid var(--line); padding: 9px 2px; color: var(--fg); cursor: pointer; font: inherit }
+.sdtodo:hover { background: color-mix(in srgb, var(--ink) 6%, transparent) }
