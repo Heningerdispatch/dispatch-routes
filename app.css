@@ -844,4 +844,4 @@ html[data-theme=dark] select.ooq { background-color: var(--panel); color: var(--
 .mdwx .wxdet { margin-top: 8px; padding: 8px 10px; border-radius: 8px; background: var(--bg2, rgba(0,0,0,.04)); font-size: .9rem; }
 .mdwx .wxdet p { margin: 4px 0; }
 @media (max-width: 700px) { .mdwx .wxstrip { grid-template-columns: repeat(7, 84px); } }
-.mdcol { min-width: 0 }
+.mdcol { min-width: 0 } .mdgrid.md3 { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)) }
