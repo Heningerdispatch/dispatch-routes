@@ -35,18 +35,25 @@ async function noticeReaders(n, el) {
 function noticesHTML() {
   const live = liveNotes(), me = X.me(), fresh = live.filter(n => !M.nseen[n.id] && n.by !== me), old = live.filter(n => !fresh.includes(n));
   const when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+  return noticeList(live, fresh, old, true);
+}
+// home: true = My day (all notices, + Notice button); false = the phone office home (only the new ones, so they can tap Read right there).
+export function noticesNewHTML() { const me = X.me(), fresh = liveNotes().filter(n => !M.nseen[n.id] && n.by !== me); return fresh.length ? noticeList(fresh, fresh, [], false) : ''; }
+function noticeList(live, fresh, old, full) {
+  const me = X.me(), when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
   const card = (n, isNew) => `<div class="ntc ${n.urgent ? 'urgent' : ''} ${isNew ? 'new' : ''}">
     ${n.t ? `<div class="ntt">${n.urgent ? '🔴 ' : ''}${esc(n.t)}</div>` : ''}${n.body ? `<div class="ntb">${esc(n.body).replace(/\n/g, '<br>')}</div>` : ''}
     <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · ${esc(when(n.at))}${n.until ? ' · showing until ' + esc(dLong(n.until)) : ''}</div>
-    <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}">✓ Got it</button>` : ''}
+    <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}" style="min-height:46px;font-size:1.05rem">✓ I’ve read it</button>` : ''}
       ${n.by === me || X.isOwner() ? `<button class="link small" type="button" data-ntrd="${n.id}">👀 Who has read it</button><button class="link small" type="button" data-nted="${n.id}">✎ Edit / remove</button>` : ''}</div>
     <div class="small" data-ntrl="${n.id}" style="margin-top:4px"></div></div>`;
-  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3><button class="btn sm" type="button" id="ntAdd">+ Notice to everyone</button></div>
+  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3>${full ? '<button class="btn sm" type="button" id="ntAdd">+ Notice to everyone</button>' : ''}</div>
+    ${fresh.length ? '<div class="small muted" style="margin-top:4px">Tap <b>I’ve read it</b> so the sender knows you saw it.</div>' : ''}
     ${fresh.map(n => card(n, true)).join('')}
     ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
     ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one and it shows here for everyone.</p>' : ''}</div>`;
 }
-function wireNotices(p) {
+export function wireNotices(p) {
   const a = $('#ntAdd', p); if (a) a.onclick = () => noticeForm(null);
   $$('[data-ntok]', p).forEach(b => b.onclick = () => noticeSeen(b.dataset.ntok));
   $$('[data-nted]', p).forEach(b => b.onclick = () => noticeForm(M.notes.find(n => n.id === b.dataset.nted)));
@@ -99,7 +106,7 @@ export function initMyDay(ctx) {
     M.given = l; if (M.gLoaded) l.filter(a => (a.newFor || []).includes(ctx.me()) && !was.has(a.id + (a.comments || []).length)).forEach(a => toast(`💬 ${X.pname(a.to).split(' ')[0]} commented on “${a.t}”`)); M.gLoaded = true;
     if (newTaskCount() !== before && !M.typing) ctx.draw(); else re(); }, e => { M.tErr = errText(e); re(); }));
   ctx.unsubs.push(ctx.backend.watch('meta/notices', d => { const l = (d && d.list) || [];
-    if (M.nKnown) l.filter(n => !M.nKnown.has(n.id) && n.by !== ctx.me()).forEach(n => toast(`📢 Notice from ${X.pname(n.by).split(' ')[0]}: ${n.t || n.body.slice(0, 60)}`));
+    if (M.nKnown) l.filter(n => !M.nKnown.has(n.id) && n.by !== ctx.me()).forEach(n => toast(`📢 Notice from ${X.pname(n.by).split(' ')[0]}: ${n.t || n.body.slice(0, 60)}. Open My day and tap “I’ve read it”.`));
     M.notes = l; M.nKnown = new Set(l.map(n => n.id)); if (!M.typing) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watch('meta/nseen_' + ctx.me(), d => { M.nseen = (d && d.ids) || {}; if (ctx.tab() === 'my' && !M.typing) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));

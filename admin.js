@@ -8,7 +8,7 @@ import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initAcct, acctTab, codeTab, billsTab, acctCounts } from './accounting.js';
-import { initMyDay, myDayTab, calTab, newTaskCount, newTaskForm, newNoticeCount } from './myday.js';
+import { initMyDay, myDayTab, calTab, newTaskCount, newTaskForm, newNoticeCount, noticesNewHTML, wireNotices } from './myday.js';
 import { startLock } from './applock.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
 import { auditDates } from './coraudit.js';
@@ -277,7 +277,7 @@ const OSUB = { my: 'Tasks, calendar', snow: 'Live dashboard, dispatch, routes', 
 // Phone home: what needs doing first (big rows), quick starts, then the modules.
 function drawOfficeHome(mods, y) {
   const me = meP() || {}, hr = new Date().getHours(), fl = myFlags();
-  app.innerHTML = `<div class="ohome"><div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
+  app.innerHTML = `<div class="ohome"><div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>${noticesNewHTML()}
         <div class="chgrid">${mods.map(m => { const b = [...new Set(m.tabs.map(([k]) => badge(baseTab(k))).filter(Boolean))].join('');
       return `<button type="button" class="chtile${m.k === 'snow' && running().length ? ' hot' : ''}" data-mod="${m.k}"><span class="chi">${m.icon}</span><b>${esc(m.label)}</b><span>${esc(OSUB[m.k] || '')}</span>${b ? `<span>${b}</span>` : ''}</button>`; }).join('')}</div>
     <section class="otodo" id="otodo" aria-label="To do now"><h3>To do now</h3>${fl.length ? fl.map(f => `<button type="button" class="otrow ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span><i aria-hidden="true">›</i></button>`).join('')
@@ -286,7 +286,7 @@ function drawOfficeHome(mods, y) {
 </div>${botBar('home')}`;
   $$('[data-mod]', app).forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.ohome = false; S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   $$('.otrow[data-go]', app).forEach(b => b.onclick = () => { const t = b.dataset.go; S.ohome = false; S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); });
-  wireBot(); window.scrollTo(0, y);
+  wireNotices(app); wireBot(); window.scrollTo(0, y);
 }
 // ＋ New: the things people start most from a phone.
 function newOpts() {
