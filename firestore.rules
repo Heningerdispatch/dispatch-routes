@@ -256,17 +256,18 @@ service cloud.firestore {
       allow read, create, update: if isCrew();
       allow delete: if isAdmin();
     }
-    // Message centre: the office sends; people read the ones sent to them, mark them read, and reply (private to the office, or to everyone on a group conversation).
+    // Message centre: PRIVATE by default. Only the sender (by / from) and the people it was sent to can read a message, its replies and its read receipts.
+    // office: true = the sender ticked "Share with the office", so every office login can read it too.
     match /msgs/{id} {
-      allow read: if isAdmin() || (isCrew() && me() in resource.data.pids);
+      allow read: if isCrew() && (me() in resource.data.pids || resource.data.by == me() || (isAdmin() && resource.data.get('office', false) == true));
       allow create, update, delete: if isAdmin();
     }
     match /msgread/{id} {
-      allow read: if isAdmin() || (isCrew() && resource.data.pid == me());
+      allow read: if isCrew() && (resource.data.pid == me() || resource.data.get('from', '') == me() || (isAdmin() && resource.data.get('office', false) == true));
       allow create, update: if isAdmin() || (isCrew() && request.resource.data.pid == me());
     }
     match /msgrep/{id} {
-      allow read: if isAdmin() || (isCrew() && (resource.data.pid == me() || (resource.data.shared == true && me() in resource.data.pids)));
+      allow read: if isCrew() && (resource.data.pid == me() || (resource.data.shared == true && me() in resource.data.pids) || resource.data.get('from', '') == me() || (isAdmin() && resource.data.get('office', false) == true));
       allow create: if isAdmin() || (isCrew() && request.resource.data.by == me() && request.resource.data.pid == me());
       allow update, delete: if isAdmin();
     }
