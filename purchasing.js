@@ -166,10 +166,12 @@ function poForm(po, pre) {
     <label class="f">Unit / asset <span class="small muted">(optional: tap a category, or search)</span></label>${unitPick('pfU', po.unit)}
     <div id="pfOneC" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfC">Category</label><select id="pfC">${catOpts(po.cat, 'Pick a category…')}</select><div class="small muted" id="pfCm"></div></div>
     <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
+    ${invReady() ? `<label class="f">Anything going on the shelf (parts inventory)?</label><div class="seg2" id="pfS"><button type="button" data-rs="no" aria-pressed="${!po.forStock}">No, used now</button><button type="button" data-rs="yes" aria-pressed="${!!po.forStock}">Yes, into stock</button></div>` : ''}<div class="small muted" id="pfSm" ${po.forStock ? '' : 'hidden'}>When it comes in, tap <b>Received</b> and the stock screen opens to put it on the shelf.</div>
     <label class="f" for="pfN">Notes (optional)</label><textarea id="pfN" rows="2" placeholder="Quote #, pickup or delivery, who it’s for">${esc(po.notes || '')}</textarea>
     <p class="small muted" id="pfMsg"></p>`,
     [{ label: 'Cancel', run: d => isNew ? (CX.app === 'crew' ? crewPOs() : d.close()) : openPO(po.id) }, { label: isNew ? 'Submit' : 'Save', cls: 'primary', run: () => save() }]);
   d.classList.add('podlg'); wirePick('pfU');
+  $$('#pfS [data-rs]', d).forEach(b => b.onclick = () => { $$('#pfS [data-rs]', d).forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#pfSm', d).hidden = b.dataset.rs !== 'yes'; });
   const toggle = (sel, inp) => { $(sel).onchange = () => { const o = $(sel).value === '__new' || $(sel).value === '__other'; $(inp).hidden = !o; if (o) $(inp).focus(); showJ(); }; };
   const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
   const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop') ? 'Pick the job site above so this goes to the right job.' : ''; };
@@ -206,7 +208,7 @@ function poForm(po, pre) {
     const t0 = poTotals({ amt, gstMode }), lines = sp ? sp.map(x => ({ desc: x.desc, qty: 1, price: Math.round(poTotals({ amt: x.amt, gstMode }).sub * 100) / 100 })) : [{ desc, qty: 1, price: Math.round(t0.sub * 100) / 100 }];   // kept so older screens and exports still read it
     const js = $('#pfJs').value, site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : '';
     const ua = assetByUnit($('#pfU').value);
-    const data = { vendor, cat, unit: ua ? ua.unit : '', assetId: ua ? ua.id : null, desc: desc2, amt, gstMode, parts: sp && sp.length > 1 ? sp.map(x => ({ desc: x.desc, cat: x.cat, amt: +x.amt })) : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: gstMode !== 'none', notes: $('#pfN').value.trim(), urgent: false,
+    const data = { vendor, cat, unit: ua ? ua.unit : '', assetId: ua ? ua.id : null, desc: desc2, amt, gstMode, parts: sp && sp.length > 1 ? sp.map(x => ({ desc: x.desc, cat: x.cat, amt: +x.amt })) : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: gstMode !== 'none', notes: $('#pfN').value.trim(), urgent: false, forStock: !!($('#pfS [data-rs="yes"]') && $('#pfS [data-rs="yes"]').getAttribute('aria-pressed') === 'true'),
       ...(pv => { const [k, id] = pv.split(':'), c = poCards().find(x => x.id === id); return k === 'card' ? { pay: 'card', card: id || '', cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : '' } : { pay: 'account', card: '', cardName: '' }; })($('#pfPay').value) };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     const btns = $$('#poDlg .df button'); btns.forEach(b => b.disabled = true);
@@ -247,6 +249,7 @@ export function openPO(id) {
       ${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td style="text-align:right">${esc(l.qty)}</td><td style="text-align:right">${money(l.price)}</td><td style="text-align:right">${money(l.qty * l.price)}</td></tr>`).join('')}`}
       <tr><td colspan="3" style="text-align:right">${po.amt != null ? 'Before GST' : 'Subtotal'}</td><td style="text-align:right">${money(t.sub)}</td></tr><tr><td colspan="3" style="text-align:right">GST${po.amt != null ? ` <span class="small muted">(${esc((GST_MODES.find(x => x[0] === (po.gstMode || 'in')) || [])[1] || '')})</span>` : ''}</td><td style="text-align:right">${money(t.tax)}</td></tr>
       <tr><td colspan="3" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${money(t.total)}</b></td></tr></tbody></table>
+    ${po.forStock ? `<p class="small"><span class="tag blue" style="margin-left:0">📦 Going into stock</span>${po.invAt ? ' · received into stock ✓' : po.status === 'approved' ? ' · tap <b>Received</b> when it comes in to put it on the shelf' : ''}</p>` : ''}
     ${po.notes ? `<p><b>Notes:</b> ${esc(po.notes)}</p>` : ''}${po.woNo ? `<p class="small">For work order <b>${esc(po.woNo)}</b></p>` : ''}
     ${po.recv ? `<div class="card" style="padding:10px"><b>Received</b> ${esc(day(po.recv.at))} by ${esc(pn(po.recv.by))} · final amount <b>${money(po.recv.amount)}</b>${po.recv.inv ? ' · invoice ' + esc(po.recv.inv) : ''}${po.recv.note ? '<div class="small">' + esc(po.recv.note) + '</div>' : ''}
       ${Math.abs(po.recv.amount - t.total) > 0.01 ? `<div class="small" style="color:#b8323a">${money(po.recv.amount - t.total)} different from the PO</div>` : ''}</div>` : ''}
@@ -310,7 +313,7 @@ function receive(po) {
     <label class="f" for="rcI">Invoice / receipt # (optional)</label><input id="rcI">${photoPicker()}
     <label class="f" for="rcN">Note (optional)</label><input id="rcN" placeholder="e.g. 1 part back-ordered">
     <p class="small muted">No receipt yet? Save now and use <b>📷 Add photo</b> on the PO when the invoice comes in.</p>
-    ${invReady() ? `<label class="f">Anything going on the shelf (parts inventory)?</label><div class="seg2" id="rcS"><button type="button" data-rs="no" aria-pressed="true">No, used now</button><button type="button" data-rs="yes" aria-pressed="false">Yes, into stock</button></div>` : ''}`,
+    ${invReady() ? `<label class="f">Anything going on the shelf (parts inventory)?</label><div class="seg2" id="rcS"><button type="button" data-rs="no" aria-pressed="${!po.forStock}">No, used now</button><button type="button" data-rs="yes" aria-pressed="${!!po.forStock}">Yes, into stock</button></div>` : ''}`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Save', cls: 'primary', run: async () => {
       const amount = +$('#rcA').value; if (!(amount >= 0) || $('#rcA').value === '') return toast('Enter the final amount', 'bad');
       try {
