@@ -330,10 +330,13 @@ dialog.podlg { width: min(760px, 100vw) }
 .tedit { background: none; border: 0; padding: 0; font: inherit; color: inherit; cursor: pointer; text-align: left; border-bottom: 1px dashed currentColor }
 .tedit:hover { color: #1d5fa8 }
 /* Office app: modules down the side, the module's pages across the top */
-.oshell { display: grid; grid-template-columns: 210px minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 12px }
+.oshell { display: grid; grid-template-columns: minmax(210px, max-content) minmax(0, 1fr); gap: 18px; align-items: start; margin-top: 12px }
 .oside { position: sticky; top: 64px; display: flex; flex-direction: column; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 8px }
 .oside button { display: flex; align-items: center; gap: 10px; text-align: left; border: 0; background: none; color: var(--fg); padding: 10px 10px; border-radius: 8px; font-weight: 700; cursor: pointer; font-size: .95rem }
 .oside button .ic { width: 22px; text-align: center; font-size: 1.1rem }
+/* Module names stay on one line; the count badges sit at the right end */
+.oside button > span:nth-child(2) { white-space: nowrap; flex: 1 }
+.oside button .tag { flex: none; white-space: nowrap }
 .oside button:hover { background: color-mix(in srgb, var(--ink) 8%, transparent) }
 .oside button[aria-current="true"] { background: var(--ink); color: #fff }
 .omain .otabs { margin-top: 0 }
