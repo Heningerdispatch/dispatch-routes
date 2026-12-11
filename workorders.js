@@ -12,7 +12,7 @@ import { CATS, assetPapers, alertsOf } from './assets.js';
 import { catIcon } from './caticons.js';
 import { clockInfo } from './timeclock.js';
 import { woPartsHTML, wireWOParts, woPartsPrint, startInv, invWOValue } from './inventory.js';
-import { putFile, fileURL } from './filestore.js';
+import { putFile, fileURL, delFile } from './filestore.js';
 
 const DAY = 864e5;
 export const WO_ST = { new: ['New', 'amber'], progress: ['In progress', 'blue'], parts: ['Waiting for parts', 'amber'], done: ['Done – to check & close', 'green'], closed: ['Closed', 'grey'], cancelled: ['Cancelled', 'grey'] };
@@ -124,6 +124,8 @@ const unitSelect = (id, val) => { const all = assetList().filter(a => a.active !
   return `<select id="${id}"><option value="">Pick the unit…</option>${rec.length ? `<optgroup label="Used lately">${rec.map(opt).join('')}</optgroup>` : ''}${cats.map(c => `<optgroup label="${esc(c)}">${all.filter(a => (a.cat || 'Other') === c).map(opt).join('')}</optgroup>`).join('')}</select><div class="small muted" id="${id}Lb"></div>`; };
 // Pick a unit with taps: units used lately on this phone, then the categories (Trucks, Trailers…) each opening its own list, or search.
 // The chosen unit # goes in a hidden input #id, so wireUnit and the forms read it the same way as before.
+// Who can delete a work order's photos and files: the office, and shop staff (same people who can add them).
+const canDelAtt = () => canShop() || CX.app !== 'crew';
 const CAT_IC = { Trucks: '🛻', Trailers: '🚚', 'Heavy equipment': '🚜', Tractors: '🚜', Sweepers: '🧹', Mowers: '🌱', Attachments: '🔩', 'Small equipment': '🧰' };
 function wireUnit(id, onPick) {
   const el = $('#' + id), show = () => { const a = assetByUnit(el.value); $('#' + id + 'Lb').innerHTML = a ? `<b>${esc(assetLabel(a))}</b>${a.status && a.status !== 'Operational' ? ' · ' + esc(a.status) : ''}` : el.value ? 'Not in the asset list' : ''; onPick && onPick(a); };
@@ -424,7 +426,7 @@ export function openWO(id) {
     <div class="small muted">${esc(KIND[w.kind] || '')} · ${esc(SRC[w.src] || '')} · opened by ${esc(pn(w.by))} ${esc(day(w.at))} ${esc(t12(w.at))}${w.astat ? ' · reported as ' + esc(w.astat) : ''}</div>
     ${shopTopHTML(w, shop)}
     ${w.nPhotos ? `<div class="wophotos" id="woPh">${Array.from({ length: w.nPhotos }, () => '<span class="small muted">Loading photo…</span>').join('')}</div>` : ''}
-    ${(w.files || []).length ? `<div class="wofiles">${w.files.map((f, i) => `<button type="button" class="btn sm" data-wof="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button>`).join('')}</div>` : ''}
+    ${(w.files || []).length ? `<div class="wofiles">${w.files.map((f, i) => `<span class="wofile"><button type="button" class="btn sm" data-wof="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button>${canDelAtt() ? `<button type="button" class="btn sm danger" data-wofx="${i}" aria-label="Delete ${esc(f.name)}">🗑 Delete</button>` : ''}</span>`).join('')}</div>` : ''}
     ${canShop() || CX.app !== 'crew' ? `<label class="btn sm" style="cursor:pointer;margin-top:6px">📎 Add photos or PDF<input type="file" id="woAtt" accept="image/*,application/pdf,.pdf" multiple hidden></label> <span class="small muted" id="woAttMsg"></span>` : ''}
     ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done'].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="woA">Assigned to</label><select id="woA"><option value="">–</option>${techs.map(p => `<option value="${p.id}" ${p.id === w.tech ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
@@ -465,7 +467,13 @@ export function openWO(id) {
   // A PO that isn't really for this work order (e.g. a barrel of oil that went into stock): take it off, so its cost leaves the total.
   $$('[data-pox]', d).forEach(b => twoTap(b, 'Tap again to take it off', async () => { const p = pos.find(x => x.id === b.dataset.pox); if (!p) return;
     try { await CX.backend.update('pos/' + p.id, { woId: null, woNo: null, log: [...(p.log || []), { by: me(), at: Date.now(), what: `Taken off ${w.no}` }] }); await upd(w, {}, `${p.no} (${p.vendor || ''}) taken off this work order`, true); toast(`${p.no} taken off ${w.no}`); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
-  if (w.nPhotos) Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`))).then(ps => { const el = $('#woPh'); if (el) el.innerHTML = ps.filter(Boolean).map(p => `<img src="${p.img}" alt="">`).join(''); }).catch(() => {});
+  if (w.nPhotos) Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))).then(ps => { const el = $('#woPh'); if (!el) return;
+    el.innerHTML = ps.map((p, i) => p && p.img ? `<span class="woph"><img src="${p.img}" alt="Photo ${i + 1}">${canDelAtt() ? `<button type="button" class="btn danger" data-wopx="${i + 1}" aria-label="Delete photo ${i + 1}">🗑 Delete photo</button>` : ''}</span>` : '').join('') || '<span class="small muted">No photos.</span>';
+    // Delete a photo (e.g. put on the wrong work order): two taps, then it's gone and the history says so.
+    $$('[data-wopx]', el).forEach(b => twoTap(b, 'Tap again to delete', async () => { try { await CX.backend.del(`wophotos/${w.id}~${b.dataset.wopx}`); await upd(w, {}, `Deleted photo ${b.dataset.wopx}`, true); toast('Photo deleted'); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
+  }).catch(() => {});
+  $$('[data-wofx]', d).forEach(b => twoTap(b, 'Tap again to delete', async () => { const files = [...(w.files || [])], f = files[+b.dataset.wofx]; if (!f) return;
+    try { await delFile(CX.backend, f.id, f.parts).catch(() => {}); files.splice(+b.dataset.wofx, 1); await upd(w, { files }, `Deleted file ${f.name}`, true); toast('File deleted'); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
   // Attachments: photos go with the work order's photos; PDFs (invoices, manuals, quotes) are kept as private files.
   $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });
   const att = $('#woAtt', d); if (att) att.onchange = async () => {

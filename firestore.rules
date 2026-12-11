@@ -300,7 +300,7 @@ service cloud.firestore {
     }
     match /wophotos/{id} {
       allow read, create, update: if isCrew();
-      allow delete: if isAdmin();
+      allow delete: if isAdmin() || (isCrew() && (grp() in ['owner', 'office', 'ops', 'shop'] || shopX()));
     }
     match /preuse/{id} {
       allow read, create: if isCrew();

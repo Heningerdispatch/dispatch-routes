@@ -845,8 +845,8 @@ html[data-theme=dark] select.ooq { background-color: var(--panel); color: var(--
 .mdwx .wxdet p { margin: 4px 0; }
 @media (max-width: 700px) { .mdwx .wxstrip { grid-template-columns: repeat(7, 84px); } }
 .mdcol { min-width: 0 } .mdgrid.md3 { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)) }
-.wophotos .woph { position: relative; display: inline-block } .wophotos .woph button { position: absolute; top: 4px; right: 4px; padding: 2px 6px; min-height: 0 }
-.wofiles .wofile { display: inline-flex; gap: 2px }
+.wophotos .woph { display: inline-flex; flex-direction: column; gap: 6px; align-items: stretch } .wophotos .woph button { width: 100% }
+.wofiles .wofile { display: inline-flex; gap: 4px; align-items: center }
 /* Inventory count: scan / find bar */
 .cnbar { display: flex; gap: 6px; flex-wrap: wrap } .cnbar input { flex: 1 1 220px }
 .cnhits { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px }
