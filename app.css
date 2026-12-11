@@ -858,3 +858,4 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 /* Customer profiles */
 .cucons { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px } .cucon { border: 1px solid var(--line); border-radius: 10px; padding: 10px } .cucon a { text-decoration: none }
 .t td.cdate { white-space: nowrap }
+.rtag { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 7px; margin: 1px 2px 1px 0; border-radius: 999px; border: 1px solid var(--rc); background: color-mix(in srgb, var(--rc) 14%, transparent) }

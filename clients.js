@@ -10,6 +10,13 @@ let CX = null;
 const lc = x => String(x || '').trim().toLowerCase();
 const siteAddr = st => st ? ((st.addresses || [])[0] || st.address || '') : '';
 export function startClients(ctx) { CX = ctx; return ctx.backend.watchList('clients', [], l => { K.list = l; if (ctx.tab() === 'contracts') ctx.draw(); }, () => {}); }
+// Routes (read only): a site's routes by their label, with the route colour.
+// The "All sites" checking route covers every site, so it isn't shown. "Route 2" gets its plan in front: Plow Route 2, Drive lanes Route 2.
+const PLAN_N = { plow: 'Plow', drivelanes: 'Drive lanes', sidewalk: 'Sidewalk', sanding: 'Sanding', day: 'Day crew' }, PLAN_O = ['plow', 'drivelanes', 'sidewalk', 'sanding', 'day'];
+const liveRoutes = () => ((CX.routes && CX.routes()) || []).filter(r => !r.temp && !r.archived && r.plan !== 'checks').sort((a, b) => (PLAN_O.indexOf(a.plan) + 1 || 99) - (PLAN_O.indexOf(b.plan) + 1 || 99) || String(a.label || '').localeCompare(String(b.label || ''), undefined, { numeric: true }));
+const rLab = r => { const l = r.label || r.name || r.id; return /^route\b/i.test(l) && PLAN_N[r.plan] ? `${PLAN_N[r.plan]} ${l}` : l; };
+const routesOf = ids => { ids = [].concat(ids); return liveRoutes().filter(r => (r.stops || []).some(x => ids.includes(x.siteId))); };
+const rTags = rs => rs.length ? rs.map(r => `<span class="rtag" style="--rc:${esc(r.color || '#6b7280')}">${esc(rLab(r))}</span>`).join(' ') : '<span class="muted">—</span>';
 const recOf = name => K.list.find(c => lc(c.name) === lc(name)) || null;
 const allNames = () => { const m = new Map(); [...clientNames(), ...K.list.map(c => c.name)].forEach(n => { if (n && !m.has(lc(n))) m.set(lc(n), n); }); return [...m.values()].sort((a, b) => a.localeCompare(b)); };
 // Everything we know about one customer.
@@ -26,7 +33,7 @@ const save = async (name, patch) => { const r = recOf(name), id = r ? r.id : 'cl
 export function custView(el) {
   if (K.rec) return recView(el, () => { K.rec = false; custView(el); });
   if (K.open) return profile(el, K.open);
-  const q = lc(K.q), rows = allNames().map(gather).filter(g => !q || [g.name, ...g.sites.map(s => s.name + ' ' + (s.jobCode || '') + ' ' + siteAddr(s)), ...(g.rec.contacts || []).map(c => c.name + ' ' + c.email)].join(' ').toLowerCase().includes(q))
+  const q = lc(K.q), rows = allNames().map(gather).filter(g => !q || [g.name, ...g.sites.map(s => s.name + ' ' + (s.jobCode || '') + ' ' + siteAddr(s)), ...(g.rec.contacts || []).map(c => c.name + ' ' + c.email), ...routesOf(g.sites.map(x => x.id)).map(rLab)].join(' ').toLowerCase().includes(q))
     .filter(g => !K.filt || (K.filt === 'nocon' ? !(g.rec.contacts || []).length : K.filt === 'active' ? g.contracts.length || g.jobs.some(o => o.status !== 'Closed') : true));
   const nNo = allNames().filter(n => !((recOf(n) || {}).contacts || []).length).length;
   const chip = (k, l) => `<button type="button" class="btn sm ${K.filt === k ? 'primary' : ''}" data-cf="${k}">${l}</button>`;
@@ -35,11 +42,11 @@ export function custView(el) {
     <p class="small muted">Each customer’s contacts, sites and job codes, contracts and jobs in one place. Tap a customer to open their profile.</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('', `All (${allNames().length})`)}${chip('active', 'With work this season')}${chip('nocon', `No contacts yet (${nNo})`)}
       <input id="cuQ" type="search" placeholder="Search customer, site, job code, contact" value="${esc(K.q)}" style="flex:1 1 220px;width:auto"></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>Customer</th><th>Main contact</th><th style="text-align:right">Sites</th><th style="text-align:right">Contracts</th><th style="text-align:right">Open jobs</th></tr></thead><tbody>
+    <div class="tscroll"><table class="t"><thead><tr><th>Customer</th><th>Main contact</th><th>Routes</th><th style="text-align:right">Sites</th><th style="text-align:right">Contracts</th><th style="text-align:right">Open jobs</th></tr></thead><tbody>
     ${rows.map(g => { const c0 = (g.rec.contacts || [])[0], oj = g.jobs.filter(o => o.status !== 'Closed' && o.bill !== 'Invoiced - Final').length;
       return `<tr><td><button type="button" class="link" data-cu="${esc(g.name)}" style="padding-left:0;text-align:left"><b>${esc(g.name)}</b></button>${g.sites.length ? `<div class="small muted">${esc(g.sites.slice(0, 3).map(s => s.jobCode || s.name).join(' · '))}${g.sites.length > 3 ? ' …' : ''}</div>` : ''}</td>
         <td class="small">${c0 ? `${esc(c0.name)}${c0.phone ? `<div>${esc(c0.phone)}</div>` : ''}${(g.rec.contacts || []).length > 1 ? `<div class="muted">+${g.rec.contacts.length - 1} more</div>` : ''}` : '<span class="tag amber" style="margin-left:0">No contact</span>'}</td>
-        <td style="text-align:right">${g.sites.length}</td><td style="text-align:right">${g.contracts.length}</td><td style="text-align:right">${oj || ''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No customers match.</td></tr>'}</tbody></table></div>`;
+        <td class="small">${rTags(routesOf(g.sites.map(x => x.id)))}</td><td style="text-align:right">${g.sites.length}</td><td style="text-align:right">${g.contracts.length}</td><td style="text-align:right">${oj || ''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No customers match.</td></tr>'}</tbody></table></div>`;
   const redo = () => custView(el);
   $('#cuRec', el).onclick = () => { K.rec = true; redo(); window.scrollTo(0, 0); };
   $$('[data-cf]', el).forEach(b => b.onclick = () => { K.filt = b.dataset.cf; redo(); });
@@ -71,7 +78,7 @@ function profile(el, name) {
     <div class="card"><h3 style="margin-top:0">👤 Contacts</h3>${cons.length ? `<div class="cucons">${cons.map(c => `<div class="cucon"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(c.name || '(no name)')}</b><button type="button" class="link small" data-ce="${esc(c.id)}">✎ Edit</button></div>
         ${c.role ? `<div class="small muted">${esc(c.role)}</div>` : ''}${c.phone ? `<div><a href="tel:${esc(tel(c.phone))}">📞 ${esc(c.phone)}</a></div>` : ''}${c.email ? `<div><a href="mailto:${esc(c.email)}">✉️ ${esc(c.email)}</a></div>` : ''}
         ${g.sites.length > 2 && g.sites.every(st => (c.siteIds || []).includes(st.id)) ? `<div class="small muted">All ${g.sites.length} sites</div>` : (c.siteIds || []).length || (c.props || []).length ? `<div class="small muted">For: ${esc([...(c.siteIds || []).map(id => (CX.sites()[id] || {}).name).filter(Boolean), ...(c.props || [])].join(', '))}</div>` : '<div class="small muted">All sites</div>'}</div>`).join('')}</div>` : '<p class="muted">No contacts yet. Tap <b>+ Contact</b>, or import the client list.</p>'}</div>
-    <div class="card"><h3 style="margin-top:0">📍 Sites & job codes</h3>${g.sites.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Site</th><th>Job code</th><th>Routes</th><th>Service (client list)</th><th>Contact</th></tr></thead><tbody>${g.sites.map(st => `<tr><td><b>${esc(st.name)}</b><div class="small muted">${esc(siteAddr(st))}</div></td><td>${esc(st.jobCode || '—')}</td><td class="small">${esc(((CX.routes && CX.routes()) || []).filter(r => !r.temp && (r.stops || []).some(x => x.siteId === st.id)).map(r => r.name).join(', ')) || '<span class="muted">—</span>'}</td><td class="small">${propOf(st) ? svc(propOf(st)) || '—' : '<span class="muted">—</span>'}</td><td class="small">${esc(conFor(st.id).map(c => c.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`
+    <div class="card"><h3 style="margin-top:0">📍 Sites & job codes</h3>${g.sites.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Site</th><th>Job code</th><th>Routes</th><th>Service (client list)</th><th>Contact</th></tr></thead><tbody>${g.sites.map(st => `<tr><td><b>${esc(st.name)}</b><div class="small muted">${esc(siteAddr(st))}</div></td><td>${esc(st.jobCode || '—')}</td><td class="small">${rTags(routesOf(st.id))}</td><td class="small">${propOf(st) ? svc(propOf(st)) || '—' : '<span class="muted">—</span>'}</td><td class="small">${esc(conFor(st.id).map(c => c.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`
       : `<p class="muted">No sites in the Address Book have <b>${esc(name)}</b> as their owner.</p>`}
       ${loose.length ? `<h4 style="margin:12px 0 4px">On the client list but not matched to a site</h4><p class="small muted" style="margin-top:0">Add these in the Address Book with ${esc(name)} as the owner, or check the address, then import the list again.</p><ul class="small">${loose.map(p => `<li><b>${esc(p.name)}</b> ${esc(p.addr || '')}${svc(p) ? ' · ' + svc(p) : ''}</li>`).join('')}</ul>` : ''}</div>
     <div class="card"><h3 style="margin-top:0">📄 Contracts</h3>${g.contracts.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Contract</th><th>Type</th><th>Job code</th><th>Season &amp; dates</th><th>Documents</th></tr></thead><tbody>${g.contracts.map(c => { const se = CI.seasonOf(c), w = ['winter', 'both', 'year'].includes(se), sm = ['summer', 'both'].includes(se);
@@ -167,7 +174,7 @@ const GEN = new Set(['condo', 'corp', 'corporation', 'plan', 'holdings', 'group'
 const first = n => words(n).filter(w => !/^\d+$/.test(w) && !GEN.has(w))[0] || lc(n);
 export function recView(el, back) {
   const sites = Object.values(CX.sites()).filter(s => s.archived !== true).sort((a, b) => (a.owner || '').localeCompare(b.owner || '') || a.name.localeCompare(b.name));
-  const routes = ((CX.routes && CX.routes()) || []).filter(r => !r.temp), onR = id => routes.filter(r => (r.stops || []).some(x => x.siteId === id)).map(r => r.name || r.id);
+  const onR = id => routesOf(id);
   const cons = CI.contracts(), conOf = id => cons.filter(c => (c.siteIds || []).includes(id));
   const owners = [...new Set(sites.map(s => (s.owner || '').trim()).filter(Boolean))];
   const groups = Object.values(owners.reduce((o, n) => { const k = first(n); (o[k] = o[k] || []).push(n); return o; }, {})).filter(g => g.length > 1);
@@ -193,7 +200,7 @@ export function recView(el, back) {
       ${L.map(s => { const r = onR(s.id), c = conOf(s.id); return `<tr><td><b>${esc(s.name)}</b><div class="small muted">${esc(siteAddr(s))}</div></td>
         <td><input class="ooin" list="rcOwn" data-rco="${s.id}" value="${esc(s.owner || '')}" placeholder="Customer" style="min-width:170px" aria-label="Customer for ${esc(s.name)}"></td>
         <td><b>${esc(s.jobCode || '—')}</b></td>
-        <td class="small">${r.length ? esc(r.join(', ')) : '<span class="muted">—</span>'}</td>
+        <td class="small">${rTags(r)}</td>
         <td class="small">${c.length ? c.map(x => `<button type="button" class="link" data-rcct="${esc(x.id)}" style="padding-left:0;text-align:left">${esc(x.name)}</button>${x.jobCode && String(x.jobCode).toUpperCase() !== String(s.jobCode || '').toUpperCase() ? ` <span class="tag amber" title="The contract says ${esc(x.jobCode)}">${esc(x.jobCode)}</span>` : ''}`).join('<br>') : '<span class="muted">—</span>'}</td>
         <td>${flags(s).map(([k, t]) => `<span class="tag ${k}" style="margin:0 2px 2px 0">${esc(t)}</span>`).join('') || '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Everything lines up. 👍</td></tr>'}</tbody></table></div></div>
     <div class="sdcols"><div class="card" style="margin:0"><h3 style="margin-top:0">Contracts not linked to a site (${noSite.length})</h3>${noSite.length ? `<ul class="small">${noSite.map(c => `<li><button type="button" class="link" data-rcct="${esc(c.id)}">${esc(c.name)}</button>${c.jobCode ? ' · ' + esc(c.jobCode) : ''}</li>`).join('')}</ul><p class="small muted">Open each one and tick its site, or use <b>Match to sites</b> in Contracts &amp; billing.</p>` : '<p class="muted">None.</p>'}</div>
