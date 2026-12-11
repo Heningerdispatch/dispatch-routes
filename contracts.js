@@ -668,32 +668,40 @@ function tidyNames(after) {
   d.classList.add('wide');
 }
 
-/* ---------- Invoicing sheet: the contracts on screen as a printable checklist, like the Recurring Billing tab of the old Job Tracker ----------
-   Grouped by when they're billed; every winter service shows Incl. (with its limit) or its extra rate; a box to tick and a space to write in. */
+/* ---------- Invoicing checklist (printed on legal, landscape) ----------
+   One line per contract, in sections: Beginning of month first, then End of month, On call, Miscellaneous.
+   What's included in the monthly rate and the extra rates are each one short line; a box to tick, Invoice # and initials to write in. */
 export function printInvoicing(list, what) {
-  const groups = Object.entries(BILLED).map(([k, l]) => [l, list.filter(c => (c.billed || 'start') === k)]).concat([['Other', list.filter(c => !BILLED[c.billed || 'start'])]]).filter(g => g[1].length);
+  const order = ['start', 'end', 'oncall', 'misc'];
+  const groups = order.map(k => [BILLED[k], list.filter(c => (BILLED[c.billed] ? c.billed : 'start') === k)]).filter(g => g[1].length);
   const mon = new Date().toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
-  const sv = (c, k) => { const s = (c.svc || {})[k]; if (!s) return ''; const parts = [];
-    if (s.inc) parts.push('Incl.' + (s.limit ? ` ${s.limit}/${s.per === 'season' ? 'season' : 'mo'}` : ''));
-    if (s.rate != null) parts.push('$' + (+s.rate).toFixed(2)); else if (s.text && !s.inc) parts.push(s.text);
-    if (s.trig) parts.push(s.trig); return parts.join('<br>'); };
-  const d8 = x => x ? new Date(ymdMs(x)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: '2-digit' }) : '';
-  const head = `<tr><th class="ck">✔</th><th>Customer / site</th><th>Job code / PO</th><th class="n">Monthly</th><th>Trigger</th>${SERVICES.map(([, l, u]) => `<th class="sv">${esc(l)}<small>${esc(u)}</small></th>`).join('')}<th>Fuel</th><th>Hold&shy;back</th><th>Dates</th><th>Notes</th><th class="wi">This month: write-in</th></tr>`;
-  const row = c => `<tr><td class="ck"><span class="box"></span></td><td><b>${esc(c.name)}</b>${c.customer && c.customer !== c.name ? `<div class="m">${esc(c.customer)}</div>` : ''}<div class="m">${esc(TYPES[c.type] || '')}</div></td>
-    <td>${esc(c.jobCode || '')}${c.po ? `<div class="m">PO ${esc(c.po)}</div>` : ''}</td><td class="n">${+c.monthly ? money(c.monthly) : ''}</td><td>${esc(c.trigger || '')}</td>
-    ${SERVICES.map(([k]) => `<td class="sv">${sv(c, k)}</td>`).join('')}<td>${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td>${c.holdback ? c.holdback + '%' : ''}</td>
-    <td>${hasW(c) || seasonOf(c) === 'year' ? `${d8(c.start)}–${d8(c.end)}` : ''}${hasS(c) ? `<div>☀ ${d8(c.sStart)}–${d8(c.sEnd)}</div>` : ''}</td><td class="nt">${esc(c.notes || '')}${c.otherPrices ? `<div class="m">${esc(c.otherPrices)}</div>` : ''}</td><td class="wi"></td></tr>`;
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoicing sheet ${esc(mon)}</title><style>
-    @page { size: letter landscape; margin: 10mm } * { box-sizing: border-box } body { font: 9.5px/1.3 -apple-system, Segoe UI, Arial, sans-serif; color: #111; margin: 0 }
-    h1 { font-size: 15px; margin: 0 0 2px } .sub { color: #555; margin-bottom: 8px } h2 { font-size: 11px; margin: 10px 0 3px; padding: 3px 6px; background: #1f3b2d; color: #fff }
-    table { width: 100%; border-collapse: collapse; page-break-inside: auto } tr { page-break-inside: avoid } th, td { border: 1px solid #bbb; padding: 3px 4px; vertical-align: top; text-align: left }
-    th { background: #eef2ee; font-size: 8.5px } th small { display: block; font-weight: 400; color: #555 } .n { text-align: right; white-space: nowrap } .sv { text-align: center; font-size: 8.5px }
-    .ck { width: 18px; text-align: center } .box { display: inline-block; width: 11px; height: 11px; border: 1.3px solid #333; border-radius: 2px } .wi { width: 110px } .nt { max-width: 150px } .m { color: #555; font-size: 8.5px }
-    tfoot td { font-weight: 700 } thead { display: table-header-group } .bar { margin-bottom: 8px } .bar button { font: inherit; font-size: 12px; padding: 6px 14px; border-radius: 8px; border: 0; background: #1f5fa8; color: #fff; font-weight: 700 } @media print { .bar { display: none } }</style></head><body>
-    <div class="bar"><button onclick="print()">🖨 Print / Save as PDF</button></div>
-    <h1>Invoicing sheet · ${esc(mon)}</h1><div class="sub">Heninger Landscaping · ${esc(what)} · ${list.length} contract${list.length === 1 ? '' : 's'} · printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))} · Incl. = covered by the monthly rate (limit per month); $ = extra rate.</div>
-    ${groups.map(([l, L]) => `<h2>Billing: ${esc(l)} (${L.length})</h2><table><thead>${head}</thead><tbody>${L.sort((a, b) => a.name.localeCompare(b.name)).map(row).join('')}</tbody>
-      <tfoot><tr><td></td><td colspan="2">Total monthly</td><td class="n">${money(L.reduce((a, c) => a + (+c.monthly || 0), 0))}</td><td colspan="${SERVICES.length + 6}"></td></tr></tfoot></table>`).join('')}</body></html>`;
+  const short = { plow: 'Plow', plowH: 'Heavy plow', walk: 'Walks', walkH: 'Heavy walks', sand: 'Sand', melt: 'Ice melt', slush: 'Slush run', safety: 'Site check', curb: 'Curb prot.' };
+  const unitS = u => u === 'per kg' ? '/kg' : u === 'once' ? ' once' : '/visit';
+  const incl = c => SERVICES.filter(([k]) => ((c.svc || {})[k] || {}).inc).map(([k]) => { const s = c.svc[k]; return short[k] + (s.limit ? ` (${s.limit}/${s.per === 'season' ? 'season' : 'mo'})` : ''); }).join(', ');
+  const extra = c => SERVICES.filter(([k]) => ((c.svc || {})[k] || {}).rate != null).map(([k, , u]) => `${short[k]} $${(+c.svc[k].rate).toFixed(2)}${unitS(u)}`).join(' · ');
+  const logo = new URL('logo.png', location.href).href;
+  const sec = ([l, L]) => { const tot = L.reduce((a, c) => a + (+c.monthly || 0), 0);
+    return `<section><h2><span>${esc(l)}</span><span>${L.length} contract${L.length === 1 ? '' : 's'}${tot ? ' · ' + money(tot) + ' monthly' : ''}</span></h2><table><colgroup><col class="c-ck"><col class="c-nm"><col class="c-mo"><col class="c-in"><col class="c-ex"><col class="c-tf"><col class="c-nt"><col class="c-iv"><col class="c-ii"></colgroup>
+      <thead><tr><th></th><th>Customer / site</th><th class="n">Monthly</th><th>Included in monthly</th><th>Extra rates</th><th>Trigger · fuel</th><th>Notes</th><th>Invoice #</th><th>Init.</th></tr></thead><tbody>
+      ${L.sort((a, b) => a.name.localeCompare(b.name)).map(c => `<tr><td class="ck"><span class="box"></span></td><td><b>${esc(c.name)}</b><div class="m">${esc([c.jobCode, c.po ? 'PO ' + c.po : ''].filter(Boolean).join(' · '))}</div></td>
+        <td class="n">${+c.monthly ? money(c.monthly) : '—'}</td><td>${esc(incl(c)) || '<span class="m">—</span>'}</td><td>${esc(extra(c)) || '<span class="m">—</span>'}</td>
+        <td>${esc([c.trigger, c.fuel ? `fuel ${c.fuel.pct}% > $${(+c.fuel.thr).toFixed(2)}` : ''].filter(Boolean).join(' · '))}</td><td class="nt">${esc(c.notes || '')}</td><td class="wr"></td><td class="wr"></td></tr>`).join('')}</tbody></table></section>`; };
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoicing checklist ${esc(mon)}</title><style>
+    @page { size: legal landscape; margin: 0.45in 0.5in } * { box-sizing: border-box } body { font: 10px/1.35 "Segoe UI", -apple-system, Arial, sans-serif; color: #1a1a1a; margin: 0 }
+    header { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid #1f3b2d; padding-bottom: 8px; margin-bottom: 10px } header img { height: 44px }
+    header .t { flex: 1 } header h1 { font-size: 17px; margin: 0; color: #1f3b2d; letter-spacing: .2px } header .s { color: #555; font-size: 10px; margin-top: 2px }
+    header .sig { font-size: 10px; color: #333; text-align: right; line-height: 2 } header .sig span { display: inline-block; width: 150px; border-bottom: 1px solid #555; margin-left: 4px }
+    section { margin-bottom: 12px } h2 { display: flex; justify-content: space-between; font-size: 11.5px; margin: 0; padding: 5px 8px; background: #1f3b2d; color: #fff; border-radius: 4px 4px 0 0 } h2 span:last-child { font-weight: 400 }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed } thead { display: table-header-group } tr { page-break-inside: avoid }
+    th { background: #eef3ef; color: #1f3b2d; font-size: 9px; text-transform: uppercase; letter-spacing: .3px; text-align: left; padding: 4px 6px; border-bottom: 1.5px solid #1f3b2d }
+    td { padding: 5px 6px; border-bottom: 1px solid #d5dcd6; vertical-align: top } tbody tr:nth-child(even) td { background: #fafcfa } .n { text-align: right; white-space: nowrap } .m { color: #666; font-size: 9px }
+    .ck { text-align: center } .box { display: inline-block; width: 12px; height: 12px; border: 1.4px solid #333; border-radius: 2px; margin-top: 1px } .wr { border-left: 1px dotted #bbb } .nt { color: #333 }
+    col.c-ck { width: 26px } col.c-nm { width: 19% } col.c-mo { width: 7% } col.c-in { width: 17% } col.c-ex { width: 19% } col.c-tf { width: 9% } col.c-nt { width: auto } col.c-iv { width: 8% } col.c-ii { width: 4% }
+    .bar { margin-bottom: 10px } .bar button { font: inherit; font-size: 12px; padding: 7px 16px; border-radius: 8px; border: 0; background: #1f5fa8; color: #fff; font-weight: 700; cursor: pointer } @media print { .bar { display: none } }</style></head><body>
+    <div class="bar"><button onclick="print()">🖨 Print / Save as PDF (legal, landscape)</button></div>
+    <header><img src="${esc(logo)}" alt="Heninger Landscaping"><div class="t"><h1>Invoicing checklist · ${esc(mon)}</h1><div class="s">Heninger Landscaping · ${esc(what)} · ${list.length} contracts · printed ${esc(new Date().toLocaleDateString('en-CA', { dateStyle: 'medium' }))}</div></div>
+      <div class="sig">Invoiced by<span></span><br>Checked by<span></span></div></header>
+    ${groups.map(sec).join('')}</body></html>`;
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.open(); w.document.write(html); w.document.close();
 }
