@@ -29,6 +29,22 @@ function noticeForm(n) {
 }
 async function saveNotes(list) { try { await X.backend.set('meta/notices', { list }); return true; } catch (e) { toast(errText(e), 'bad'); return false; } }
 async function noticeSeen(id) { const ids = { ...M.nseen, [id]: Date.now() }; M.nseen = ids; X.draw(); try { await X.backend.set('meta/nseen_' + X.me(), { ids }); } catch (e) { toast(errText(e), 'bad'); } }
+// Every notice, newest first: when it was posted, until when it showed, and whether you read it. Senders and the owner can see who read each one.
+function noticeHistory() {
+  const me = X.me(), L = [...M.notes].sort((a, b) => b.at - a.at), when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  let q = '';
+  const d = X.dialog('🗂 Notice history', '<input id="nhQ" type="search" placeholder="Search notices" style="margin-bottom:8px"><div id="nhL"></div>', [{ label: 'Close', cls: 'primary' }]);
+  const paint = () => { const ql = q.toLowerCase(), list = L.filter(n => !ql || [n.t, n.body, X.pname(n.by)].join(' ').toLowerCase().includes(ql));
+    $('#nhL', d).innerHTML = list.map(n => `<div class="ntc ${n.urgent ? 'urgent' : ''}" style="margin:6px 0">
+      ${n.t ? `<div class="ntt">${n.urgent ? '🔴 ' : ''}${esc(n.t)}</div>` : ''}${n.body ? `<div class="ntb">${esc(n.body).replace(/\n/g, '<br>')}</div>` : ''}
+      <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · posted ${esc(when(n.at))}${n.until ? ` · ${expired(n) ? 'ended' : 'showing until'} ${esc(dLong(n.until))}` : ''}</div>
+      <div class="small" style="margin-top:2px">${n.by === me ? '<span class="tag blue" style="margin-left:0">You posted this</span>' : M.nseen[n.id] ? `<span class="tag green" style="margin-left:0">✓ You read it ${esc(when(M.nseen[n.id]))}</span>` : `<span class="tag amber" style="margin-left:0">Not read yet</span> <button class="link small" type="button" data-nhok="${n.id}">Mark as read</button>`}
+        ${n.by === me || X.isOwner() ? ` <button class="link small" type="button" data-nhrd="${n.id}">👀 Who has read it</button>` : ''}</div><div class="small" data-nhrl="${n.id}" style="margin-top:4px"></div></div>`).join('') || '<p class="muted">No notices match.</p>';
+    $$('[data-nhok]', d).forEach(b => b.onclick = async () => { await noticeSeen(b.dataset.nhok); paint(); });
+    $$('[data-nhrd]', d).forEach(b => b.onclick = () => { const n = M.notes.find(x => x.id === b.dataset.nhrd), el = $(`[data-nhrl="${b.dataset.nhrd}"]`, d); if (n && el) noticeReaders(n, el); }); };
+  $('#nhQ', d).oninput = e => { q = e.target.value; paint(); };
+  paint();
+}
 async function noticeReaders(n, el) {
   const ppl = (X.officePeople ? X.officePeople() : []).filter(p => p.id !== n.by); el.textContent = 'Checking…';
   const got = await Promise.all(ppl.map(p => X.backend.get('meta/nseen_' + p.id).then(d => [p, d && d.ids && d.ids[n.id]]).catch(() => [p, null])));
@@ -50,7 +66,7 @@ function noticeList(live, fresh, old, full) {
     <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}" style="min-height:46px;font-size:1.05rem">✓ I’ve read it</button>` : ''}
       ${n.by === me || X.isOwner() ? `<button class="link small" type="button" data-ntrd="${n.id}">👀 Who has read it</button><button class="link small" type="button" data-nted="${n.id}">✎ Edit / remove</button>` : ''}</div>
     <div class="small" data-ntrl="${n.id}" style="margin-top:4px"></div></div>`;
-  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3>${full ? '<button class="btn sm" type="button" id="ntAdd">+ Notice to everyone</button>' : ''}</div>
+  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3>${full ? `<div class="row" style="gap:6px">${M.notes.length ? '<button class="btn sm" type="button" id="ntHist">🗂 History</button>' : ''}<button class="btn sm" type="button" id="ntAdd">+ Notice to everyone</button></div>` : ''}</div>
     ${fresh.length ? '<div class="small muted" style="margin-top:4px">Tap <b>I’ve read it</b> so the sender knows you saw it.</div>' : ''}
     ${fresh.map(n => card(n, true)).join('')}
     ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
@@ -86,6 +102,7 @@ function wireNotebook(p) {
 }
 export function wireNotices(p) {
   const a = $('#ntAdd', p); if (a) a.onclick = () => noticeForm(null);
+  const h = $('#ntHist', p); if (h) h.onclick = () => noticeHistory();
   $$('[data-ntok]', p).forEach(b => b.onclick = () => noticeSeen(b.dataset.ntok));
   $$('[data-nted]', p).forEach(b => b.onclick = () => noticeForm(M.notes.find(n => n.id === b.dataset.nted)));
   $$('[data-ntrd]', p).forEach(b => b.onclick = () => { const n = M.notes.find(x => x.id === b.dataset.ntrd), el = $(`[data-ntrl="${b.dataset.ntrd}"]`, p); if (n && el) noticeReaders(n, el); });

@@ -871,3 +871,15 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 @keyframes bspin { to { transform: rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { #busyPill .bspin { animation-duration: 2.4s } }
 #busyPill[popover] { inset: auto; left: 50%; bottom: 18px; margin: 0; border: 0; overflow: visible }
+/* Quick job form: task tiles and billing cards */
+.qjsec { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, #7c3aed 4%, transparent) }
+.qjh { font-weight: 700; margin-bottom: 8px } .qjh .small { font-weight: 400; margin-left: 6px }
+.qjtiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px }
+.qjtile { display: flex; align-items: center; gap: 8px; padding: 10px 12px; min-height: 48px; border: 2px solid var(--line); border-radius: 10px; background: var(--card, #fff); color: inherit; font: inherit; font-weight: 600; text-align: left; cursor: pointer }
+.qjtile .qji { font-size: 1.3rem } .qjtile:hover { border-color: #7c3aed }
+.qjtile[aria-pressed="true"] { border-color: #7c3aed; background: #7c3aed; color: #fff }
+.qjbill { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px }
+.qjb { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 10px 12px; border: 2px solid var(--line); border-radius: 10px; cursor: pointer; background: var(--card, #fff) }
+.qjb input { margin-top: 3px; width: 18px; height: 18px; accent-color: #7c3aed } .qjb > span { display: flex; flex-direction: column; gap: 2px }
+.qjb.on { border-color: #7c3aed; background: color-mix(in srgb, #7c3aed 10%, var(--card, #fff)) }
+.qjsec > .two:first-of-type > div > label.f:first-child, .qjsec label.f:first-of-type { margin-top: 0 }
