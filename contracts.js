@@ -3,13 +3,13 @@
 // included or extra, snowfall trigger, limit (per month or season) and extra rate. Plus fuel surcharge, holdback and invoice details.
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras, fuel and holdback.
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
-import { $, $$, esc, day, toast, errText, twoTap, slug } from './common.js';
+import { $, $$, esc, day, toast, errText, twoTap, slug, docWin } from './common.js';
 import { custView, startClients } from './clients.js';
 import { putFile, fileURL, delFile } from './filestore.js';
 
 export const SERVICES = [
-  ['plow', 'Lot plow', 'per plow', 'plow'], ['plowH', 'Lot heavy', 'per plow', null], ['walk', 'Ped. walk', 'per visit', 'sidewalk'], ['walkH', 'Ped. heavy', 'per visit', null],
-  ['sand', 'Sand application', 'per application', 'sanding'], ['melt', 'Ice melt', 'per kg', 'melt'], ['slush', 'Slush run', 'per run', null], ['safety', 'Site safety check', 'per check', 'checks'], ['curb', 'Curb protection', 'once', null]];
+  ['plow', 'Lot plow', 'per visit', 'plow'], ['plowH', 'Lot heavy', 'per visit', null], ['walk', 'Ped. walk', 'per visit', 'sidewalk'], ['walkH', 'Ped. heavy', 'per visit', null],
+  ['sand', 'Sand application', 'per visit', 'sanding'], ['melt', 'Ice melt', 'per kg', 'melt'], ['slush', 'Slush run', 'per visit', null], ['safety', 'Site safety check', 'per visit', 'checks'], ['curb', 'Curb protection', 'once', null]];
 const SVC_N = Object.fromEntries(SERVICES.map(s => [s[0], s]));
 export const TYPES = { retainer: 'Retainer', allin: 'All inclusive', oncall: 'On call (no monthly)', misc: 'Miscellaneous' };
 export const SEASONS = { winter: '❄️ Winter', summer: '☀️ Summer', both: '❄️☀️ Winter & summer', year: '📅 Year-round' };
@@ -138,12 +138,15 @@ export function contractsTab(p) {
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Type <select id="ctT" style="width:auto">${typeOpts.map(([k, l]) => `<option value="${k}" ${C.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="issues" ${C.type === 'issues' ? 'selected' : ''}>Needs details (${iss})</option></select></label>
       <label class="small" style="display:flex;gap:6px;align-items:center">Season <select id="ctSe" style="width:auto"><option value="">All</option>${Object.entries(SEASONS).map(([k, l]) => `<option value="${k}" ${C.se === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       ${C.view !== 'other' && tidyList().length ? `<button type="button" class="btn sm" id="ctTidy">🧹 Tidy names (${tidyList().length})</button>` : ''}
-      <input id="ctQ" placeholder="Search customer, site, job code, PO" value="${esc(C.q)}" style="flex:1 1 200px;width:auto"></div>
+      <input id="ctQ" placeholder="Search customer, site, job code, PO" value="${esc(C.q)}" style="flex:1 1 200px;width:auto">
+      <button type="button" class="btn sm" id="ctClr" ${C.type || C.se || C.q ? '' : 'disabled'}>✕ Clear filters</button><button type="button" class="btn sm" id="ctPrint">🖨 Invoicing sheet</button></div>
     <div class="tscroll"><table class="t ctt"><thead><tr><th>Contract</th><th>Type &amp; billing</th><th>Season &amp; dates</th><th style="text-align:right">Monthly</th><th>Terms</th><th>Sites</th><th>Notes</th><th>Needs</th></tr></thead><tbody id="ctRows">${rowsHTML(rows)}</tbody></table></div>`;
   $('#ctT', p).onchange = e => { C.type = e.target.value; contractsTab(p); };
   $('#ctSe', p).onchange = e => { C.se = e.target.value; contractsTab(p); };
+  $('#ctClr', p).onclick = () => { C.type = ''; C.se = ''; C.q = ''; contractsTab(p); };
+  $('#ctPrint', p).onclick = () => printInvoicing(mine.filter(c => match(c, C.q.toLowerCase())), C.view === 'other' ? 'On call & miscellaneous' : 'Monthly contracts');
   const td = $('#ctTidy', p); if (td) td.onclick = () => tidyNames(() => contractsTab(p));
-  $('#ctQ', p).oninput = () => { C.q = $('#ctQ', p).value; $('#ctRows', p).innerHTML = rowsHTML(mine.filter(c => match(c, C.q.toLowerCase()))); wireRows(p); };
+  $('#ctQ', p).oninput = () => { C.q = $('#ctQ', p).value; $('#ctClr', p).disabled = !(C.type || C.se || C.q); $('#ctRows', p).innerHTML = rowsHTML(mine.filter(c => match(c, C.q.toLowerCase()))); wireRows(p); };
   $('#ctImp', p).onchange = () => { const f = $('#ctImp', p).files[0]; $('#ctImp', p).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
   $('#ctNew', p).onclick = () => editContract(null);
   wireRows(p);
@@ -663,4 +666,34 @@ function tidyNames(after) {
       try { for (const { c, t } of L) { if (!$(`[data-tdy="${c.id}"]`, dd).checked) continue; await CX.backend.update('contracts/' + c.id, { name: t.name, po: t.po, holdback: t.holdback, notes: t.notes, tidy: { at: Date.now(), by: CX.me(), was: { name: c.name, po: c.po || '', holdback: c.holdback || 0, notes: c.notes || '' } } }); n++; }
         dd.close(); toast(`Tidied ${n} contract${n === 1 ? '' : 's'}`); after(); } catch (e) { toast(errText(e), 'bad'); } } }]);
   d.classList.add('wide');
+}
+
+/* ---------- Invoicing sheet: the contracts on screen as a printable checklist, like the Recurring Billing tab of the old Job Tracker ----------
+   Grouped by when they're billed; every winter service shows Incl. (with its limit) or its extra rate; a box to tick and a space to write in. */
+export function printInvoicing(list, what) {
+  const groups = Object.entries(BILLED).map(([k, l]) => [l, list.filter(c => (c.billed || 'start') === k)]).concat([['Other', list.filter(c => !BILLED[c.billed || 'start'])]]).filter(g => g[1].length);
+  const mon = new Date().toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
+  const sv = (c, k) => { const s = (c.svc || {})[k]; if (!s) return ''; const parts = [];
+    if (s.inc) parts.push('Incl.' + (s.limit ? ` ${s.limit}/${s.per === 'season' ? 'season' : 'mo'}` : ''));
+    if (s.rate != null) parts.push('$' + (+s.rate).toFixed(2)); else if (s.text && !s.inc) parts.push(s.text);
+    if (s.trig) parts.push(s.trig); return parts.join('<br>'); };
+  const d8 = x => x ? new Date(ymdMs(x)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: '2-digit' }) : '';
+  const head = `<tr><th class="ck">✔</th><th>Customer / site</th><th>Job code / PO</th><th class="n">Monthly</th><th>Trigger</th>${SERVICES.map(([, l, u]) => `<th class="sv">${esc(l)}<small>${esc(u)}</small></th>`).join('')}<th>Fuel</th><th>Hold&shy;back</th><th>Dates</th><th>Notes</th><th class="wi">This month: write-in</th></tr>`;
+  const row = c => `<tr><td class="ck"><span class="box"></span></td><td><b>${esc(c.name)}</b>${c.customer && c.customer !== c.name ? `<div class="m">${esc(c.customer)}</div>` : ''}<div class="m">${esc(TYPES[c.type] || '')}</div></td>
+    <td>${esc(c.jobCode || '')}${c.po ? `<div class="m">PO ${esc(c.po)}</div>` : ''}</td><td class="n">${+c.monthly ? money(c.monthly) : ''}</td><td>${esc(c.trigger || '')}</td>
+    ${SERVICES.map(([k]) => `<td class="sv">${sv(c, k)}</td>`).join('')}<td>${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td>${c.holdback ? c.holdback + '%' : ''}</td>
+    <td>${hasW(c) || seasonOf(c) === 'year' ? `${d8(c.start)}–${d8(c.end)}` : ''}${hasS(c) ? `<div>☀ ${d8(c.sStart)}–${d8(c.sEnd)}</div>` : ''}</td><td class="nt">${esc(c.notes || '')}${c.otherPrices ? `<div class="m">${esc(c.otherPrices)}</div>` : ''}</td><td class="wi"></td></tr>`;
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Invoicing sheet ${esc(mon)}</title><style>
+    @page { size: letter landscape; margin: 10mm } * { box-sizing: border-box } body { font: 9.5px/1.3 -apple-system, Segoe UI, Arial, sans-serif; color: #111; margin: 0 }
+    h1 { font-size: 15px; margin: 0 0 2px } .sub { color: #555; margin-bottom: 8px } h2 { font-size: 11px; margin: 10px 0 3px; padding: 3px 6px; background: #1f3b2d; color: #fff }
+    table { width: 100%; border-collapse: collapse; page-break-inside: auto } tr { page-break-inside: avoid } th, td { border: 1px solid #bbb; padding: 3px 4px; vertical-align: top; text-align: left }
+    th { background: #eef2ee; font-size: 8.5px } th small { display: block; font-weight: 400; color: #555 } .n { text-align: right; white-space: nowrap } .sv { text-align: center; font-size: 8.5px }
+    .ck { width: 18px; text-align: center } .box { display: inline-block; width: 11px; height: 11px; border: 1.3px solid #333; border-radius: 2px } .wi { width: 110px } .nt { max-width: 150px } .m { color: #555; font-size: 8.5px }
+    tfoot td { font-weight: 700 } thead { display: table-header-group } .bar { margin-bottom: 8px } .bar button { font: inherit; font-size: 12px; padding: 6px 14px; border-radius: 8px; border: 0; background: #1f5fa8; color: #fff; font-weight: 700 } @media print { .bar { display: none } }</style></head><body>
+    <div class="bar"><button onclick="print()">🖨 Print / Save as PDF</button></div>
+    <h1>Invoicing sheet · ${esc(mon)}</h1><div class="sub">Heninger Landscaping · ${esc(what)} · ${list.length} contract${list.length === 1 ? '' : 's'} · printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))} · Incl. = covered by the monthly rate (limit per month); $ = extra rate.</div>
+    ${groups.map(([l, L]) => `<h2>Billing: ${esc(l)} (${L.length})</h2><table><thead>${head}</thead><tbody>${L.sort((a, b) => a.name.localeCompare(b.name)).map(row).join('')}</tbody>
+      <tfoot><tr><td></td><td colspan="2">Total monthly</td><td class="n">${money(L.reduce((a, c) => a + (+c.monthly || 0), 0))}</td><td colspan="${SERVICES.length + 6}"></td></tr></tfoot></table>`).join('')}</body></html>`;
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.open(); w.document.write(html); w.document.close();
 }

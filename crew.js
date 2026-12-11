@@ -731,9 +731,10 @@ function showCrew() {
   const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || a.name.localeCompare(b.name));
   $('#title').textContent = r.label;
   app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
-    <div class="checks">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${pre.has(p.id) ? 'checked' : ''} ${p.id === me ? 'disabled' : ''}>${esc(p.name)}${p.id === me ? ' (you)' : ''}</label>`).join('')}</div>
-    <p><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p>
-    ${helping ? '' : `<p><button class="btn full" id="crewLook" type="button">👀 Just looking (don’t sign on)</button></p>`}<p><button class="link" id="back" type="button">Pick a different route</button></p>`;
+    <div class="crewtop"><p style="margin:8px 0 6px"><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p>
+    ${helping ? '' : `<p style="margin:0 0 6px"><button class="btn full" id="crewLook" type="button">👀 Just looking (don’t sign on)</button></p>`}</div>
+    <h3 style="margin:12px 0 4px">Who’s with you</h3><div class="checks">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${pre.has(p.id) ? 'checked' : ''} ${p.id === me ? 'disabled' : ''}>${esc(p.name)}${p.id === me ? ' (you)' : ''}</label>`).join('')}</div>
+    <p><button class="link" id="back" type="button">Pick a different route</button></p>`;
   // Just looking: show the route read-only, without telling the office this phone's crew is on it.
   const look = () => { const id = r.id; lsSet(PICK, null); lsSet(HOME, null); preview = id; window.scrollTo(0, 0); render(); };
   if ($('#crewLook')) $('#crewLook').onclick = look;
@@ -1018,10 +1019,11 @@ function goTo(eventId, routeId, siteId) {
 
 /* ---------- Menu ---------- */
 // ‹ Back: out of a route you're only looking at, otherwise back to the home screen.
-$('#homeBtn').onclick = () => { if (onRoute()) return openHomePanel(); if (preview) { preview = null; } else view = 'home'; window.scrollTo(0, 0); render(); };
+$('#homeBtn').onclick = () => { if (onRoute()) return openHomePanel(); preview = null; view = 'home'; window.scrollTo(0, 0); render(); };
 // On the route: ☰ Home slides the home screen in from the left, over the route. ✕ (or tapping outside) slides it away and the route is
 // exactly as it was (same place on the page, nothing reloaded). Tapping a tile closes the panel and opens that thing.
-const onRoute = () => !!S.user && !preview && !['home', 'addr', 'profile', 'hosp', null].includes(view);
+// On a route = they actually picked one on this phone (just looking at a route doesn't count).
+const onRoute = () => !!S.user && !preview && !!lsGet(PICK, null) && !['home', 'addr', 'profile', 'hosp', null].includes(view);
 function openHomePanel() {
   let ov = $('#chPanel');
   if (!ov) { ov = document.createElement('div'); ov.id = 'chPanel'; ov.className = 'chpanel';
