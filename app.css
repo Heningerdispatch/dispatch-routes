@@ -860,3 +860,7 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 .t td.cdate { white-space: nowrap }
 .rtag { display: inline-block; white-space: nowrap; font-size: .78rem; padding: 1px 7px; margin: 1px 2px 1px 0; border-radius: 999px; border: 1px solid var(--rc); background: color-mix(in srgb, var(--rc) 14%, transparent) }
 .t td.ctname { text-align: left; min-width: 210px; vertical-align: top } .t td.ctname .link { display: block; text-align: left; padding-left: 0; margin: 0 }
+/* Quick job: site order */
+.qjseq { display: flex; flex-direction: column; gap: 4px } .qjrow { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 8px }
+.qjrow .qjn { min-width: 1.6em; height: 1.6em; border-radius: 50%; background: #7c3aed; color: #fff; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: .85rem }
+.qjrow .qjs { flex: 1; min-width: 0 } .qjrow .btn.sm { min-width: 38px }

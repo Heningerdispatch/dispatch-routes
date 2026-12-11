@@ -911,7 +911,7 @@ function routeDetail(rid, eid) {
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
   }).join('');
   const again = () => routeDetail(rid, eid);
-  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
+  const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live ? [{ label: '✎ Pick sites & order', run: () => pickTonight(rid, eid) }, { label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
@@ -924,6 +924,38 @@ function routeDetail(rid, eid) {
   $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
   $$('[data-scall]', d).forEach(b => b.onclick = () => callForm(b.dataset.scall, again));
   $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, again));
+}
+/* Run only some of a route's sites, in a different order, for this event only (e.g. sanding: 20 of the 41 sites).
+   Unticked sites are skipped with "Not on this run" (pick: true); the order is ev.mods[rid].order. The route itself never changes,
+   so the next event goes back to the normal route. */
+function pickTonight(rid, eid) {
+  const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
+  const again = () => routeDetail(rid, eid), own = id => (r.stops || []).some(x => x.siteId === id);
+  let rows = evStops(ev, r, S.sites).map(s => ({ id: s.siteId, name: s.site.name, addr: addrList(s.site.addresses)[0] || '', on: !s.skip, moved: !!(s.skip && s.skip.to), other: !!(s.skip && !s.skip.pick && !s.skip.to), added: !!s.added }));
+  const vis = visitsOf(eid).filter(v => v.routeId === rid), started = id => vis.some(v => v.siteId === id);
+  const d = dialog(`${r.label}: pick sites & order for ${ev.name || 'this event'}`, '<div id="ptBody"></div>', [{ label: 'Cancel', run: again },
+    { label: 'Back to the normal route', two: 'Tap again: every site, usual order', run: async () => { const mods = modsData(eid, { [rid]: m => { delete m.order; for (const [k, v] of Object.entries(m.skip || {})) if (v.pick) delete m.skip[k]; } }, ev.mods);
+      try { await backend.update('events/' + eid, { mods }); toast('Back to the normal route'); again(); } catch (e) { toast(errText(e), 'bad'); } } },
+    { label: 'Save for this event', cls: 'primary', run: async () => {
+      if (!rows.some(x => x.on)) return toast('Tick at least one site', 'bad');
+      const mods = modsData(eid, { [rid]: m => { m.order = rows.map(x => x.id); m.skip = m.skip || {};
+        for (const x of rows) { if (x.moved || x.other) continue;
+          if (x.on) { if (m.skip[x.id] && m.skip[x.id].pick) delete m.skip[x.id]; }
+          else if (own(x.id)) m.skip[x.id] = { why: 'Not on this run', pick: true, by: S.me, at: Date.now() }; else dropAdd(m, x.id); } } }, ev.mods);
+      try { await backend.update('events/' + eid, { mods }); toast(`${rows.filter(x => x.on).length} sites on ${r.label} for this event`); again(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  const paint = () => { const n = rows.length, on = rows.filter(x => x.on).length; let k = 0;
+    $('#ptBody', d).innerHTML = `<p class="small muted" style="margin-top:0">Only this event changes: untick the sites the crew isn’t doing and use ▲ ▼ to set the order. The next time ${esc(r.label)} goes out it’s back to normal. Crews see the change right away.</p>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><b>${on} of ${n} sites</b><span style="flex:1"></span><button type="button" class="btn sm" id="ptAll">Tick all</button><button type="button" class="btn sm" id="ptNone">Untick all</button><button type="button" class="btn sm" id="ptUp">Ticked ones to the top</button></div>
+      <div class="qjseq">${rows.map((x, i) => `<div class="qjrow" style="${x.on ? '' : 'opacity:.55'}"><label style="margin:0;display:flex;align-items:center;gap:8px;flex:1;min-width:0;cursor:pointer"><input type="checkbox" data-pton="${i}" ${x.on ? 'checked' : ''} ${x.moved || x.other || started(x.id) ? 'disabled' : ''} style="width:22px;height:22px">
+        <span class="qjn" style="${x.on ? '' : 'background:#9ca3af'}">${x.on ? ++k : '–'}</span><span class="qjs"><b>${esc(x.name)}</b>${x.added ? ' <span class="flag green">added tonight</span>' : ''}${x.moved ? ' <span class="flag amber">moved to another route</span>' : x.other ? ' <span class="flag amber">skipped</span>' : started(x.id) ? ' <span class="flag green">started</span>' : ''}<div class="small muted">${esc(x.addr)}</div></span></label>
+        <button class="btn sm" data-ptmv="${i}" data-d="-1" type="button" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(x.name)} up">▲</button><button class="btn sm" data-ptmv="${i}" data-d="1" type="button" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(x.name)} down">▼</button></div>`).join('')}</div>`;
+    $$('[data-pton]', d).forEach(c => c.onchange = () => { rows[+c.dataset.pton].on = c.checked; paint(); });
+    $$('[data-ptmv]', d).forEach(b => b.onclick = () => { const i = +b.dataset.ptmv, j = i + +b.dataset.d; [rows[i], rows[j]] = [rows[j], rows[i]]; paint(); const nb = $(`[data-ptmv="${j}"][data-d="${b.dataset.d}"]`, d); (nb && !nb.disabled ? nb : $(`[data-ptmv="${j}"]`, d))?.focus(); });
+    const fix = x => x.moved || x.other || started(x.id);
+    $('#ptAll', d).onclick = () => { rows.forEach(x => { if (!fix(x)) x.on = true; }); paint(); };
+    $('#ptNone', d).onclick = () => { rows.forEach(x => { if (!fix(x)) x.on = false; }); paint(); };
+    $('#ptUp', d).onclick = () => { rows = [...rows.filter(x => x.on), ...rows.filter(x => !x.on)]; paint(); }; };
+  paint(); d.classList.add('wide');
 }
 /* Tonight-only route changes live on the event (ev.mods), never on the route itself. */
 function modsData(eid, edits, base) {
@@ -1248,8 +1280,12 @@ function quickJobCard() {
 }
 function qjListHTML() {
   if (!QJ.sites.length) return '<p class="small muted">No sites added yet.</p>';
-  return `<ol class="small" style="padding-left:20px">${QJ.sites.map((id, i) => { const s = S.sites[id] || { name: id };
-    return `<li style="margin:4px 0"><b>${esc(s.name)}</b> <span class="muted">${addrList(s.addresses).map(esc).join(' / ')}</span> <button class="link" data-qjrm="${i}" type="button">Remove</button></li>`; }).join('')}</ol>`;
+  // The order here is the order the crew goes in: move a site with ▲ ▼.
+  const n = QJ.sites.length;
+  return `<p class="small muted" style="margin:6px 0 2px">The crew goes in this order. Use ▲ ▼ to change it.</p><div class="qjseq">${QJ.sites.map((id, i) => { const s = S.sites[id] || { name: id };
+    return `<div class="qjrow"><span class="qjn">${i + 1}</span><div class="qjs"><b>${esc(s.name)}</b><div class="small muted">${addrList(s.addresses).map(esc).join(' / ')}</div></div>
+      <button class="btn sm" data-qjmv="${i}" data-d="-1" type="button" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(s.name)} up">▲</button><button class="btn sm" data-qjmv="${i}" data-d="1" type="button" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(s.name)} down">▼</button>
+      <button class="btn sm danger" data-qjrm="${i}" type="button" aria-label="Remove ${esc(s.name)}">✕</button></div>`; }).join('')}</div>`;
 }
 function qjHitsHTML() {
   const words = QJ.q.toLowerCase().split(/\s+/).filter(Boolean); if (!words.length) return '';
@@ -1266,6 +1302,7 @@ function wireQuickJob(p) {
     $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML();
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
+    $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
   $('#qjName').oninput = e => { QJ.name = e.target.value; };
   $('#qjSvc').onchange = e => { QJ.svc = e.target.value; };
