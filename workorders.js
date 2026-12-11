@@ -427,7 +427,7 @@ export function openWO(id) {
     ${shopTopHTML(w, shop)}
     ${w.nPhotos ? `<div class="wophotos" id="woPh">${Array.from({ length: w.nPhotos }, () => '<span class="small muted">Loading photo…</span>').join('')}</div>` : ''}
     ${(w.files || []).length ? `<div class="wofiles">${w.files.map((f, i) => `<span class="wofile"><button type="button" class="btn sm" data-wof="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button>${canDelAtt() ? `<button type="button" class="btn sm danger" data-wofx="${i}" aria-label="Delete ${esc(f.name)}">🗑 Delete</button>` : ''}</span>`).join('')}</div>` : ''}
-    ${canShop() || CX.app !== 'crew' ? `<label class="btn sm" style="cursor:pointer;margin-top:6px">📎 Add photos or PDF<input type="file" id="woAtt" accept="image/*,application/pdf,.pdf" multiple hidden></label> <span class="small muted" id="woAttMsg"></span>` : ''}
+    ${canShop() || CX.app !== 'crew' ? `<label class="btn sm" style="cursor:pointer;margin-top:6px">📎 Add photos of the work or a PDF<input type="file" id="woAtt" accept="image/*,application/pdf,.pdf" multiple hidden></label> <span class="small muted" id="woAttMsg"></span><div class="small muted">Photos of the work only. Receipts and invoices go on the purchase order.</div>` : ''}
     ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done'].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="woA">Assigned to</label><select id="woA"><option value="">–</option>${techs.map(p => `<option value="${p.id}" ${p.id === w.tech ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div><label class="f" for="woPr">Priority</label><select id="woPr">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === w.pri ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
@@ -474,7 +474,7 @@ export function openWO(id) {
   }).catch(() => {});
   $$('[data-wofx]', d).forEach(b => twoTap(b, 'Tap again to delete', async () => { const files = [...(w.files || [])], f = files[+b.dataset.wofx]; if (!f) return;
     try { await delFile(CX.backend, f.id, f.parts).catch(() => {}); files.splice(+b.dataset.wofx, 1); await upd(w, { files }, `Deleted file ${f.name}`, true); toast('File deleted'); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
-  // Attachments: photos go with the work order's photos; PDFs (invoices, manuals, quotes) are kept as private files.
+  // Attachments: photos of the work go with the work order's photos; PDFs (manuals, quotes) are kept as private files. Receipts/invoices belong on the PO.
   $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });
   const att = $('#woAtt', d); if (att) att.onchange = async () => {
     const fs = [...att.files]; att.value = ''; if (!fs.length) return; const msg = $('#woAttMsg', d);
@@ -536,7 +536,7 @@ function finishForm(w) {
     <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0" value="${(h => h ? (Math.round(h * 4) / 4) : '')(woHrs(w.id))}"></div>
       <div><label class="f" for="fwM">${truck ? 'Odometer (km)' : 'Hours'} now</label><input id="fwM" type="number" inputmode="decimal" step="any" value="${esc((truck ? a.odo : a && a.hours) ?? '')}"></div></div>
     <label class="f" for="fwN">What was done</label><textarea id="fwN" rows="3"></textarea>
-    <label class="f">Repair / invoice photos (up to 5)</label><input id="fwP" type="file" accept="image/*" capture="environment" multiple>
+    <label class="f">Photos of the work (up to 5)</label><div class="small muted">Photos of the work only. Receipts and invoices go on the purchase order.</div><input id="fwP" type="file" accept="image/*" capture="environment" multiple>
     <label class="f" for="fwS">Back in service as</label><select id="fwS">${ASTAT.map(s => `<option ${s === defSt ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
     <h3>Next service due</h3><div class="two"><div><label class="f" for="fwD">Date</label><input id="fwD" type="date"></div><div><label class="f" for="fwH">${truck ? 'At km' : 'At hours'}</label><input id="fwH" type="number" inputmode="decimal" step="any"></div></div>
     <p class="small muted">The unit’s status changes right away when you save, so Operations can see it’s back. Its ${truck ? 'odometer' : 'hours'} and next service update too. The office then checks the work order and closes it.</p>`,

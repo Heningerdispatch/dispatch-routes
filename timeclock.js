@@ -413,6 +413,19 @@ async function unlockStep(done, fallback) {
         .catch(e => { d.close(); if (e && e.name === 'InvalidStateError') { try { localStorage.removeItem(pkKey()); } catch (x) {} } fail(e); });
     } }]);
 }
+// No location: stop them first with how to turn it on and Try again. Only if it still won't work can they send the office a note.
+async function locDenied() { try { return navigator.permissions ? (await navigator.permissions.query({ name: 'geolocation' })).state === 'denied' : false; } catch (e) { return false; } }
+async function locHelp(what, retry, still) {
+  drawClock();
+  const ios = /iphone|ipad/i.test(navigator.userAgent), denied = await locDenied();
+  const steps = ios
+    ? '<ol><li>Open <b>Settings</b> → <b>Privacy & Security</b> → <b>Location Services</b>: turn it <b>On</b>.</li><li>In that list, tap <b>Safari Websites</b> (or the browser you use) → <b>While Using the App</b>, and turn on <b>Precise Location</b>.</li><li>Back in the app, tap <b>Try again</b> and choose <b>Allow</b> when it asks.</li></ol>'
+    : '<ol><li>Pull down from the top of the screen and turn on <b>Location</b>.</li><li>In <b>Chrome</b>, tap ⋮ → <b>Settings</b> → <b>Site settings</b> → <b>Location</b>, and make sure this app isn’t blocked.</li><li>Back in the app, tap <b>Try again</b> and choose <b>Allow</b> when it asks.</li></ol>';
+  crewDlg('Your location is off', `<div class="banner warn"><b>You can’t ${what} without your location.</b> The time clock needs it to show you’re at the shop or a job site.</div>
+    <p>${denied ? 'This phone is set to <b>block location</b> for the app. Turn it back on:' : 'Your phone didn’t give a location. Check it’s on:'}</p>${steps}
+    <p class="small muted">Inside a building or in a dead spot? Step outside for a few seconds, then try again.</p>`,
+    [{ label: 'Still not working', run: d => { d.close(); still(); } }, { label: 'Try again', cls: 'primary', run: d => { d.close(); retry(); } }]);
+}
 async function clockIn() {
   const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
@@ -444,10 +457,13 @@ async function clockIn() {
     withPhoto(req, extra);
   });
   if (!why.length) return save(null);
+  if (why.includes('nogps')) return locHelp('clock in', () => clockIn(), () => askIn());
+  askIn();
+  function askIn() {
   drawClock();
   const lines = [];
   if (why.includes('far')) lines.push(`You’re ${far(n.d)} from ${esc(n.name)}. Today you start at <b>${esc(whereTxt(st))}</b>${siteIdsFor(st).length ? '' : ' (4605 1st Street SE)'}. Clock in when you get there.`);
-  if (why.includes('nogps')) lines.push('Your phone didn’t give a location. Turn on Location for this app, step outside, and try again.');
+  if (why.includes('nogps')) lines.push('<b>Your phone still isn’t giving a location.</b> You can clock in with a note, but it won’t count for payroll until the office OKs it.');
   if (why.includes('early')) lines.push(`Your start time is <b>${esc(t12(later.ms))}</b>${later.label ? ' (' + esc(later.label) + ')' : ''}. You can clock in from <b>${esc(t12(later.ms - C.cfg.early * 60e3))}</b>.`);
   if (why.includes('nosched')) lines.push('You don’t have a start time from the office right now.');
   if (why.includes('phone')) lines.push(`<b>This isn’t the phone registered to you.</b> Clock in on your own phone. If you have a new phone, tell the office: they can make this one yours.`);
@@ -459,6 +475,7 @@ async function clockIn() {
       const note = $('#tcWhy').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
       d.close(); save({ why, note, ok: null });
     } }]);
+  }
 }
 // Clock-out is GPS stamped. Away from the shop and every job site (e.g. already home), it needs a note and waits for the office.
 async function clockOut() {
@@ -473,6 +490,10 @@ async function clockOut() {
     toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
   };
   if (g && atPlace(g, n)) return save(null);
+  if (!g && !clockOut.still) return locHelp('clock out', () => clockOut(), () => { clockOut.still = true; askOut(); });
+  askOut();
+  function askOut() {
+  clockOut.still = false;
   drawClock();
   crewDlg('You’re not at the shop or a job site', `<p>${g ? `You’re ${far(n.d)} from the nearest one (${esc(n.name)}).` : 'Your phone didn’t give a location.'} Clock out at the shop or the job site where your work ends, not after you get home.</p>
     <p class="small muted">If you’re somewhere else for work (picking up parts, dropping off a machine), say so and clock out. The office will check the time before payroll.</p>
@@ -481,6 +502,7 @@ async function clockOut() {
       const note = $('#tcOw').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
       d.close(); save({ why: [g ? 'outfar' : 'outnogps'], note, ok: null, m: n ? n.d : null, near: n ? n.name : '' });
     } }]);
+  }
 }
 function myHours(back = 0) {
   const P0 = periodOf(Date.now(), C.cfg.anchor), P = periodOf(P0.a - back * 14 * DAY + 3 * DAY, C.cfg.anchor), person = CX.person();
@@ -725,6 +747,9 @@ export function timeTab(p, view = 'dash') {
   const clocks = x => ptime(x).pay !== 'salary' || !!ptime(x).clock;   // hourly, or salaried who use the time clock
   const ppl = people(), hourly = ppl.filter(clocks);
   const sheets = ppl.map(x => ({ x, ...sheetOf(x), ts: tsOf(x.id) })).filter(r => clocks(r.x) || r.leave.length || r.ts || r.mine.length);
+  // Clock-ins or outs with no GPS in the last 30 days, per person, so the office can see who keeps doing it.
+  const noGps = id => T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.personId === id && p.inMs > Date.now() - 30 * DAY && p.status !== 'deleted' && (!p.inGeo || (p.outMs && !p.outGeo))).length;
+  const gpsTag = id => { const k = noGps(id); return k >= 2 ? ` <span class="tag ${k >= 3 ? 'red' : 'amber'}">${k} times with no GPS in 30 days</span>` : ''; };
   const reqs = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.req && p.req.ok == null && p.status !== 'deleted');
   const outs = T.punches.filter(outPending);
   const stale = T.open.filter(o => Date.now() - o.inMs > 14 * HR);
@@ -736,10 +761,10 @@ export function timeTab(p, view = 'dash') {
     ...T.devs.filter(d => d.ask && !myPhones(d).includes(d.ask.id)).map(d => `<li>📱 <b>${esc(pn(d.id))}</b> tried to clock in on a different phone or browser (${esc(d.ask.label || 'unknown')}, ${esc(day(d.ask.at))} ${esc(t12(d.ask.at))}). Their phone: ${esc(d.label || 'unknown')}, since ${esc(day(d.at))}.
       <div class="small muted">New phone → <b>Make this their phone</b>. Same phone, but the home-screen app and the browser (they count as two) → <b>Same phone, keep both</b>. Otherwise → Not OK.</div>
       <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn sm primary" data-dv="ok" data-id="${d.id}" type="button">Make this their phone</button><button class="btn sm" data-dv="both" data-id="${d.id}" type="button">Same phone, keep both</button><button class="btn sm danger" data-dv="no" data-id="${d.id}" type="button">Not OK (keep their phone)</button></div></li>`),
-    ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
+    ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${(r.req.why || []).includes('nogps') ? gpsTag(r.personId) : ''}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
     ...T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from)).map(reqLine),
-    ...outs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
+    ...outs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' + gpsTag(r.personId) : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ook" data-id="${r.id}" type="button">OK as clocked</button>${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change clock-out time</button></div>${askHTML(r)}</li>`),
     ...stale.map(o => `<li><b>${esc(pn(o.personId))}</b> clocked in ${esc(day(o.inMs))} ${esc(t12(o.inMs))} and never clocked out. ${askBtn(o)}<button class="btn sm" data-rq="edit" data-id="${o.id}" type="button">Set clock-out</button>${askHTML(o)}</li>`),
     ...(canOps() ? qs.map(r => `<li>Question about <b>${esc(r.x.name)}</b>’s timesheet: <i>“${esc(r.ts.notes[r.ts.notes.length - 1].text)}”</i> <button class="btn sm" data-sheet="${r.x.id}" type="button">Open</button></li>`) : [])
