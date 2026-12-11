@@ -103,6 +103,7 @@ export function startContracts(ctx) {
   return () => C.unsubs.forEach(u => u());
 }
 const bagKg = () => +C.cfg.bagKg || LB50;
+export const meltBagKg = () => bagKg();   // kg in one bag of ice melt (50 lb = 22.68 kg unless changed in Month-end billing)
 
 /* ---------- Issues: what's missing on a contract ---------- */
 export function issuesOf(c) {
