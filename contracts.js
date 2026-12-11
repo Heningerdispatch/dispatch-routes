@@ -321,7 +321,7 @@ function editOneOff(o, want) {
 }
 const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<span class="muted">—</span>';
 function rowsHTML(rows) {
-  return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length; return `<tr><td><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}</div>${c.po ? `<div class="small muted">PO ${esc(c.po)}</div>` : ''}</td>
+  return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length; return `<tr><td class="ctname"><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}</div>${c.po ? `<div class="small muted">PO ${esc(c.po)}</div>` : ''}</td>
     <td>${esc(TYPES[c.type] || c.type)}</td><td class="small" style="white-space:nowrap">${esc(SEASONS[seasonOf(c)])}</td>
     <td class="small cdate">${hasW(c) || seasonOf(c) === 'year' ? dt(c.start) : ''}</td><td class="small cdate">${hasW(c) || seasonOf(c) === 'year' ? dt(c.end) : ''}</td><td class="small cdate">${hasS(c) ? dt(c.sStart) : ''}</td><td class="small cdate">${hasS(c) ? dt(c.sEnd) : ''}</td>
     <td class="small">${esc(BILLED[c.billed] || '')}</td><td>${money(c.monthly)}</td><td class="small">${esc(c.trigger || '')}</td><td class="small">${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td class="small">${c.holdback ? c.holdback + '%' : ''}</td>
