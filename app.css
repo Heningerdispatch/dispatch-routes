@@ -884,3 +884,6 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 .qjb.on { border-color: #7c3aed; background: color-mix(in srgb, #7c3aed 10%, var(--card, #fff)) }
 .qjsec > .two:first-of-type > div > label.f:first-child, .qjsec label.f:first-of-type { margin-top: 0 }
 .tcask { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 7%, transparent) }
+/* Contracts list: compact rows */
+.t.ctt td, .t.ctt th { padding: 6px 8px; vertical-align: top } .t.ctt td.ctname { min-width: 190px }
+.t.ctt td.ctnote { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }

@@ -139,7 +139,7 @@ export function contractsTab(p) {
       <label class="small" style="display:flex;gap:6px;align-items:center">Season <select id="ctSe" style="width:auto"><option value="">All</option>${Object.entries(SEASONS).map(([k, l]) => `<option value="${k}" ${C.se === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
       ${C.view !== 'other' && tidyList().length ? `<button type="button" class="btn sm" id="ctTidy">🧹 Tidy names (${tidyList().length})</button>` : ''}
       <input id="ctQ" placeholder="Search customer, site, job code, PO" value="${esc(C.q)}" style="flex:1 1 200px;width:auto"></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>Contract</th><th>Type</th><th>Season</th><th>Winter start</th><th>Winter end</th><th>Summer start</th><th>Summer end</th><th>Billed</th><th>Monthly</th><th>Trigger</th><th>Fuel</th><th>Holdback</th><th>Sites</th><th>📎</th><th>Notes</th><th>Needs</th></tr></thead><tbody id="ctRows">${rowsHTML(rows)}</tbody></table></div>`;
+    <div class="tscroll"><table class="t ctt"><thead><tr><th>Contract</th><th>Type &amp; billing</th><th>Season &amp; dates</th><th style="text-align:right">Monthly</th><th>Terms</th><th>Sites</th><th>Notes</th><th>Needs</th></tr></thead><tbody id="ctRows">${rowsHTML(rows)}</tbody></table></div>`;
   $('#ctT', p).onchange = e => { C.type = e.target.value; contractsTab(p); };
   $('#ctSe', p).onchange = e => { C.se = e.target.value; contractsTab(p); };
   const td = $('#ctTidy', p); if (td) td.onclick = () => tidyNames(() => contractsTab(p));
@@ -321,12 +321,19 @@ function editOneOff(o, want) {
   return d;
 }
 const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<span class="muted">—</span>';
+// Compact contract rows: season with its dates in one cell, the terms (trigger, fuel, holdback) together, notes on one line.
+const sd = d => d ? esc(new Date(ymdMs(d)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: '2-digit' })) : '<span class="tag amber" style="margin:0">no date</span>';
 function rowsHTML(rows) {
-  return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length; return `<tr><td class="ctname"><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}</div>${c.po ? `<div class="small muted">PO ${esc(c.po)}</div>` : ''}</td>
-    <td>${esc(TYPES[c.type] || c.type)}</td><td class="small" style="white-space:nowrap">${esc(SEASONS[seasonOf(c)])}</td>
-    <td class="small cdate">${hasW(c) || seasonOf(c) === 'year' ? dt(c.start) : ''}</td><td class="small cdate">${hasW(c) || seasonOf(c) === 'year' ? dt(c.end) : ''}</td><td class="small cdate">${hasS(c) ? dt(c.sStart) : ''}</td><td class="small cdate">${hasS(c) ? dt(c.sEnd) : ''}</td>
-    <td class="small">${esc(BILLED[c.billed] || '')}</td><td>${money(c.monthly)}</td><td class="small">${esc(c.trigger || '')}</td><td class="small">${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td class="small">${c.holdback ? c.holdback + '%' : ''}</td>
-    <td class="small">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : ''}</td><td class="small">${(c.docs || []).length ? `📎 ${c.docs.length}` : ''}</td><td class="small" style="max-width:220px">${esc(String(c.notes || '').slice(0, 90))}${String(c.notes || '').length > 90 ? '…' : ''}</td><td>${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="17" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
+  return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length, se = seasonOf(c);
+    const dates = [se === 'year' ? `📅 ${sd(c.start)} – ${sd(c.end)}` : '', hasW(c) ? `❄️ ${sd(c.start)} – ${sd(c.end)}` : '', hasS(c) ? `☀️ ${sd(c.sStart)} – ${sd(c.sEnd)}` : ''].filter(Boolean).join('<br>');
+    const terms = [c.trigger ? `Trigger ${esc(c.trigger)}` : '', c.fuel ? `Fuel ${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : '', c.holdback ? `Holdback ${c.holdback}%` : ''].filter(Boolean).join('<br>');
+    return `<tr><td class="ctname"><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}${c.po ? ' · PO ' + esc(c.po) : ''}</div></td>
+    <td class="small" style="white-space:nowrap">${esc(TYPES[c.type] || c.type)}${BILLED[c.billed] && BILLED[c.billed] !== TYPES[c.type] ? `<div class="muted">${esc(BILLED[c.billed])}</div>` : ''}</td>
+    <td class="small" style="white-space:nowrap">${dates || esc(SEASONS[se])}</td>
+    <td style="text-align:right;white-space:nowrap">${+c.monthly ? money(c.monthly) : ""}</td><td class="small" style="white-space:nowrap">${terms}</td>
+    <td class="small" style="white-space:nowrap">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : '<span class="muted">no site</span>'}${(c.docs || []).length ? ` · 📎 ${c.docs.length}` : ''}</td>
+    <td class="small ctnote" title="${esc(c.notes || '')}">${esc(c.notes || '')}</td>
+    <td>${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
 }
 const wireRows = p => $$('[data-con]', p).forEach(b => b.onclick = () => editContract(C.list.find(c => c.id === b.dataset.con)));
 
