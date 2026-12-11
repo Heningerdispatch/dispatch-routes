@@ -1,5 +1,7 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
+import { busyWrap } from './common.js';
+busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaRate, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect

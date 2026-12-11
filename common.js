@@ -619,3 +619,24 @@ export function docWin(title = '') {
     catch (e) { go.disabled = false; failed = true; say((e && e.message ? e.message : 'Couldn’t make the PDF') + ' Tap Share to send it as a web page instead.'); } };
   return w;
 }
+
+/* "Working…" indicator: every read or save that takes more than a moment shows a small spinner (bottom of the screen),
+   so nobody taps again thinking nothing happened. Long ones (photos, big lists, slow signal) say so. */
+export function busyWrap(be) {
+  if (!be || be._busy) return be; be._busy = true;
+  let n = 0, t = null, slow = null, el = null;
+  const show = on => {
+    if (!el) { el = document.createElement('div'); el.id = 'busyPill'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
+    el.innerHTML = `<span class="bspin" aria-hidden="true"></span><span>${on === 2 ? 'Still working… (slow connection or big photos)' : 'Working…'}</span>`;
+    el.classList.toggle('on', !!on);
+    // Above any open dialog: popovers sit in the top layer, and showing it again puts it on top of a dialog opened since.
+    if (el.showPopover) { el.popover = 'manual'; try { el.hidePopover(); } catch (e) {} if (on) try { el.showPopover(); } catch (e) {} }
+  };
+  const inc = () => { if (n++ === 0) { t = setTimeout(() => show(1), 350); slow = setTimeout(() => show(2), 8000); } };
+  const dec = () => { if (--n <= 0) { n = 0; clearTimeout(t); clearTimeout(slow); if (el) { el.classList.remove('on'); try { el.hidePopover && el.hidePopover(); } catch (e) {} } } };
+  for (const k of ['get', 'list', 'set', 'update', 'del', 'batch', 'signIn']) {
+    const orig = be[k]; if (typeof orig !== 'function') continue;
+    be[k] = function (...a) { const p = orig.apply(this, a); if (!p || typeof p.then !== 'function') return p; inc(); return p.then(v => { dec(); return v; }, e => { dec(); throw e; }); };
+  }
+  return be;
+}
