@@ -42,11 +42,11 @@ export function custView(el) {
     <p class="small muted">Each customer’s contacts, sites and job codes, contracts and jobs in one place. Tap a customer to open their profile.</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('', `All (${allNames().length})`)}${chip('active', 'With work this season')}${chip('nocon', `No contacts yet (${nNo})`)}
       <input id="cuQ" type="search" placeholder="Search customer, site, job code, contact" value="${esc(K.q)}" style="flex:1 1 220px;width:auto"></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>Customer</th><th>Main contact</th><th>Routes</th><th style="text-align:right">Sites</th><th style="text-align:right">Contracts</th><th style="text-align:right">Open jobs</th></tr></thead><tbody>
+    <div class="tscroll"><table class="t"><thead><tr><th>Customer</th><th>Main contact</th><th style="text-align:right">Sites</th><th style="text-align:right">Contracts</th><th style="text-align:right">Open jobs</th></tr></thead><tbody>
     ${rows.map(g => { const c0 = (g.rec.contacts || [])[0], oj = g.jobs.filter(o => o.status !== 'Closed' && o.bill !== 'Invoiced - Final').length;
       return `<tr><td><button type="button" class="link" data-cu="${esc(g.name)}" style="padding-left:0;text-align:left"><b>${esc(g.name)}</b></button>${g.sites.length ? `<div class="small muted">${esc(g.sites.slice(0, 3).map(s => s.jobCode || s.name).join(' · '))}${g.sites.length > 3 ? ' …' : ''}</div>` : ''}</td>
         <td class="small">${c0 ? `${esc(c0.name)}${c0.phone ? `<div>${esc(c0.phone)}</div>` : ''}${(g.rec.contacts || []).length > 1 ? `<div class="muted">+${g.rec.contacts.length - 1} more</div>` : ''}` : '<span class="tag amber" style="margin-left:0">No contact</span>'}</td>
-        <td class="small">${rTags(routesOf(g.sites.map(x => x.id)))}</td><td style="text-align:right">${g.sites.length}</td><td style="text-align:right">${g.contracts.length}</td><td style="text-align:right">${oj || ''}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">No customers match.</td></tr>'}</tbody></table></div>`;
+        <td style="text-align:right">${g.sites.length}</td><td style="text-align:right">${g.contracts.length}</td><td style="text-align:right">${oj || ''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No customers match.</td></tr>'}</tbody></table></div>`;
   const redo = () => custView(el);
   $('#cuRec', el).onclick = () => { K.rec = true; redo(); window.scrollTo(0, 0); };
   $$('[data-cf]', el).forEach(b => b.onclick = () => { K.filt = b.dataset.cf; redo(); });

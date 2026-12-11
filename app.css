@@ -883,3 +883,4 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 .qjb input { margin-top: 3px; width: 18px; height: 18px; accent-color: #7c3aed } .qjb > span { display: flex; flex-direction: column; gap: 2px }
 .qjb.on { border-color: #7c3aed; background: color-mix(in srgb, #7c3aed 10%, var(--card, #fff)) }
 .qjsec > .two:first-of-type > div > label.f:first-child, .qjsec label.f:first-of-type { margin-top: 0 }
+.tcask { margin-top: 6px; padding: 6px 10px; border-left: 3px solid var(--accent); border-radius: 6px; background: color-mix(in srgb, var(--accent) 7%, transparent) }

@@ -1,6 +1,7 @@
 // Time clock and timesheets. Payroll is shift start to finish (not site times): paid from clock-in to clock-out, travel and breaks included.
 // Crew app: a Clock in / Clock out bar (GPS + time checked). Office app: the Time tab (pay periods, overtime, banked time, leave, approval, QuickBooks export).
 import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp, docWin } from './common.js';
+import { askPerson, askThread, openMsg } from './messages.js';
 
 /* ---------- Settings and dates ---------- */
 export const TIME_DEFAULT = { radius: 250, early: 15, needStart: false, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
@@ -683,6 +684,23 @@ function hoursCard(hourly) {
       <span class="tag ${ST[r.st][0]} cst">${ST[r.st][1]}</span></div>`; }).join('') || '<p class="muted small">Nobody on the time clock.</p>'}</div>
     <p class="small muted" style="margin:6px 0 0"><span class="gkey reg"></span> regular · <span class="gkey ot"></span> overtime so far · <span class="gkey room"></span> room before more overtime. Overtime already earned on long days doesn’t mean every extra hour is overtime: it moves the ${wk ? 44 : 88} h line out.</p></div>`;
 }
+/* Ask the person about a punch (e.g. "What time did you actually clock out?"). It goes to their Messages as an important message;
+   their answer shows right here under the punch, and in Messages. */
+const askBtn = r => `<button class="btn sm" data-tcask="${r.id}" type="button">💬 Ask ${esc(pn(r.personId).split(' ')[0])}</button>`;
+function askHTML(r) {
+  const th = askThread({ kind: 'punch', id: r.id }); if (!th.length) return '';
+  return th.map(({ m, reps }) => `<div class="tcask"><div class="small"><b>💬 ${esc(pn(m.by).split(' ')[0])} asked</b> ${esc(day(m.at))} ${esc(t12(m.at))}: “${esc(m.body)}”</div>
+    ${reps.map(x => `<div class="small" style="margin-top:2px"><b>${esc(pn(x.by).split(' ')[0])}:</b> “${esc(x.text)}” <span class="muted">${esc(day(x.at))} ${esc(t12(x.at))}</span></div>`).join('') || '<div class="small muted">No answer yet.</div>'}
+    <button class="link small" data-tcmsg="${m.id}" type="button">Open the conversation</button></div>`).join('');
+}
+function askAboutPunch(r) {
+  if (!r) return; const who = pn(r.personId), first = who.split(' ')[0];
+  const sug = r.outMs ? `Hi ${first}, what time did you actually clock out on ${day(r.outMs)}?` : `Hi ${first}, you clocked in ${day(r.inMs)} at ${t12(r.inMs)} and didn’t clock out. What time did you finish?`;
+  OX.dialog(`Ask ${who}`, `<p class="small muted" style="margin-top:0">Goes to ${esc(first)}’s Messages as an important message. Their answer shows here under the clock-in, so you can fix the time.</p>
+    <label class="f" for="tqB">Question</label><textarea id="tqB" rows="3">${esc(sug)}</textarea>`, [{ label: 'Cancel' }, { label: 'Send', cls: 'primary', run: async d => {
+      const body = $('#tqB').value.trim(); if (!body) return toast('Type the question', 'bad');
+      try { await askPerson(r.personId, `Your time clock: ${day(r.inMs)}`, body, { kind: 'punch', id: r.id }); toast('Sent to ' + first); d.close(); OX.draw && OX.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
 const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
 
 // Time clock pages (the office app shows these as tabs across the top). 'dash' is the default.
@@ -719,11 +737,11 @@ export function timeTab(p, view = 'dash') {
       <div class="small muted">New phone → <b>Make this their phone</b>. Same phone, but the home-screen app and the browser (they count as two) → <b>Same phone, keep both</b>. Otherwise → Not OK.</div>
       <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap"><button class="btn sm primary" data-dv="ok" data-id="${d.id}" type="button">Make this their phone</button><button class="btn sm" data-dv="both" data-id="${d.id}" type="button">Same phone, keep both</button><button class="btn sm danger" data-dv="no" data-id="${d.id}" type="button">Not OK (keep their phone)</button></div></li>`),
     ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
-      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
     ...T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from)).map(reqLine),
     ...outs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
-      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ook" data-id="${r.id}" type="button">OK as clocked</button><button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change clock-out time</button></div></li>`),
-    ...stale.map(o => `<li><b>${esc(pn(o.personId))}</b> clocked in ${esc(day(o.inMs))} ${esc(t12(o.inMs))} and never clocked out. <button class="btn sm" data-rq="edit" data-id="${o.id}" type="button">Set clock-out</button></li>`),
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ook" data-id="${r.id}" type="button">OK as clocked</button>${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change clock-out time</button></div>${askHTML(r)}</li>`),
+    ...stale.map(o => `<li><b>${esc(pn(o.personId))}</b> clocked in ${esc(day(o.inMs))} ${esc(t12(o.inMs))} and never clocked out. ${askBtn(o)}<button class="btn sm" data-rq="edit" data-id="${o.id}" type="button">Set clock-out</button>${askHTML(o)}</li>`),
     ...(canOps() ? qs.map(r => `<li>Question about <b>${esc(r.x.name)}</b>’s timesheet: <i>“${esc(r.ts.notes[r.ts.notes.length - 1].text)}”</i> <button class="btn sm" data-sheet="${r.x.id}" type="button">Open</button></li>`) : [])
   ];
   const closed = closedOf(P.key), unapproved = closed ? [] : sheets.filter(r => !(r.ts && r.ts.fin) && (r.s.worked || r.s.paid || r.mine.length));
@@ -780,6 +798,8 @@ export function timeTab(p, view = 'dash') {
   $$('[data-opsok]', p).forEach(b => b.onclick = () => approve(b.dataset.opsok, 'ops'));
   $$('[data-onp]', p).forEach(b => b.onclick = () => { const o = T.open.concat(T.punches).find(x => x.id === b.dataset.onp); if (o) { T.sheet = null; punchForm(o); } });
   $$('[data-rq]', p).forEach(b => b.onclick = () => request(b.dataset.rq, b.dataset.id));
+  $$('[data-tcask]', p).forEach(b => b.onclick = () => askAboutPunch(T.punches.find(x => x.id === b.dataset.tcask)));
+  $$('[data-tcmsg]', p).forEach(b => b.onclick = () => openMsg(b.dataset.tcmsg));
   $$('[data-lr]', p).forEach(b => b.onclick = () => decide(b.dataset.lr, b.dataset.id));
   $$('[data-dv]', p).forEach(b => b.onclick = () => phoneOk(b.dataset.dv, b.dataset.id));
   $$('[data-fc]', p).forEach(b => b.onclick = () => (b.dataset.fc === 'ok' ? OX.backend.update('faces/' + b.dataset.id, { checked: true, checkedBy: OX.me(), checkedAt: Date.now() }) : OX.backend.del('faces/' + b.dataset.id)).then(() => toast(b.dataset.fc === 'ok' ? 'Face reference OK’d' : 'Face data deleted: they’ll set it up again at their next clock-in')).catch(e => toast(errText(e), 'bad')));

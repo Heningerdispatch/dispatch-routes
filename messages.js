@@ -168,3 +168,12 @@ export function crewMsg(id) {
 
 // Write a new message from anywhere (the phone's ＋ New).
 export const newMessage = () => compose();
+
+/* Ask one person about something (e.g. a clock-out from the time clock). Shared with the office so whoever approves time sees the answer.
+   ref = { kind, id } ties the conversation to that record; askThread(ref) finds it again. */
+export async function askPerson(pid, title, body, ref) {
+  const m = { title, body, by: me(), at: Date.now(), to: { pids: [pid] }, pids: [pid], toTxt: pn(pid), imp: true, share: false, office: true, exp: null, seen: { [me()]: Date.now() }, ...(ref ? { ref } : {}) };
+  const id = M.ctx.backend.newId(); await M.ctx.backend.set('msgs/' + id, m); if (!M.msgs.some(x => x.id === id)) M.msgs = [...M.msgs, { id, ...m }];
+  return id;
+}
+export const askThread = ref => { const L = M.msgs.filter(m => m.ref && m.ref.kind === ref.kind && m.ref.id === ref.id).sort((a, b) => a.at - b.at); return L.map(m => ({ m, reps: repsOf(m) })); };
