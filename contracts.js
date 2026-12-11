@@ -4,17 +4,25 @@
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras, fuel and holdback.
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
 import { $, $$, esc, day, toast, errText, twoTap, slug } from './common.js';
+import { custView, startClients } from './clients.js';
+import { putFile, fileURL, delFile } from './filestore.js';
 
 export const SERVICES = [
   ['plow', 'Lot plow', 'per plow', 'plow'], ['plowH', 'Lot heavy', 'per plow', null], ['walk', 'Ped. walk', 'per visit', 'sidewalk'], ['walkH', 'Ped. heavy', 'per visit', null],
   ['sand', 'Sand application', 'per application', 'sanding'], ['melt', 'Ice melt', 'per kg', 'melt'], ['slush', 'Slush run', 'per run', null], ['safety', 'Site safety check', 'per check', 'checks'], ['curb', 'Curb protection', 'once', null]];
 const SVC_N = Object.fromEntries(SERVICES.map(s => [s[0], s]));
 export const TYPES = { retainer: 'Retainer', allin: 'All inclusive', oncall: 'On call (no monthly)', misc: 'Miscellaneous' };
+export const SEASONS = { winter: '❄️ Winter', summer: '☀️ Summer', both: '❄️☀️ Winter & summer', year: '📅 Year-round' };
+// Summer (landscape) services a contract can include or price. freq = how often, e.g. weekly, 4 per season.
+export const SUMMER = [['mow', 'Mowing'], ['trim', 'Trimming & edging'], ['spring', 'Spring cleanup'], ['fall', 'Fall cleanup'], ['aerate', 'Aeration'], ['fert', 'Fertilizing'], ['weed', 'Weed control'], ['beds', 'Shrub & bed maintenance'], ['prune', 'Pruning'], ['irrig', 'Irrigation (start-up / blowout / checks)'], ['flowers', 'Annual flowers & planters'], ['sweep', 'Parking lot sweeping'], ['litter', 'Litter pickup']];
+const seasonOf = c => c.season || (c.sStart || c.sEnd ? (c.start || c.end ? 'both' : 'summer') : 'winter');
+const hasW = c => ['winter', 'both'].includes(seasonOf(c)), hasS = c => ['summer', 'both'].includes(seasonOf(c));
+const DRAW_DOWN = false;   // "Retainer draws down $" was dropped (Jody, Dec 10): retainers count services against their limits.
 const BILLED = { start: 'Beginning of month', end: 'End of month', oncall: 'On call', misc: 'Miscellaneous' };
 const LB50 = 22.68;   // a 50 lb bag of ice melt, in kg
 const money = n => n == null || isNaN(n) ? '' : '$' + (Math.round(n * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = n => Math.round(n * 100) / 100;
-const C = { list: [], cfg: {}, unsubs: [], view: 'dash', q: '', type: '', month: null, out: null, busy: false, mf: 'look', pick: {}, tick: {} };
+const C = { se: '', list: [], cfg: {}, unsubs: [], view: 'dash', q: '', type: '', month: null, out: null, busy: false, mf: 'look', pick: {}, tick: {} };
 // Jobs (the Job Tracker's "One-Off Job Tracker" tab): quotes and extra work outside the monthly contracts.
 //   oneoffs/{id} = { name, jobType, desc, terms, status, jobCode, siteId, bill, invDate, notes, created, src, by, at }
 const O = { list: [], q: '', st: 'open', jt: '' };
@@ -90,6 +98,7 @@ export function startContracts(ctx) {
   if (!C.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); C.month = mKey(d); }
   C.unsubs.push(ctx.backend.watchList('contracts', [], cs => { C.list = cs.sort((a, b) => a.name.localeCompare(b.name)); C.out = null; if (ctx.tab() === 'contracts') ctx.draw(); }, e => toast(errText(e), 'bad')));
   C.unsubs.push(ctx.backend.watchList('oneoffs', [], os => { O.list = os.sort((a, b) => (b.created || '').localeCompare(a.created || '') || a.name.localeCompare(b.name)); ctx.draw(); }, () => {}));
+  C.unsubs.push(startClients(ctx));
   C.unsubs.push(ctx.backend.watch('meta/billing', d => { C.cfg = d || {}; }, () => {}));
   return () => C.unsubs.forEach(u => u());
 }
@@ -100,8 +109,8 @@ export function issuesOf(c) {
   const out = [];
   if (!(c.siteIds || []).length) out.push('No HL site linked');
   if (c.type !== 'oncall' && !(+c.monthly > 0)) out.push('No monthly rate');
-  if (!c.start || !c.end) out.push('Season dates missing');
-  if (['retainer', 'allin'].includes(c.type) && !c.trigger) out.push('No snowfall trigger');
+  if (seasonOf(c) === 'year' ? !c.start || !c.end : (hasW(c) && (!c.start || !c.end)) || (hasS(c) && (!c.sStart || !c.sEnd))) out.push('Contract dates missing');
+  if (['retainer', 'allin'].includes(c.type) && hasW(c) && !c.trigger) out.push('No snowfall trigger');
   if (c.type === 'retainer' && c.mode === 'visits' && !SERVICES.some(([k]) => c.svc && c.svc[k] && c.svc[k].inc && c.svc[k].limit)) out.push('Retainer with no limits set');
   if (SERVICES.some(([k]) => c.svc && c.svc[k] && c.svc[k].text && c.svc[k].rate == null)) out.push('A rate needs checking (not a plain $ amount)');
   return out;
@@ -111,13 +120,14 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('bill', 'Month-end billing')}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Month-end billing')}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
+  if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
   if (C.view === 'dash') return dashView($('#cvBody', p), p);
   const kinds = C.view === 'other' ? OTHER : MONTHLY, mine = C.list.filter(c => kinds.includes(c.type));
-  const match = (c, q) => (!C.type || c.type === C.type || (C.type === 'issues' && issuesOf(c).length)) && (!q || [c.name, c.customer, c.jobCode, c.po, c.notes].join(' ').toLowerCase().includes(q));
+  const match = (c, q) => (!C.se || seasonOf(c) === C.se) && (!C.type || c.type === C.type || (C.type === 'issues' && issuesOf(c).length)) && (!q || [c.name, c.customer, c.jobCode, c.po, c.notes, ...(c.docs || []).map(x => x.name)].join(' ').toLowerCase().includes(q));
   const rows = mine.filter(c => match(c, C.q.toLowerCase()));
   const iss = mine.filter(c => issuesOf(c).length).length, monthly = mine.reduce((s2, c) => s2 + (+c.monthly || 0), 0);
   const typeOpts = C.view === 'other' ? [['', 'On call & misc'], ['oncall', TYPES.oncall], ['misc', TYPES.misc]] : [['', 'Retainer & all inclusive'], ['retainer', 'Retainer'], ['allin', 'All inclusive']];
@@ -125,9 +135,13 @@ export function contractsTab(p) {
       <label class="btn">Import Job Tracker workbook<input type="file" id="ctImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ctNew" type="button">+ New contract</button></div></div>
     <p class="small muted">${mine.length} contracts${C.view === 'other' ? '' : ` · ${money(monthly)} a month in monthly rates`} · ${iss} need details filled in</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Type <select id="ctT" style="width:auto">${typeOpts.map(([k, l]) => `<option value="${k}" ${C.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="issues" ${C.type === 'issues' ? 'selected' : ''}>Needs details (${iss})</option></select></label>
+      <label class="small" style="display:flex;gap:6px;align-items:center">Season <select id="ctSe" style="width:auto"><option value="">All</option>${Object.entries(SEASONS).map(([k, l]) => `<option value="${k}" ${C.se === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
+      ${C.view !== 'other' && tidyList().length ? `<button type="button" class="btn sm" id="ctTidy">🧹 Tidy names (${tidyList().length})</button>` : ''}
       <input id="ctQ" placeholder="Search customer, site, job code, PO" value="${esc(C.q)}" style="flex:1 1 200px;width:auto"></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>Contract</th><th>Type</th><th>Billed</th><th>Monthly</th><th>Trigger</th><th>Season</th><th>Fuel</th><th>Holdback</th><th>Sites</th><th>Needs</th></tr></thead><tbody id="ctRows">${rowsHTML(rows)}</tbody></table></div>`;
+    <div class="tscroll"><table class="t"><thead><tr><th>Contract</th><th>Type</th><th>Season</th><th>Winter start</th><th>Winter end</th><th>Summer start</th><th>Summer end</th><th>Billed</th><th>Monthly</th><th>Trigger</th><th>Fuel</th><th>Holdback</th><th>Sites</th><th>📎</th><th>Notes</th><th>Needs</th></tr></thead><tbody id="ctRows">${rowsHTML(rows)}</tbody></table></div>`;
   $('#ctT', p).onchange = e => { C.type = e.target.value; contractsTab(p); };
+  $('#ctSe', p).onchange = e => { C.se = e.target.value; contractsTab(p); };
+  const td = $('#ctTidy', p); if (td) td.onclick = () => tidyNames(() => contractsTab(p));
   $('#ctQ', p).oninput = () => { C.q = $('#ctQ', p).value; $('#ctRows', p).innerHTML = rowsHTML(mine.filter(c => match(c, C.q.toLowerCase()))); wireRows(p); };
   $('#ctImp', p).onchange = () => { const f = $('#ctImp', p).files[0]; $('#ctImp', p).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
   $('#ctNew', p).onclick = () => editContract(null);
@@ -136,6 +150,8 @@ export function contractsTab(p) {
 
 /* ---------- Dashboard: a high-level look at contracts, jobs and billing ---------- */
 const mk = (d = new Date()) => mKey(d), prevMk = () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return mKey(d); };
+// The contract revenue tile is hidden for now (Jody's call). Set to true to show it again.
+const SHOW_VALUE = false;
 function dashView(el, p) {
   const mon = C.list.filter(c => MONTHLY.includes(c.type)), oth = C.list.filter(c => OTHER.includes(c.type)), now = Date.now(), today = new Date().toISOString().slice(0, 10);
   const open = O.list.filter(ooOpen), ready = O.list.filter(ooReady), quotes = O.list.filter(o => ['Estimating', 'Quote Sent'].includes(o.status)), working = O.list.filter(o => ['Approved', 'In Progress', 'Complete - Pending Review'].includes(o.status) && o.bill !== 'Invoiced - Final');
@@ -159,7 +175,7 @@ function dashView(el, p) {
   el.innerHTML = `<h2 style="margin:0 0 4px">Sales & Invoicing at a glance</h2><p class="small muted" style="margin:0 0 12px">Tap any number to open the list behind it.</p>
     <div class="sdgrid">
       ${tile('list:', mon.length, 'Monthly contracts', `${mon.filter(c => c.type === 'retainer').length} retainer · ${mon.filter(c => c.type === 'allin').length} all inclusive`)}
-      ${tile('list:', money(mon.reduce((a, c) => a + (+c.monthly || 0), 0)), 'Monthly contract value', 'per month, before extras')}
+      ${SHOW_VALUE ? tile('list:', money(mon.reduce((a, c) => a + (+c.monthly || 0), 0)), 'Monthly contract value', 'per month, before extras') : ''}
       ${tile('other:', oth.length, 'On call & misc', 'billed as used')}
       ${tile('oneoff:open', open.length, 'Open jobs', `${quotes.length} quoting · ${working.length} approved / in progress`)}
       ${tile('oneoff:ready', ready.length, 'Ready to invoice', 'jobs', ready.length ? 'amber' : '')}
@@ -177,16 +193,17 @@ function dashView(el, p) {
 }
 
 /* ---------- One-off jobs ---------- */
+const ooBadType = o => !OO_TYPES.includes(o.jobType || '');
 function oneOffView(el) {
   const q = O.q.trim().toLowerCase(), cnt = st => O.list.filter(o => o.status === st && !(st !== 'Closed' && o.bill === 'Invoiced - Final')).length;
-  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : o.status === O.st))
+  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : O.st === 'badtype' ? ooBadType(o) : o.status === O.st))
     && (!O.jt || o.jobType === O.jt) && (!q || [o.name, o.desc, o.jobCode, o.notes, o.terms, ooAddr(o)].join(' ').toLowerCase().includes(q)));
   const jts = [...new Set(O.list.map(o => o.jobType).filter(Boolean))].sort();
   const chip = (k, l, n) => `<button class="btn sm ${O.st === k ? 'primary' : ''}" data-oos="${esc(k)}" type="button">${esc(l)}${n != null ? ` (${n})` : ''}</button>`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Jobs</h2><div class="row" style="gap:6px">
       <label class="btn">Import Job Tracker workbook<input type="file" id="ooImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ooNew" type="button">+ New job</button></div></div>
-    <p class="small muted">Quotes and extra work outside the monthly contracts, from quote to invoice. Change status and billing right in the list. <button class="link small" id="ooRules" type="button">Job entry rules</button> · ${O.list.length} jobs · ${O.list.filter(ooOpen).length} open · <b>${oneOffReady()} ready to invoice</b></p>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
+    <p class="small muted">Quotes and extra work outside the monthly contracts, from quote to invoice. Click into any box in the list to change it: it saves as soon as you move on. Tap the job name for the full job (site, address, dates). <button class="link small" id="ooRules" type="button">Job entry rules</button> · ${O.list.length} jobs · ${O.list.filter(ooOpen).length} open · <b>${oneOffReady()} ready to invoice</b></p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${O.list.some(ooBadType) ? chip('badtype', '⚠ Fix job type', O.list.filter(ooBadType).length) : ''}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Job type <select id="ooJT" style="width:auto"><option value="">All</option>${jts.map(x => `<option ${O.jt === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <input id="ooQ" type="search" placeholder="Search site, description, job code, notes" value="${esc(O.q)}" style="flex:1 1 220px;width:auto"></div>
     <div class="tscroll"><table class="t"><thead><tr><th>Property / site</th><th>Job type</th><th>Description</th><th>Billing terms</th><th>Status</th><th>Billing</th><th>Created</th></tr></thead><tbody id="ooRows">${ooRows(L)}</tbody></table></div>`;
@@ -198,15 +215,37 @@ function oneOffView(el) {
   $('#ooNew', el).onclick = () => editOneOff(null);
   $$('[data-oo]', el).forEach(b => b.onclick = () => editOneOff(O.list.find(o => o.id === b.dataset.oo)));
   const back = (sel, o, k) => { sel.value = o[k] || ''; };
+  $$('[data-ooe]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.id); if (!o) return; const k = x.dataset.ooe;
+    if (await ooSet(o, k, x.value)) { if (x.tagName === 'SELECT' && (k === 'jobType' || k === 'terms')) x.classList.remove('st-amber'); const old = x.querySelector('option[value=""]'); if (x.tagName === 'SELECT' && old && x.value) old.remove(); if (k === 'jobType') { const bad = [...x.options].find(op => op.textContent.startsWith('⚠')); if (bad && x.value !== bad.value) bad.remove(); } }
+    else x.value = o[k] || '';
+    if (k === 'jobCode' || k === 'client') redo(); });
   $$('[data-oost]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oost); if (!(await ooQuick(o, { status: x.value }))) back(x, o, 'status'); });
   $$('[data-oobi]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oobi); if (!(await ooQuick(o, { bill: x.value }))) back(x, o, 'bill'); });
   const r = $('#ooRules', el); if (r) r.onclick = () => CX.dialog('Job entry rules', `<ol>${OO_RULES.map(x => `<li style="margin:6px 0">${esc(x)}</li>`).join('')}</ol><p class="small muted">The app checks these when a job is saved and when its status or billing changes. A job that doesn’t pass opens so you can fill in what’s missing.</p>`, [{ label: 'Close', cls: 'primary' }]);
 }
 const ooTag = st => st === 'Ready to Invoice' ? 'amber' : st === 'Closed' ? 'grey' : st === 'Approved' || st === 'In Progress' ? 'green' : st === 'Complete - Pending Review' ? 'blue' : '';
+// In-list editing: job type and terms as dropdowns (an imported value that isn't on the list shows in amber so it can be fixed),
+// description, notes, job code and client right in the row. Each change saves on its own and is logged on the job.
+const inlSel = (o, k, list, lab) => { const v = o[k] || '', bad = v && !list.includes(v);
+  return `<select class="ooq ooin${bad || !v ? ' st-amber' : ''}" data-ooe="${k}" data-id="${esc(o.id)}" aria-label="${esc(lab)}">${!v ? '<option value="" selected>– pick –</option>' : ''}${bad ? `<option value="${esc(v)}" selected>⚠ ${esc(v)} (old: pick one)</option>` : ''}${list.map(x => `<option ${x === v ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>`; };
+async function ooSet(o, k, v) {
+  v = String(v || '').trim(); if ((o[k] || '') === v) return true;
+  if (k === 'desc' && !v) { toast('A job needs a description', 'bad'); return false; }
+  if (k === 'jobCode' && !v && OO_STATUS.indexOf(o.status) >= OO_STATUS.indexOf('Approved')) { toast('Approved and later jobs need a job code', 'bad'); return false; }
+  const patch = { [k]: k === 'jobCode' ? v.toUpperCase() : v, by: CX.me(), at: Date.now() };
+  if (k === 'jobCode' && v) { const st = codeSite(v); if (st && st.id !== o.siteId) { patch.siteId = st.id; if (!o.addr) patch.addr = siteAddr(st); } }
+  const lab = { jobType: 'Job type', terms: 'Billing terms', desc: 'Description', notes: 'Notes', jobCode: 'Job code', client: 'Client' }[k];
+  patch.log = [...(o.log || []), { by: CX.me(), at: Date.now(), note: `${lab}: ${patch[k] || '(blank)'}` }].slice(-30);
+  try { await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch); toast(`${o.name}: ${lab.toLowerCase()} saved${patch.siteId ? ' · linked to ' + (CX.sites()[patch.siteId] || {}).name : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
+}
 function ooRows(L) {
+  const CN = clientNames();
   return L.map(o => `<tr><td style="text-align:left;min-width:200px">${o.client ? `<div class="small muted">${esc(o.client)}</div>` : ''}<button class="link" data-oo="${esc(o.id)}" type="button" style="text-align:left;padding-left:0"><b>${esc(o.name)}</b></button>
-    <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small muted">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode || 'No job code')}</div></td><td class="small">${esc(o.jobType || '')}</td>
-    <td class="small" style="max-width:320px">${esc(o.desc || '')}${o.notes ? `<div class="muted">${esc(o.notes)}</div>` : ''}</td><td class="small">${esc(o.terms || '')}</td>
+    <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small row" style="gap:4px;flex-wrap:nowrap;margin-top:3px">${o.siteId ? '🔗' : ''}<input class="ooin" data-ooe="jobCode" data-id="${esc(o.id)}" value="${esc(o.jobCode || '')}" placeholder="Job code" aria-label="Job code" style="width:110px;text-transform:uppercase"></div>
+      <select class="ooin small" data-ooe="client" data-id="${esc(o.id)}" aria-label="Client" style="margin-top:3px;max-width:200px"><option value="">Client…</option>${CN.concat(o.client && !CN.includes(o.client) ? [o.client] : []).map(c => `<option ${c === o.client ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
+    <td>${inlSel(o, 'jobType', OO_TYPES, 'Job type')}</td>
+    <td style="min-width:240px"><textarea class="ooin" data-ooe="desc" data-id="${esc(o.id)}" rows="2" aria-label="Description" placeholder="Description / scope">${esc(o.desc || '')}</textarea><input class="ooin small" data-ooe="notes" data-id="${esc(o.id)}" value="${esc(o.notes || '')}" placeholder="Notes" aria-label="Notes" style="margin-top:3px"></td>
+    <td>${inlSel(o, 'terms', OO_TERMS, 'Billing terms')}</td>
     <td><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}</td>
     <td class="small"><select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status"><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? '<div class="muted">' + esc(day(ymdMs(o.invDate))) + '</div>' : ''}</td><td class="small">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`).join('')
     || '<tr><td colspan="7" class="muted">No jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
@@ -280,11 +319,13 @@ function editOneOff(o, want) {
   fillSites(null);
   return d;
 }
+const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<span class="muted">—</span>';
 function rowsHTML(rows) {
   return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length; return `<tr><td><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}</div>${c.po ? `<div class="small muted">PO ${esc(c.po)}</div>` : ''}</td>
-    <td>${esc(TYPES[c.type] || c.type)}${c.type === 'retainer' ? `<div class="small muted">${c.mode === 'dollars' ? 'draws down $' : 'visit limits'}</div>` : ''}</td><td class="small">${esc(BILLED[c.billed] || '')}</td><td>${money(c.monthly)}</td><td class="small">${esc(c.trigger || '')}</td>
-    <td class="small">${c.start ? esc(day(ymdMs(c.start))) : ''}${c.end ? ' – ' + esc(day(ymdMs(c.end))) : ''}</td><td class="small">${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td class="small">${c.holdback ? c.holdback + '%' : ''}</td>
-    <td class="small">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : ''}</td><td>${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="10" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
+    <td>${esc(TYPES[c.type] || c.type)}</td><td class="small" style="white-space:nowrap">${esc(SEASONS[seasonOf(c)])}</td>
+    <td class="small cdate">${hasW(c) || seasonOf(c) === 'year' ? dt(c.start) : ''}</td><td class="small cdate">${hasW(c) || seasonOf(c) === 'year' ? dt(c.end) : ''}</td><td class="small cdate">${hasS(c) ? dt(c.sStart) : ''}</td><td class="small cdate">${hasS(c) ? dt(c.sEnd) : ''}</td>
+    <td class="small">${esc(BILLED[c.billed] || '')}</td><td>${money(c.monthly)}</td><td class="small">${esc(c.trigger || '')}</td><td class="small">${c.fuel ? `${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : ''}</td><td class="small">${c.holdback ? c.holdback + '%' : ''}</td>
+    <td class="small">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : ''}</td><td class="small">${(c.docs || []).length ? `📎 ${c.docs.length}` : ''}</td><td class="small" style="max-width:220px">${esc(String(c.notes || '').slice(0, 90))}${String(c.notes || '').length > 90 ? '…' : ''}</td><td>${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="17" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
 }
 const wireRows = p => $$('[data-con]', p).forEach(b => b.onclick = () => editContract(C.list.find(c => c.id === b.dataset.con)));
 
@@ -292,41 +333,63 @@ const wireRows = p => $$('[data-con]', p).forEach(b => b.onclick = () => editCon
 function editContract(c) {
   const isNew = !c; c = c || { name: '', type: 'retainer', mode: 'visits', billed: 'start', svc: {}, siteIds: [], start: '2026-11-01', end: '2027-04-30', terms: 'Net 30' };
   const sites = Object.values(CX.sites()).sort((a, b) => a.name.localeCompare(b.name)), sel = new Set(c.siteIds || []);
-  const sv = k => (c.svc || {})[k] || {};
+  const sv = k => (c.svc || {})[k] || {}, docs = [...(c.docs || [])];
   const inp = (id, l, v, type = 'text', extra = '') => `<div><label class="f" for="${id}">${esc(l)}</label><input id="${id}" type="${type}" value="${esc(v ?? '')}" ${extra}></div>`;
   const d = CX.dialog(isNew ? 'New contract' : c.name, `${issuesOf(c).length && !isNew ? `<div class="banner warn small">Needs: ${esc(issuesOf(c).join(' · '))}</div>` : ''}
     <div class="two">${inp('ceN', 'Contract (customer – site)', c.name)}${inp('ceCu', 'Customer', c.customer)}</div>
     <div class="two"><div><label class="f" for="ceT">Type</label><select id="ceT">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="ceB">Billed</label><select id="ceB">${Object.entries(BILLED).map(([k, l]) => `<option value="${k}" ${c.billed === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
-    <div id="ceModeBox"><label class="f" for="ceM">Retainer covers</label><select id="ceM"><option value="visits" ${c.mode !== 'dollars' ? 'selected' : ''}>A number of services (limits below); over the limit is billed at the extra rate</option><option value="dollars" ${c.mode === 'dollars' ? 'selected' : ''}>A dollar amount: services at the rates below draw down the monthly retainer; anything over it is billed</option></select></div>
     <div class="two">${inp('ceMo', 'Monthly rate ($, before GST)', c.monthly, 'number', 'step="0.01" inputmode="decimal"')}${inp('ceTr', 'Snowfall trigger (e.g. 4 cm)', c.trigger)}</div>
-    <div class="two">${inp('ceS', 'Season start', c.start, 'date')}${inp('ceE', 'Season end', c.end, 'date')}</div>
-    <h3>Services</h3><p class="small muted">Included: covered by the monthly rate (up to the limit, if a retainer with limits). Extra: billed every time at the rate. Ice melt counts the crews’ bags at ${bagKg()} kg a bag.</p>
+    <h3>Season and contract dates</h3><div class="two"><div><label class="f" for="ceSe">Season</label><select id="ceSe">${Object.entries(SEASONS).map(([k, l]) => `<option value="${k}" ${seasonOf(c) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div><div></div></div>
+    <div class="two" id="ceWd">${inp('ceS', 'Winter start', c.start, 'date')}${inp('ceE', 'Winter end', c.end, 'date')}</div>
+    <div class="two" id="ceSd">${inp('ceSs', 'Summer start', c.sStart, 'date')}${inp('ceSE', 'Summer end', c.sEnd, 'date')}</div>
+    <div id="ceWsv"><h3>❄️ Winter services</h3><p class="small muted">Included: covered by the monthly rate (up to the limit, if a retainer with limits). Extra: billed every time at the rate. Ice melt counts the crews’ bags at ${bagKg()} kg a bag.</p>
     <div class="tscroll"><table class="t"><thead><tr><th>Service</th><th>Included</th><th>Trigger</th><th>Limit</th><th>Per</th><th>Extra rate $</th><th>Unit</th></tr></thead><tbody>
     ${SERVICES.map(([k, l, unit]) => { const s = sv(k); return `<tr><td><b>${esc(l)}</b>${s.text ? `<div class="small muted">Workbook: ${esc(s.text)}</div>` : ''}</td><td style="text-align:center"><input type="checkbox" data-si="${k}" ${s.inc ? 'checked' : ''} style="width:auto"></td>
       <td><input data-st="${k}" value="${esc(s.trig || '')}" style="width:100px"></td><td><input data-sl="${k}" type="number" min="0" value="${esc(s.limit ?? '')}" style="width:70px"></td>
       <td><select data-sp="${k}" style="width:auto"><option value="month">Month</option><option value="season" ${s.per === 'season' ? 'selected' : ''}>Season</option></select></td>
-      <td><input data-sr="${k}" type="number" step="0.01" min="0" value="${esc(s.rate ?? '')}" style="width:90px"></td><td class="small">${esc(unit)}</td></tr>`; }).join('')}</tbody></table></div>
+      <td><input data-sr="${k}" type="number" step="0.01" min="0" value="${esc(s.rate ?? '')}" style="width:90px"></td><td class="small">${esc(unit)}</td></tr>`; }).join('')}</tbody></table></div></div>
+    <div id="ceSsv"><h3>☀️ Summer services</h3><p class="small muted">What the contract includes and the prices quoted for anything extra. How often: e.g. weekly, every 2 weeks, 2 per season.</p>
+    <div class="tscroll"><table class="t"><thead><tr><th>Service</th><th>Included</th><th>How often</th><th>Extra rate $</th><th>Per</th></tr></thead><tbody>
+    ${SUMMER.map(([k, l]) => { const s = (c.sSvc || {})[k] || {}; return `<tr><td><b>${esc(l)}</b></td><td style="text-align:center"><input type="checkbox" data-ssi="${k}" ${s.inc ? 'checked' : ''} aria-label="${esc(l)} included"></td>
+      <td><input data-ssf="${k}" value="${esc(s.freq || '')}" style="width:130px" aria-label="${esc(l)} how often"></td><td><input data-ssr="${k}" type="number" step="0.01" min="0" value="${esc(s.rate ?? '')}" style="width:90px" aria-label="${esc(l)} rate"></td>
+      <td><input data-ssu="${k}" value="${esc(s.unit || '')}" placeholder="visit, hour, yd…" style="width:100px" aria-label="${esc(l)} per"></td></tr>`; }).join('')}</tbody></table></div>
+    <label class="f" for="ceOth">Other prices quoted <span class="small muted">(anything not in the lists, one per line)</span></label><textarea id="ceOth" rows="2" placeholder="e.g. Snow hauling $185/hr; Bed mulch top-up $95/yd">${esc(c.otherPrices || '')}</textarea></div>
+    <h3>📎 Contract documents</h3><p class="small muted" style="margin-top:0">The signed contract and any amendments. Anyone with Sales &amp; Invoicing can open them.</p><div id="ceDocs"></div>
+    <label class="btn sm" style="cursor:pointer">📎 Add the contract (PDF or photo)<input type="file" id="ceDocF" accept="application/pdf,.pdf,image/*" multiple hidden></label> <span class="small muted" id="ceDocM"></span>
     <h3>Terms and invoicing</h3>
     <div class="two"><div><label class="f" for="ceF">Fuel surcharge</label><select id="ceF"><option value="">None</option>${['1.10', '1.20', '1.30'].map(t => `<option value="${t}" ${c.fuel && (+c.fuel.thr).toFixed(2) === t ? 'selected' : ''}>2.5% when the month’s diesel average is over $${t}/L</option>`).join('')}</select></div>
       ${inp('ceH', 'Holdback %', c.holdback, 'number', 'min="0" max="50" step="0.5"')}</div>
     <div class="two">${inp('cePo', 'Customer PO #', c.po)}${inp('ceTe', 'Payment terms', c.terms)}</div>
     <div class="two"><div><label class="f" for="ceI">Invoice style</label><select id="ceI"><option value="summary">Summary</option><option value="detailed" ${c.invStyle === 'detailed' ? 'selected' : ''}>Detailed (each visit listed)</option></select></div>${inp('ceA', 'Invoice attention / WCB #', c.attn)}</div>
     <div class="two">${inp('ceJ', 'Job code', c.jobCode)}${inp('ceR', 'Response time', c.response)}</div>
-    <label class="f" for="ceNo">Notes</label><textarea id="ceNo" rows="2">${esc(c.notes || '')}</textarea>
+    <label class="f" for="ceNo">Notes &amp; comments <span class="small muted">(PO rules, holdback details, who to send invoices to…)</span></label><textarea id="ceNo" rows="3">${esc(c.notes || '')}</textarea>
     <h3>HL sites on this contract</h3><input id="ceSq" placeholder="Search sites" style="margin-bottom:6px"><div id="ceSites" style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px">${sites.map(s => `<label class="chk" style="display:flex" data-sn="${esc((s.name + ' ' + (s.jobCode || '')).toLowerCase())}"><input type="checkbox" data-site="${esc(s.id)}" ${sel.has(s.id) ? 'checked' : ''} style="width:auto"> ${esc(s.name)} <span class="small muted">${esc(s.jobCode || '')}</span></label>`).join('')}</div>
     ${c.src ? `<p class="small muted">From the Job Tracker workbook${c.srcDoc ? ' · contract: ' + esc(c.srcDoc) : ''}${c.dateStatus ? ' · ' + esc(c.dateStatus) : ''}</p>` : ''}`,
     [...(isNew ? [] : [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async dd => { try { await CX.backend.del('contracts/' + c.id); dd.close(); toast('Deleted'); } catch (e) { toast(errText(e), 'bad'); } } }]), { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
       const name = $('#ceN').value.trim(); if (!name) return toast('Name the contract', 'bad');
       const svc = {}; for (const [k] of SERVICES) { const rate = $(`[data-sr="${k}"]`).value, lim = $(`[data-sl="${k}"]`).value, old = sv(k);
         svc[k] = { inc: $(`[data-si="${k}"]`).checked, trig: $(`[data-st="${k}"]`).value.trim(), limit: lim === '' ? null : +lim, per: $(`[data-sp="${k}"]`).value, rate: rate === '' ? null : +rate, ...(old.text ? { text: old.text } : {}) }; }
-      const fv = $('#ceF').value, data = { name, customer: $('#ceCu').value.trim(), type: $('#ceT').value, billed: $('#ceB').value, mode: $('#ceM').value, monthly: $('#ceMo').value === '' ? null : +$('#ceMo').value, trigger: $('#ceTr').value.trim(),
+      const fv = $('#ceF').value, data = { name, customer: $('#ceCu').value.trim(), type: $('#ceT').value, billed: $('#ceB').value, season: $('#ceSe').value, sStart: $('#ceSs').value, sEnd: $('#ceSE').value, otherPrices: $('#ceOth').value.trim(), docs: docs,
+        sSvc: Object.fromEntries(SUMMER.map(([k]) => [k, { inc: $(`[data-ssi="${k}"]`).checked, freq: $(`[data-ssf="${k}"]`).value.trim(), rate: $(`[data-ssr="${k}"]`).value === '' ? null : +$(`[data-ssr="${k}"]`).value, unit: $(`[data-ssu="${k}"]`).value.trim() }])), monthly: $('#ceMo').value === '' ? null : +$('#ceMo').value, trigger: $('#ceTr').value.trim(),
         start: $('#ceS').value, end: $('#ceE').value, svc, fuel: fv ? { thr: +fv, pct: 2.5 } : null, holdback: +$('#ceH').value || 0, po: $('#cePo').value.trim(), terms: $('#ceTe').value.trim(), invStyle: $('#ceI').value, attn: $('#ceA').value.trim(),
         jobCode: $('#ceJ').value.trim(), response: $('#ceR').value.trim(), notes: $('#ceNo').value.trim(), siteIds: $$('[data-site]').filter(x => x.checked).map(x => x.dataset.site) };
       try { await CX.backend.set('contracts/' + (isNew ? slug(name) + '-' + Date.now().toString(36) : c.id), data, { merge: true }); dd.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   d.classList.add('wide');
-  const mode = () => { $('#ceModeBox').hidden = $('#ceT').value !== 'retainer'; }; $('#ceT').onchange = mode; mode();
+  const seas = () => { const v = $('#ceSe').value, w = v === 'winter' || v === 'both' || v === 'year', sm = v === 'summer' || v === 'both' || v === 'year';
+    $('#ceWd').hidden = !(v === 'winter' || v === 'both' || v === 'year'); $('#ceSd').hidden = !(v === 'summer' || v === 'both'); $('#ceWsv').hidden = !w; $('#ceSsv').hidden = !sm;
+    const lab = (id, t) => { const l = $(`label[for="${id}"]`); if (l) l.textContent = t; }; lab('ceS', v === 'year' ? 'Contract start' : 'Winter start'); lab('ceE', v === 'year' ? 'Contract end' : 'Winter end'); };
+  $('#ceSe').onchange = seas; seas();
+  // Contract documents: kept as private files (like the safety manual), listed on the contract and the customer's profile.
+  const paintDocs = () => { $('#ceDocs').innerHTML = docs.length ? `<div class="wofiles">${docs.map((f, i) => `<span class="wofile"><button type="button" class="btn sm" data-cdo="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button><button type="button" class="btn sm danger" data-cdx="${i}">🗑 Delete</button></span>`).join('')}</div>` : '<p class="small muted" style="margin:0 0 6px">No documents yet.</p>';
+    $$('[data-cdo]', d).forEach(b => b.onclick = () => openDoc(docs[+b.dataset.cdo], b));
+    $$('[data-cdx]', d).forEach(b => twoTap(b, 'Tap again to delete', async () => { const f = docs.splice(+b.dataset.cdx, 1)[0]; await delFile(CX.backend, f.id, f.parts).catch(() => {}); if (!isNew) await CX.backend.update('contracts/' + c.id, { docs }).catch(() => {}); paintDocs(); })); };
+  $('#ceDocF').onchange = async () => { const fs = [...$('#ceDocF').files]; $('#ceDocF').value = ''; const m = $('#ceDocM');
+    for (const f of fs) { if (f.size > 15e6) { toast(f.name + ' is over 15 MB', 'bad'); continue; } const fid = 'ct-' + (c.id || 'new') + '-' + Date.now().toString(36);
+      try { const up = await putFile(CX.backend, fid, f, pr => { m.textContent = `Uploading ${f.name}… ${Math.round(pr * 100)}%`; }); docs.push({ id: fid, name: f.name || 'contract.pdf', type: f.type || 'application/pdf', size: up.size, parts: up.parts, by: CX.me(), at: Date.now() }); } catch (e) { toast(errText(e), 'bad'); } }
+    m.textContent = ''; if (!isNew) await CX.backend.update('contracts/' + c.id, { docs }).catch(e => toast(errText(e), 'bad')); paintDocs(); };
+  paintDocs();
   $('#ceSq').oninput = () => { const w = $('#ceSq').value.toLowerCase(); $$('[data-sn]').forEach(l => { l.hidden = w && !l.dataset.sn.includes(w); }); };
 }
 
@@ -347,7 +410,7 @@ export function billOf(c, mk, n, seasonUsed) {
   const adj = ((c.adj || {})[mk]) || {}, cnt = k => (adj[k] != null ? +adj[k] : n[k]) || 0, lines = [], flags = [];
   const monthly = ['retainer', 'allin', 'misc'].includes(c.type) && activeIn(c, mk) ? +c.monthly || 0 : 0;
   let extras = 0;
-  if (c.type === 'retainer' && c.mode === 'dollars') {
+  if (DRAW_DOWN && c.type === 'retainer' && c.mode === 'dollars') {
     let used = 0, plus = 0;   // included services draw down the retainer; extras are billed on top
     for (const [k, l] of SERVICES) { const s = (c.svc || {})[k] || {}, q = cnt(k); if (!q) continue; if (s.rate == null) { if (s.text) flags.push(`${l}: ${q} to bill by hand (rate “${s.text}”)`); continue; }
       if (s.inc) used += q * s.rate; else plus += q * s.rate; lines.push(`${l} ${q}${k === 'melt' ? ' kg' : ''} × ${money(s.rate)}${s.inc ? '' : ' (extra)'}`); }
@@ -562,4 +625,34 @@ async function importTracker(file) {
     [{ label: 'Cancel' }, { label: `Import ${list.length}`, cls: 'primary', run: async d => {
       try { await CX.backend.batch([...list.map(({ id, ...data }) => ({ op: 'set', path: 'contracts/' + id, data })), ...ooNew.map(({ id, ...data }) => ({ op: 'set', path: 'oneoffs/' + id, data }))]); d.close(); toast(`Imported ${list.length} contracts and ${ooNew.length} jobs`); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+}
+
+// For customer profiles (clients.js)
+export const CI = { contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES, SEASONS, seasonOf: c => seasonOf(c), openDoc: (f, b) => openDoc(f, b),
+  openContract: id => { const c = C.list.find(x => x.id === id); if (c) editContract(c); }, openJob: id => { const o = O.list.find(x => x.id === id); if (o) editOneOff(o); } };
+
+export async function openDoc(f, btn) { if (!f) return; if (btn) btn.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } if (btn) btn.disabled = false; }
+/* ---------- Tidy contract names: PO numbers, "new PO each time", holdbacks and other remarks typed into the name go to the PO field / notes ---------- */
+function tidyOf(c) {
+  let name = String(c.name || ''), po = c.po || '', notes = [], hold = c.holdback || 0;
+  const hm = name.match(/(\d+(?:\.\d+)?)\s*%\s*hold\s*-?\s*back/i); if (hm && !hold) hold = +hm[1];
+  const PO = /\bP\.?O\.?(?![A-Za-z])\s*(?:#|no\.?|number)?\s*:?\s*([A-Z0-9][\w-]{2,})/i;
+  name = name.replace(/\(([^)]*)\)/g, (m, t) => { const pm = t.match(PO); if (pm && !/new\s+PO/i.test(t)) { if (!po) po = pm[1]; t = t.replace(PO, '').trim(); } if (t) notes.push(t.trim()); return ' '; });
+  name = name.replace(/\s*[-–,]?\s*\bnew\s+PO\b.*$/i, m => { notes.push(m.replace(/^[\s,–-]+/, '').trim()); return ''; });
+  name = name.replace(/\s*[-–,]?\s*\b(\d+(?:\.\d+)?)\s*%\s*hold\s*back\b.*$|\s*[-–,]?\s*\bhold\s*back\b.*$/i, m => { const p = m.match(/(\d+(?:\.\d+)?)\s*%/); if (p && !hold) hold = +p[1]; notes.push(m.replace(/^[\s,–-]+/, '').trim()); return ''; });
+  name = name.replace(new RegExp('\\s*[-–,]?\\s*' + PO.source, 'i'), (m, n) => { if (!po) po = n; else if (po !== n) notes.push('PO ' + n); return ''; });
+  name = name.replace(/\s{2,}/g, ' ').replace(/[\s,–-]+$/, '').trim();
+  const add = notes.filter(Boolean);
+  if (name === c.name && po === (c.po || '') && hold === (c.holdback || 0) && !add.length) return null;
+  return { name, po, holdback: hold, notes: [c.notes, ...add.map(x => 'From the name: ' + x)].filter(Boolean).join('\n'), add };
+}
+const tidyList = () => C.list.map(c => ({ c, t: tidyOf(c) })).filter(x => x.t);
+function tidyNames(after) {
+  const L = tidyList();
+  const d = CX.dialog('🧹 Tidy contract names', `<p class="small muted" style="margin-top:0">These names have a PO number, holdback or a note typed into them. Each one is moved to the PO field, the holdback field or the notes, so the name is just the customer and site. Untick any you want to leave.</p>
+    <div class="tscroll"><table class="t"><thead><tr><th></th><th>Name now</th><th>New name</th><th>PO</th><th>Holdback</th><th>Added to notes</th></tr></thead><tbody>${L.map(({ c, t }) => `<tr><td><input type="checkbox" data-tdy="${c.id}" checked aria-label="Tidy ${esc(c.name)}"></td><td class="small">${esc(c.name)}</td><td><b>${esc(t.name)}</b></td><td class="small">${esc(t.po || '')}${t.po !== (c.po || '') ? ' <span class="tag green">new</span>' : ''}</td><td class="small">${t.holdback ? t.holdback + '%' : ''}</td><td class="small">${esc(t.add.join(' · '))}</td></tr>`).join('')}</tbody></table></div>`,
+    [{ label: 'Cancel' }, { label: 'Tidy ticked', cls: 'primary', run: async dd => { let n = 0;
+      try { for (const { c, t } of L) { if (!$(`[data-tdy="${c.id}"]`, dd).checked) continue; await CX.backend.update('contracts/' + c.id, { name: t.name, po: t.po, holdback: t.holdback, notes: t.notes, tidy: { at: Date.now(), by: CX.me(), was: { name: c.name, po: c.po || '', holdback: c.holdback || 0, notes: c.notes || '' } } }); n++; }
+        dd.close(); toast(`Tidied ${n} contract${n === 1 ? '' : 's'}`); after(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  d.classList.add('wide');
 }

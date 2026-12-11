@@ -852,3 +852,9 @@ html[data-theme=dark] select.ooq { background-color: var(--panel); color: var(--
 .cnhits { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px }
 .cncur { display: flex; gap: 10px; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-top: 8px; padding: 10px; border: 2px solid var(--accent); border-radius: 10px }
 tr.cnon td { background: color-mix(in srgb, var(--accent) 12%, transparent) } tr.cnok td:last-child input { border-color: #2e7d32; background: #eef7ee }
+/* Jobs tab: edit in the list */
+.ooin { font-size: .88rem; padding: 4px 6px; min-height: 0 } textarea.ooin { width: 100%; min-width: 200px; resize: vertical } select.ooq.ooin[data-ooe] { max-width: 190px } input.ooin.small { width: 100% }
+select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
+/* Customer profiles */
+.cucons { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px } .cucon { border: 1px solid var(--line); border-radius: 10px; padding: 10px } .cucon a { text-decoration: none }
+.t td.cdate { white-space: nowrap }
