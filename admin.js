@@ -127,7 +127,7 @@ function start() {
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
   S.unsubs.push(startContracts({ backend, sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
-    isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
+    isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks'))); } }));
   initWeather({ sites: () => S.sites || {} });
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my') draw(); } }));
   S.unsubs.push(startInv({ backend, app: 'office', me: () => S.me, pname, canDelete: () => true, owner: () => isOwner(meP()), redraw: () => { if (S.tab === 'inv' || S.tab === 'wo') draw(); } }));
@@ -264,7 +264,7 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 const navMods = () => NAV.filter(m => modOk(m.mod)).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
-const badge = k => k === 'events' && modOk('contracts') && oneOffsToSetUp().length ? ` <span class="tag amber" title="Approved jobs to set up">${oneOffsToSetUp().length}</span>` : k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() + newNoticeCount() ? ` <span class="tag red" title="New tasks and notices">${newTaskCount() + newNoticeCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="${fleetNews()} back in service in the last 2 days">${fleetNews()}</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
+const badge = k => k === 'events' && OO_TO_DISPATCH && modOk('contracts') && oneOffsToSetUp().length ? ` <span class="tag amber" title="Approved jobs to set up">${oneOffsToSetUp().length}</span>` : k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() + newNoticeCount() ? ` <span class="tag red" title="New tasks and notices">${newTaskCount() + newNoticeCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="${fleetNews()} back in service in the last 2 days">${fleetNews()}</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[r[3]]));
 const rtypesAll = rtypes;
 const TABS = [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['sites', 'Addresses'], ['reports', 'Reports Centre'], ['contracts', 'Contracts'], ['po', 'Purchasing'], ['assets', 'Assets'], ['wo', 'Work orders'], ['routes', 'Routes'], ['time', 'Time'], ['people', 'People & PINs'], ['flha', 'Safety'], ['data', 'Import & backup']];
@@ -521,7 +521,9 @@ const QJ_EXTRA = { checks: 'Site check', melt: 'Apply ice melt' };
 const QJ_TASKS = [['plow', 'Plowing'], ['sidewalk', 'Sidewalk clearing'], ['sanding', 'Sanding'], ['melt', 'Ice melt only'], ['checks', 'Site check'], ['other', 'Other snow & ice work']];
 const QJ_BILL = [['contract', 'Contract service: counts toward the monthly services'], ['extra', 'Extra billing: bill on top of the contract'], ['nocharge', 'No charge: call-back or warranty'], ['none', 'Not on a Contract - On Call Basis']];
 const BILL_NOTE = { extra: 'Extra service: billed separately', nocharge: 'No charge' };
-const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (SVC[r.svc] && (!r.bill || r.bill === 'contract') ? [r.svc] : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
+// A quick job can have more than one task (e.g. plow and sand): r.svcs, with r.svc = the first one for older screens.
+const qjSvcs = r => r && r.svcs && r.svcs.length ? r.svcs : r && r.svc ? [r.svc] : [];
+const kindsOf = r => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (!r.bill || r.bill === 'contract' ? qjSvcs(r).filter(k => SVC[k]) : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
 function svcInfo(siteId, eid, kind, vis = S.monthVis) {   // vis: that month's visits (reports pass older months)
   const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
@@ -1255,7 +1257,7 @@ function editEvent(eid) {
 }
 
 /* ---------- Quick job: a one-off route with just the sites you pick, run as its own event ---------- */
-const QJ = { name: '', sites: [], crew: [], q: '', call: null, svc: '', bill: '', reason: '', note: '' };
+const QJ = { name: '', sites: [], crew: [], q: '', call: null, svcs: [], bill: '', reason: '', note: '' };
 const qjDefault = () => 'Quick job – ' + day(Date.now()) + ' ' + t12(Date.now());
 function quickJobCard() {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
@@ -1271,7 +1273,8 @@ function quickJobCard() {
     <div id="qjWhoBox" ${QJ.whoOpen || QJ.crew.length ? '' : 'hidden'} style="margin-top:6px">
       <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px"><input type="checkbox" data-qjc="${esc(x.id)}" ${QJ.crew.includes(x.id) ? 'checked' : ''}>${esc(x.name)}</label>`).join('')}</div></div>
     ${reasonFields('qjRs', QJ.reason, QJ.note)}
-    <div class="two"><div><label class="f" for="qjSvc">Task</label><select id="qjSvc"><option value="">Pick the task…</option>${QJ_TASKS.map(([k, l]) => `<option value="${k}" ${QJ.svc === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+    <label class="f">Tasks <span class="small muted">(tap every one they’re doing, e.g. Plowing and Sanding)</span></label><div class="chips" id="qjSvc">${QJ_TASKS.map(([k, l]) => `<button type="button" class="chip" data-qjt="${k}" aria-pressed="${QJ.svcs.includes(k)}">${QJ.svcs.includes(k) ? '✓ ' : ''}${l}</button>`).join('')}</div>
+    <div class="two"><div></div>
       <div><label class="f" for="qjBill">Billing</label><select id="qjBill"><option value="">Pick how it’s billed…</option>${QJ_BILL.map(([k, l]) => `<option value="${k}" ${QJ.bill === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div></div>
     <p class="small muted" style="margin-top:2px">Only plowing, sidewalk and sanding jobs billed as a contract service count toward a site’s monthly services. Extra billing jobs show on the billing report.</p>
     ${whenField('qjCall', QJ.call || null)}
@@ -1305,7 +1308,7 @@ function wireQuickJob(p) {
     $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
   $('#qjName').oninput = e => { QJ.name = e.target.value; };
-  $('#qjSvc').onchange = e => { QJ.svc = e.target.value; };
+  $$('[data-qjt]', p).forEach(b => b.onclick = () => { const k = b.dataset.qjt; QJ.svcs = QJ.svcs.includes(k) ? QJ.svcs.filter(x => x !== k) : QJ_TASKS.map(t => t[0]).filter(x => x === k || QJ.svcs.includes(x)); const on = QJ.svcs.includes(k); b.setAttribute('aria-pressed', String(on)); b.textContent = (on ? '✓ ' : '') + QJ_TASKS.find(t => t[0] === k)[1]; });
   $('#qjBill').onchange = e => { QJ.bill = e.target.value; };
   $('#qjRsR').onchange = e => { QJ.reason = e.target.value; }; $('#qjRsN').oninput = e => { QJ.note = e.target.value; };
   ['qjCallD', 'qjCallT'].forEach(i => $('#' + i).addEventListener('change', () => { QJ.call = readWhen('qjCall'); }));
@@ -1319,11 +1322,11 @@ function wireQuickJob(p) {
   } }]));
   twoTap($('#qjGo'), 'Tap again to send it out', async () => {
     if (!QJ.sites.length) { $('#qjErr').textContent = 'Add at least one site.'; return; }
-    if (!$('#qjSvc').value) { $('#qjErr').textContent = 'Pick the task.'; return; }
+    if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!$('#qjBill').value) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
     try {
-      await sendQuickJob(QJ.name.trim() || qjDefault(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), $('#qjSvc').value, readReason('qjRs'), $('#qjBill').value);
-      QJ.name = ''; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svc = ''; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
+      await sendQuickJob(QJ.name.trim() || qjDefault(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), $('#qjBill').value);
+      QJ.name = ''; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); }
   });
 }
@@ -1331,9 +1334,10 @@ function wireQuickJob(p) {
 const qjStop = id => { const st = S.routes.filter(r => !r.archived && !r.temp).flatMap(r => r.stops || []).find(x => x.siteId === id) || {}; return { siteId: id, lo: st.lo ?? null, hi: st.hi ?? st.lo ?? null }; };
 const crewText = ids => ids.map(first).join(ids.length > 2 ? ', ' : ' & ').replace(/, ([^,]*)$/, ' & $1');
 async function sendQuickJob(name, siteIds, crew, callMs = null, svc = '', why = {}, bill = '', extra = {}) {
+  const svcs = [].concat(svc || []).filter(Boolean); svc = svcs[0] || '';
   const rid = backend.newId('routes'), eid = backend.newId('events');
   await backend.batch([
-    { op: 'set', path: 'routes/' + rid, data: { plan: 'quick', temp: true, label: name, order: 0, color: '#7c3aed', area: 'Quick job', crewLabel: crewText(crew), machine: '', members: crew, stops: siteIds.map(qjStop), archived: false, hidden: false, svc, bill: bill || null } },
+    { op: 'set', path: 'routes/' + rid, data: { plan: 'quick', temp: true, label: name, order: 0, color: '#7c3aed', area: 'Quick job', crewLabel: crewText(crew), machine: '', members: crew, stops: siteIds.map(qjStop), archived: false, hidden: false, svc, svcs, ...(svcs.includes('sanding') && !svcs.includes('plow') && !svcs.includes('sidewalk') ? { base: 'sand' } : {}), bill: bill || null } },
     { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true, callMs, reason: why.reason || '', reasonNote: why.reasonNote || '', ...extra } }]);
   ensureVisits(eid); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Quick job sent out · crew starts ' + whenTxt(callMs) : 'Quick job sent out'); drawNow();
   return eid;
@@ -1466,8 +1470,10 @@ function siteDetail(id) {
 }
 /* Approved one-off jobs (Sales & Invoicing) waiting to be set up for a crew. Setting one up sends it out as a quick job
    at its site, with the job's description as a note to the crew, and moves the job to In Progress. */
+// Hidden for now (Jody, Dec 10): set to true to show approved Jobs on Dispatch again.
+const OO_TO_DISPATCH = false;
 function ooSetupHTML() {
-  if (!modOk('contracts')) return '';
+  if (!OO_TO_DISPATCH || !modOk('contracts')) return '';
   const L = oneOffsToSetUp(); if (!L.length) return '';
   return `<div class="card noprint" style="border-left:5px solid #b8620e"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h3 style="margin:0">📋 Approved jobs to set up <span class="tag amber">${L.length}</span></h3><span class="small muted">From Sales &amp; Invoicing. Set each one up for a crew.</span></div>
     <div class="polist" style="margin-top:8px">${L.map(o => { const st = oneOffSite(o); return `<div class="porow" style="display:flex;gap:10px;justify-content:space-between;align-items:center;flex-wrap:wrap">
@@ -1873,7 +1879,7 @@ function jobCodesCard() {
    Company name, address and logo come from Import & backup → Company details (settings/company). */
 const SVC_LONG = { landscape: 'Landscape maintenance', construction: 'Construction', touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Snow & ice service' };
 const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
-  : r.plan === 'quick' ? (r.svc ? [SVC_LONG[r.svc]] : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
+  : r.plan === 'quick' ? (qjSvcs(r).length ? qjSvcs(r).map(k => SVC_LONG[k] || k) : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
 /* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
    The site code is made from the site’s ID, so the same site always gets the same code, and the number is the same every time it’s printed. */
 const siteCode = id => { let h = 7; for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0; return h.toString(36).toUpperCase().padStart(4, '0').slice(-4); };

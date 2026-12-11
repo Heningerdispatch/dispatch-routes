@@ -56,7 +56,7 @@ async function ooQuick(o, to) {
   if (to.bill === 'Invoiced - Final') { patch.status = 'Closed'; if (!o.invDate) patch.invDate = today; }
   if (to.bill === 'Invoiced - Partial' && !o.invDate) patch.invDate = today;
   if (to.bill === '') patch.invDate = '';
-  try { await CX.backend.update('oneoffs/' + o.id, patch); toast(to.status ? `${o.name}: ${to.status}${to.status === 'Approved' && !(o.disp && o.disp.eid) ? ' · sent to Dispatch to set up' : ''}` : `${o.name}: ${to.bill || 'Not invoiced'}${patch.status === 'Closed' ? ' · closed' : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
+  try { await CX.backend.update('oneoffs/' + o.id, patch); toast(to.status ? `${o.name}: ${to.status}` : `${o.name}: ${to.bill || 'Not invoiced'}${patch.status === 'Closed' ? ' · closed' : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
 }
 const ooOpen = o => o.status !== 'Closed' && o.bill !== 'Invoiced - Final';
 /* ---------- Approved jobs go to Dispatch to be set up for a crew ---------- */
@@ -68,7 +68,7 @@ export async function oneOffSent(o, disp) {   // disp = { eid, crew, callMs } or
     log: [...(o.log || []), { by: CX.me(), at: Date.now(), ...(disp.eid ? { status: 'In Progress', note: 'Set up in Dispatch' } : { note: 'Taken off the Dispatch list' }) }].slice(-30) };
   await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch);
 }
-const dispTag = o => o.disp && o.disp.eid ? `<div class="small"><span class="tag green" style="margin-left:0">🚚 Sent to crew ${esc(day(o.disp.at))}</span></div>` : o.status === 'Approved' && !(o.disp && o.disp.skip) ? '<div class="small"><span class="tag amber" style="margin-left:0">📋 Waiting in Dispatch</span></div>' : '';
+const dispTag = o => o.disp && o.disp.eid ? `<div class="small"><span class="tag green" style="margin-left:0">🚚 Sent to crew ${esc(day(o.disp.at))}</span></div>` : '';
 const ooReady = o => o.status === 'Ready to Invoice' && o.bill !== 'Invoiced - Final';
 const siteAddr = st => st ? ((st.addresses || [])[0] || st.address || '') : '';
 const ooAddr = o => o.addr || (o.siteId && CX && siteAddr(CX.sites()[o.siteId])) || '';
