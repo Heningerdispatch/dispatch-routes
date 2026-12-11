@@ -732,13 +732,28 @@ function showCrew() {
   $('#title').textContent = r.label;
   app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
     <div class="checks">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${pre.has(p.id) ? 'checked' : ''} ${p.id === me ? 'disabled' : ''}>${esc(p.name)}${p.id === me ? ' (you)' : ''}</label>`).join('')}</div>
-    <p><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p><p><button class="link" id="back" type="button">Pick a different route</button></p>`;
-  $('#crewGo').onclick = () => {
+    <p><button class="btn primary full" id="crewGo" type="button">${helping ? 'Go to the site' : 'Start route'}</button></p>
+    ${helping ? '' : `<p><button class="btn full" id="crewLook" type="button">👀 Just looking (don’t sign on)</button></p>`}<p><button class="link" id="back" type="button">Pick a different route</button></p>`;
+  // Just looking: show the route read-only, without telling the office this phone's crew is on it.
+  const look = () => { const id = r.id; lsSet(PICK, null); lsSet(HOME, null); preview = id; window.scrollTo(0, 0); render(); };
+  if ($('#crewLook')) $('#crewLook').onclick = look;
+  const go = () => {
     const ids = [me, ...$$('.checks input:checked').map(i => i.value).filter(v => v !== me)];
     lsSet(crewKey(), ids);
     // Tell the office who's out on this route tonight (shows on the dashboard before the first site).
     if (!helping) save(backend.set(`crews/${S.event.id}__${r.id}`, { eventId: S.event.id, routeId: r.id, crew: ids, by: me, at: Date.now() }));
     render();
+  };
+  // Someone who isn't on this route's crew (a supervisor checking routes) is asked first, so they don't sign on by mistake.
+  const usual = crewOf(S.event, r);
+  $('#crewGo').onclick = () => {
+    if (helping || !usual.length || usual.includes(me)) return go();
+    const d = document.createElement('dialog'); d.className = 'podlg';
+    d.innerHTML = `<div class="dh">Sign on to this route?</div><div class="db"><p>You’re not on <b>${esc(r.label)}</b>’s crew (${esc(usual.map(personName).join(', '))}).</p><p class="small muted">If you just want to see it, pick <b>Just looking</b>. Signing on tells the office your crew is doing this route.</p></div>
+      <div class="df"><button class="btn" type="button" data-look>👀 Just looking</button><button class="btn primary" type="button" data-go>Yes, I’m doing this route</button></div>`;
+    document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove());
+    d.querySelector('[data-look]').onclick = () => { d.close(); look(); };
+    d.querySelector('[data-go]').onclick = () => { d.close(); go(); };
   };
   $('#back').onclick = () => { lsSet(PICK, null); lsSet(HOME, null); render(); };
 }
