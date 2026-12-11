@@ -125,7 +125,7 @@ function start() {
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
-  S.unsubs.push(startContracts({ backend, sites: () => S.sites, dialog, draw, tab: () => S.tab, me: () => S.me,
+  S.unsubs.push(startContracts({ backend, sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis) => svcInfo(id, null, kind, vis).count,
     isCheck: v => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && r.svc === 'checks')); } }));
   initWeather({ sites: () => S.sites || {} });

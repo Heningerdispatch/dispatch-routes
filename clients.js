@@ -24,13 +24,14 @@ const save = async (name, patch) => { const r = recOf(name), id = r ? r.id : 'cl
 
 /* ---------- The list ---------- */
 export function custView(el) {
+  if (K.rec) return recView(el, () => { K.rec = false; custView(el); });
   if (K.open) return profile(el, K.open);
   const q = lc(K.q), rows = allNames().map(gather).filter(g => !q || [g.name, ...g.sites.map(s => s.name + ' ' + (s.jobCode || '') + ' ' + siteAddr(s)), ...(g.rec.contacts || []).map(c => c.name + ' ' + c.email)].join(' ').toLowerCase().includes(q))
     .filter(g => !K.filt || (K.filt === 'nocon' ? !(g.rec.contacts || []).length : K.filt === 'active' ? g.contracts.length || g.jobs.some(o => o.status !== 'Closed') : true));
   const nNo = allNames().filter(n => !((recOf(n) || {}).contacts || []).length).length;
   const chip = (k, l) => `<button type="button" class="btn sm ${K.filt === k ? 'primary' : ''}" data-cf="${k}">${l}</button>`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Customers</h2><div class="row" style="gap:6px">
-      <label class="btn">Import client list (.xlsx)<input type="file" id="cuImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" type="button" id="cuNew">+ New customer</button></div></div>
+      <button class="btn" type="button" id="cuRec">🔗 Reconcile names &amp; codes</button><label class="btn">Import client list (.xlsx)<input type="file" id="cuImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" type="button" id="cuNew">+ New customer</button></div></div>
     <p class="small muted">Each customer’s contacts, sites and job codes, contracts and jobs in one place. Tap a customer to open their profile.</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('', `All (${allNames().length})`)}${chip('active', 'With work this season')}${chip('nocon', `No contacts yet (${nNo})`)}
       <input id="cuQ" type="search" placeholder="Search customer, site, job code, contact" value="${esc(K.q)}" style="flex:1 1 220px;width:auto"></div>
@@ -40,6 +41,7 @@ export function custView(el) {
         <td class="small">${c0 ? `${esc(c0.name)}${c0.phone ? `<div>${esc(c0.phone)}</div>` : ''}${(g.rec.contacts || []).length > 1 ? `<div class="muted">+${g.rec.contacts.length - 1} more</div>` : ''}` : '<span class="tag amber" style="margin-left:0">No contact</span>'}</td>
         <td style="text-align:right">${g.sites.length}</td><td style="text-align:right">${g.contracts.length}</td><td style="text-align:right">${oj || ''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No customers match.</td></tr>'}</tbody></table></div>`;
   const redo = () => custView(el);
+  $('#cuRec', el).onclick = () => { K.rec = true; redo(); window.scrollTo(0, 0); };
   $$('[data-cf]', el).forEach(b => b.onclick = () => { K.filt = b.dataset.cf; redo(); });
   let t; $('#cuQ', el).oninput = e => { clearTimeout(t); t = setTimeout(() => { K.q = e.target.value; redo(); const i = $('#cuQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
   $$('[data-cu]', el).forEach(b => b.onclick = () => { K.open = b.dataset.cu; redo(); window.scrollTo(0, 0); });
@@ -69,7 +71,7 @@ function profile(el, name) {
     <div class="card"><h3 style="margin-top:0">👤 Contacts</h3>${cons.length ? `<div class="cucons">${cons.map(c => `<div class="cucon"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(c.name || '(no name)')}</b><button type="button" class="link small" data-ce="${esc(c.id)}">✎ Edit</button></div>
         ${c.role ? `<div class="small muted">${esc(c.role)}</div>` : ''}${c.phone ? `<div><a href="tel:${esc(tel(c.phone))}">📞 ${esc(c.phone)}</a></div>` : ''}${c.email ? `<div><a href="mailto:${esc(c.email)}">✉️ ${esc(c.email)}</a></div>` : ''}
         ${g.sites.length > 2 && g.sites.every(st => (c.siteIds || []).includes(st.id)) ? `<div class="small muted">All ${g.sites.length} sites</div>` : (c.siteIds || []).length || (c.props || []).length ? `<div class="small muted">For: ${esc([...(c.siteIds || []).map(id => (CX.sites()[id] || {}).name).filter(Boolean), ...(c.props || [])].join(', '))}</div>` : '<div class="small muted">All sites</div>'}</div>`).join('')}</div>` : '<p class="muted">No contacts yet. Tap <b>+ Contact</b>, or import the client list.</p>'}</div>
-    <div class="card"><h3 style="margin-top:0">📍 Sites & job codes</h3>${g.sites.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Site</th><th>Job code</th><th>Service (client list)</th><th>Contact</th></tr></thead><tbody>${g.sites.map(st => `<tr><td><b>${esc(st.name)}</b><div class="small muted">${esc(siteAddr(st))}</div></td><td>${esc(st.jobCode || '—')}</td><td class="small">${propOf(st) ? svc(propOf(st)) || '—' : '<span class="muted">—</span>'}</td><td class="small">${esc(conFor(st.id).map(c => c.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`
+    <div class="card"><h3 style="margin-top:0">📍 Sites & job codes</h3>${g.sites.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Site</th><th>Job code</th><th>Routes</th><th>Service (client list)</th><th>Contact</th></tr></thead><tbody>${g.sites.map(st => `<tr><td><b>${esc(st.name)}</b><div class="small muted">${esc(siteAddr(st))}</div></td><td>${esc(st.jobCode || '—')}</td><td class="small">${esc(((CX.routes && CX.routes()) || []).filter(r => !r.temp && (r.stops || []).some(x => x.siteId === st.id)).map(r => r.name).join(', ')) || '<span class="muted">—</span>'}</td><td class="small">${propOf(st) ? svc(propOf(st)) || '—' : '<span class="muted">—</span>'}</td><td class="small">${esc(conFor(st.id).map(c => c.name).join(', '))}</td></tr>`).join('')}</tbody></table></div>`
       : `<p class="muted">No sites in the Address Book have <b>${esc(name)}</b> as their owner.</p>`}
       ${loose.length ? `<h4 style="margin:12px 0 4px">On the client list but not matched to a site</h4><p class="small muted" style="margin-top:0">Add these in the Address Book with ${esc(name)} as the owner, or check the address, then import the list again.</p><ul class="small">${loose.map(p => `<li><b>${esc(p.name)}</b> ${esc(p.addr || '')}${svc(p) ? ' · ' + svc(p) : ''}</li>`).join('')}</ul>` : ''}</div>
     <div class="card"><h3 style="margin-top:0">📄 Contracts</h3>${g.contracts.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Contract</th><th>Type</th><th>Job code</th><th>Season &amp; dates</th><th>Documents</th></tr></thead><tbody>${g.contracts.map(c => { const se = CI.seasonOf(c), w = ['winter', 'both', 'year'].includes(se), sm = ['summer', 'both'].includes(se);
@@ -156,4 +158,54 @@ async function importList(file, after) {
     [{ label: 'Cancel' }, { label: `Import ${nCon} contacts`, cls: 'primary', run: async d => {
       try { for (const c of L) { const r = recOf(c.name), keep = ((r && r.contacts) || []).filter(x => x.src !== 'import'); await save(c.name, { contacts: [...keep, ...c.contacts], props: c.props, imported: Date.now() }); }
         toast(`Imported ${nCon} contacts for ${L.length} customers`); d.close(); after(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+}
+
+/* ---------- Reconcile: customers ↔ Address Book sites ↔ routes ↔ contracts ↔ client list ----------
+   Read-only on routes. Lets you tidy each site's owner (customer) name and job code right here; those edits only touch the Address Book. */
+const codeP = s => (String(s || '').toUpperCase().match(/^([A-Z]{3})-\d{4}/) || [])[1] || '';
+const GEN = new Set(['condo', 'corp', 'corporation', 'plan', 'holdings', 'group', 'co', 'no', 'investments', 'investment', 'management', 'mgmt', 'c', 'o', 'ltd', 'inc']);
+const first = n => words(n).filter(w => !/^\d+$/.test(w) && !GEN.has(w))[0] || lc(n);
+export function recView(el, back) {
+  const sites = Object.values(CX.sites()).filter(s => s.archived !== true).sort((a, b) => (a.owner || '').localeCompare(b.owner || '') || a.name.localeCompare(b.name));
+  const routes = ((CX.routes && CX.routes()) || []).filter(r => !r.temp), onR = id => routes.filter(r => (r.stops || []).some(x => x.siteId === id)).map(r => r.name || r.id);
+  const cons = CI.contracts(), conOf = id => cons.filter(c => (c.siteIds || []).includes(id));
+  const owners = [...new Set(sites.map(s => (s.owner || '').trim()).filter(Boolean))];
+  const groups = Object.values(owners.reduce((o, n) => { const k = first(n); (o[k] = o[k] || []).push(n); return o; }, {})).filter(g => g.length > 1);
+  const codes = sites.reduce((o, s) => { const k = String(s.jobCode || '').toUpperCase(); if (k) (o[k] = o[k] || []).push(s); return o; }, {});
+  const flags = s => { const f = [], k = String(s.jobCode || '').toUpperCase(), on = onR(s.id).length;
+    if (!(s.owner || '').trim()) f.push(['red', 'No customer']);
+    if (!k) f.push(['red', 'No job code']); else if ((codes[k] || []).length > 1) f.push(['red', 'Code used twice']);
+    else if (s.owner && codeP(k) && !first(s.owner).toUpperCase().startsWith(codeP(k)) && !s.owner.toUpperCase().replace(/[^A-Z]/g, '').startsWith(codeP(k))) f.push(['grey', `Code ${codeP(k)} isn’t from “${s.owner}”`]);
+    if (on && !conOf(s.id).length) f.push(['amber', 'On a route, no contract']);
+    if (!on && !conOf(s.id).length) f.push(['grey', 'Not on a route']);
+    return f; };
+  const bad = sites.filter(s => flags(s).some(f => f[0] !== 'grey')), L = K.recAll ? sites : bad;
+  const loose = K.list.flatMap(c => (c.props || []).filter(p => !p.siteId).map(p => ({ ...p, cust: c.name })));
+  const noSite = cons.filter(c => !(c.siteIds || []).length);
+  const ownOpts = `<datalist id="rcOwn">${allNames().map(n => `<option value="${esc(n)}">`).join('')}</datalist>`;
+  el.innerHTML = `<button type="button" class="btn sm" id="rcBack">‹ Customers</button>
+    <h2 style="margin:8px 0 4px">🔗 Reconcile customers, sites, routes and contracts</h2>
+    <p class="small muted" style="margin:0 0 8px">Every Address Book site with its customer, job code, the routes it’s on (read only: routes aren’t changed here) and its contract. The routes are the source of truth: site names, addresses and job codes are shown as they are and aren’t changed here. Fix the customer name in a row (it groups sites into one profile), and fix contracts to match the sites: tap a contract to open it.</p>
+    ${groups.length ? `<div class="card"><h3 style="margin-top:0">Customer names that look like the same customer (${groups.length})</h3><p class="small muted" style="margin-top:0">Pick one name and make every site use it, so the customer gets one profile.</p>
+      ${groups.map(g => `<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center;margin:6px 0">${g.map(n => `<button type="button" class="btn sm" data-rcg="${esc(n)}" data-rcall="${esc(g.join('|'))}" title="Make all of these “${esc(n)}”">${esc(n)} <span class="muted">(${sites.filter(s => s.owner === n).length})</span></button>`).join('')}<span class="small muted">tap the name to keep</span></div>`).join('')}</div>` : ''}
+    <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Sites ${K.recAll ? `(all ${sites.length})` : `that need a look (${bad.length} of ${sites.length})`}</h3><button type="button" class="btn sm" id="rcAll">${K.recAll ? 'Only the ones that need a look' : 'Show all sites'}</button></div>
+      ${ownOpts}<div class="tscroll"><table class="t"><thead><tr><th>Site</th><th>Customer (owner)</th><th>Job code</th><th>Routes</th><th>Contract</th><th>Check</th></tr></thead><tbody>
+      ${L.map(s => { const r = onR(s.id), c = conOf(s.id); return `<tr><td><b>${esc(s.name)}</b><div class="small muted">${esc(siteAddr(s))}</div></td>
+        <td><input class="ooin" list="rcOwn" data-rco="${s.id}" value="${esc(s.owner || '')}" placeholder="Customer" style="min-width:170px" aria-label="Customer for ${esc(s.name)}"></td>
+        <td><b>${esc(s.jobCode || '—')}</b></td>
+        <td class="small">${r.length ? esc(r.join(', ')) : '<span class="muted">—</span>'}</td>
+        <td class="small">${c.length ? c.map(x => `<button type="button" class="link" data-rcct="${esc(x.id)}" style="padding-left:0;text-align:left">${esc(x.name)}</button>${x.jobCode && String(x.jobCode).toUpperCase() !== String(s.jobCode || '').toUpperCase() ? ` <span class="tag amber" title="The contract says ${esc(x.jobCode)}">${esc(x.jobCode)}</span>` : ''}`).join('<br>') : '<span class="muted">—</span>'}</td>
+        <td>${flags(s).map(([k, t]) => `<span class="tag ${k}" style="margin:0 2px 2px 0">${esc(t)}</span>`).join('') || '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="6" class="muted">Everything lines up. 👍</td></tr>'}</tbody></table></div></div>
+    <div class="sdcols"><div class="card" style="margin:0"><h3 style="margin-top:0">Contracts not linked to a site (${noSite.length})</h3>${noSite.length ? `<ul class="small">${noSite.map(c => `<li><button type="button" class="link" data-rcct="${esc(c.id)}">${esc(c.name)}</button>${c.jobCode ? ' · ' + esc(c.jobCode) : ''}</li>`).join('')}</ul><p class="small muted">Open each one and tick its site, or use <b>Match to sites</b> in Contracts &amp; billing.</p>` : '<p class="muted">None.</p>'}</div>
+      <div class="card" style="margin:0"><h3 style="margin-top:0">On the client list, no site (${loose.length})</h3>${loose.length ? `<ul class="small">${loose.map(p => `<li><b>${esc(p.cust)}</b>: ${esc(p.name)} · ${esc(p.addr || '')}</li>`).join('')}</ul><p class="small muted">Add these in the Address Book (or ignore ones you no longer service), then import the client list again.</p>` : '<p class="muted">None.</p>'}</div></div>`;
+  const redo = () => recView(el, back);
+  $('#rcBack', el).onclick = back; $('#rcAll', el).onclick = () => { K.recAll = !K.recAll; redo(); };
+  const put = async (s, patch, what) => { try { await CX.backend.update('sites/' + s.id, patch); Object.assign(s, patch); toast(`${s.name}: ${what}`); redo(); } catch (e) { toast(errText(e), 'bad'); } };
+  $$('[data-rco]', el).forEach(i => i.onchange = () => { const s = sites.find(x => x.id === i.dataset.rco), v = i.value.trim(); if (v !== (s.owner || '')) put(s, { owner: v }, 'customer ' + (v || 'cleared')); });
+  $$('[data-rcc]', el).forEach(i => i.onchange = () => { const s = sites.find(x => x.id === i.dataset.rcc), v = i.value.trim().toUpperCase();
+    if (v && sites.some(x => x.id !== s.id && String(x.jobCode || '').toUpperCase() === v)) { toast(`${v} is already on ${sites.find(x => x.id !== s.id && String(x.jobCode || '').toUpperCase() === v).name}`, 'bad'); i.value = s.jobCode || ''; return; }
+    if (v !== String(s.jobCode || '').toUpperCase()) put(s, { jobCode: v }, 'job code ' + (v || 'cleared')); });
+  $$('[data-rcct]', el).forEach(b => b.onclick = () => CI.openContract(b.dataset.rcct));
+  $$('[data-rcg]', el).forEach(b => twoTap(b, `Tap again: all → “${b.dataset.rcg}”`, async () => { const keep = b.dataset.rcg, from = b.dataset.rcall.split('|').filter(n => n !== keep); let n = 0;
+    try { for (const s of sites.filter(x => from.includes(x.owner))) { await CX.backend.update('sites/' + s.id, { owner: keep }); s.owner = keep; n++; } toast(`${n} site${n === 1 ? '' : 's'} now under “${keep}”`); redo(); } catch (e) { toast(errText(e), 'bad'); } }));
 }
