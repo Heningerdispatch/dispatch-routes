@@ -6,7 +6,7 @@ import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaRate, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
-import { startClock, stopClock, periodOf } from './timeclock.js';
+import { startClock, stopClock, periodOf, payAnchor } from './timeclock.js';
 import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
 import { startCrewSign } from './safetyforms.js';
 import { startCrewDocs } from './safetydocs.js';
@@ -136,7 +136,7 @@ function startWatches() {
   // My workflow on Home for the Shop Foreman and the Safety Officer (the office sets the lists; Open goes to the crew app screen).
   const WFGO = { wo: 'wo', minsp: 'minsp', po: 'po', msgs: 'msgs', sdash: 'docs', sforms: 'docs', flha: 'docs' };
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
-    period: ms => periodOf(ms), safetyLive: () => !!CAN.sf, goTo: g => { if (WFGO[g]) homeAct(WFGO[g]); }, canGo: g => !!WFGO[g] && (WFGO[g] === 'docs' ? CAN.sf : WFGO[g] === 'po' ? CAN.po : WFGO[g] === 'msgs' ? true : CAN.shop) });
+    period: ms => periodOf(ms, payAnchor()), safetyLive: () => !!CAN.sf, goTo: g => { if (WFGO[g]) homeAct(WFGO[g]); }, canGo: g => !!WFGO[g] && (WFGO[g] === 'docs' ? CAN.sf : WFGO[g] === 'po' ? CAN.po : WFGO[g] === 'msgs' ? true : CAN.shop) });
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,

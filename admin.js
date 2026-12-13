@@ -21,7 +21,7 @@ import { header as pkHeader, printDoc as pkPrint, formTable } from './printkit.j
 const pkTable = pairs => formTable(pairs.map(([l, v]) => [l, esc(v)]));
 import { fmtPhone, registerSW, appLook, appSwitch, whoHTML } from './common.js';
 registerSW(); appLook('office'); appSwitch(document.getElementById('crewBtn'), 'office');
-import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K, periodOf } from './timeclock.js';
+import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K, periodOf, payAnchor } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
 import { onbFacts } from './safetyforms.js';
@@ -3786,7 +3786,7 @@ function wfCtx() {
     ensureVisits(e.id); const loaded = !!S.visitsBy[e.id], done = new Set(visitsOf(e.id).filter(v => v.status === 'done').map(v => v.siteId)), seen = new Set(), missed = [];
     if (loaded) (e.routes || []).forEach(rid => { const r = routeById(rid); if (!r) return; evStops(e, r, S.sites).filter(st => !st.skip && st.siteId && !done.has(st.siteId) && !seen.has(st.siteId)).forEach(st => { seen.add(st.siteId); missed.push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site' }); }); });
     return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, loaded, missed }; });
-  return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), period: ms => periodOf(ms), events, ticket: pre => manualTicket(pre),
+  return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), seesTeam: () => ['office', 'ops'].includes(groupId(meP() || {})), period: ms => periodOf(ms, payAnchor()), events, ticket: pre => manualTicket(pre),
     hint: k => H[k] ? H[k]() : null,
     goTo: g => { const [t, v, f] = g.split(':'); if (t === 'contracts' && v) setContractsView(v, f); S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     screens: () => [['my', 'My day'], ['dash', 'Dispatch: live dashboard'], ['events', 'Dispatch: events & field tickets'], ['time', 'Time Clock'], ['wo', 'Work orders'], ['fdash', 'Fleet dashboard'], ['msgs', 'Messages'], ['cal', 'Calendar'], ['po', 'Purchase orders'], ['pocode', 'PO coding review'], ['pobills', 'Bills'], ['poacct', 'Credit cards'],

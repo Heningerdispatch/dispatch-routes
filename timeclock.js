@@ -24,6 +24,8 @@ const hz = x => x ? h2(x) : '<span class="muted">–</span>';
 const dtVal = ms => { const d = new Date(ms); return `${ymd(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`; };
 const hm = ms => { const m = Math.max(0, Math.round(ms / 60000)); return `${Math.floor(m / 60)} h ${pad(m % 60)} m`; };
 
+// The pay period start set in Time Clock settings (for My Day workflows).
+export const payAnchor = () => (T.raw ? T.cfg : C.cfg).anchor || TIME_DEFAULT.anchor;
 // Biweekly pay periods counted from the anchor (Wed Dec 2, 2026): Dec 2–15, Dec 16–29, …
 export function periodOf(ms, anchor = TIME_DEFAULT.anchor) {
   const a = atMid(anchor), d = new Date(ms), d0 = new Date(d.getFullYear(), d.getMonth(), d.getDate());

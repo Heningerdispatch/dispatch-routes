@@ -15,6 +15,8 @@ const FREQ = { daily: 'Every day', weekly: 'Every week', payperiod: 'Every pay p
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 // shared: the same task on more than one list (same id); whoever ticks it, it's ticked for everyone (meta/wfshared).
 const I = (id, freq, day, t, go, hint, how, sec = '', shared = false) => ({ id, freq, day, t, go, hint, how, sec, ...(shared ? { shared: true } : {}) });
+// Hand-offs: when one person's task starts another person's (e.g. Operations marks a job Ready to invoice → the Office Manager invoices it).
+const HANDOFF = [['o-ready', 'f-inv'], ['o-ts', 'f-payroll'], ['o-tsd', 'f-tsd'], ['o-mclose', 'f-cb1'], ['o-mclose', 'f-mend'], ['o-tk', 'f-mend'], ['o-close', 'f-mend'], ['o-mend', 'f-mend'], ['o-jobs', 'f-codes'], ['r-parts', 'f-bills'], ['o-po', 'f-code']];
 const SALES = (sec = '') => I('x-sales', 'daily', null, 'Check the Sales inbox', '', '', 'New requests for quotes, customer questions and bids. Reply or hand it on, and start an estimate for anything to price. Shared: when one of you ticks it, it’s ticked for both.', sec, true);
 
 export const WF_DEFAULT = {
@@ -50,9 +52,10 @@ export const WF_DEFAULT = {
     I('o-mclose', 'monthly', 'first', 'Last month closed out before billing', 'dash', 'events', 'First business day: every route, quick job and field ticket from last month is finished and checked. The office bills straight from them.', 'Dispatch'),
     I('o-routes', 'monthly', 15, 'Route review', 'reports', '', 'Reports Centre → Route timing and Problems: routes running long, missed sites, call-backs. Fix the routes before the next storm.', 'Dispatch'),
     I('o-tk', 'daily', null, 'Check crew field tickets', 'events', 'crewtk', 'Open the crew field tickets waiting for a check: right site, services and ice melt, photos. Fix or send back anything wrong. The office bills from these.', 'Crews & time'),
+    I('o-tsd', 'daily', null, 'Check yesterday’s timesheets', 'time', '', 'Every day until the routine is set: missing clock-ins or clock-outs, forgot to clock out, hours that look wrong, notes from the crews. Fix or ask now, not on payroll day. Cut-off is every other Tuesday; the new pay period starts Wednesday.', 'Crews & time'),
     I('o-time', 'daily', null, 'Review time clock items', 'time', 'time', 'Late clock-ins, no GPS, clock-outs away from the shop: OK them or ask the person (💬 Ask). Don’t let them pile up to payroll day.', 'Crews & time'),
     I('o-msg', 'daily', null, 'Answer crew messages', 'msgs', 'msgs', 'Reply to crew messages and questions in Messages.', 'Crews & time'),
-    I('o-ts', 'weekly', 1, 'First OK on last week’s timesheets', 'time', '', 'Monday: go through last week’s hours in Time Clock and give your OK, so the Office Manager can finish payroll.', 'Crews & time'),
+    I('o-ts', 'payperiod', null, 'First OK on the pay period’s timesheets', 'time', '', 'Cut-off Tuesday (every other week): give your OK on everyone’s hours in Time Clock first thing, so the Office Manager can finish payroll that day.', 'Crews & time'),
     I('o-safety', 'weekly', 1, 'Toolbox talk with the crews', 'sdash', '', 'A short safety talk: a hazard, an incident or a near miss from last week. Record who attended.', 'Crews & time'),
     I('o-insp', 'monthly', 20, 'Work site inspections for the month', 'sdash', '', 'The monthly work site inspections are done and recorded.', 'Crews & time'),
     I('o-jobs', 'daily', null, 'Move jobs along', 'contracts:oneoff', '', 'In Jobs: schedule approved jobs; when one is finished, mark it Complete with the hours, materials and notes the office needs to bill it.', 'Jobs & billing'),
@@ -64,6 +67,7 @@ export const WF_DEFAULT = {
   ],
   office: [
     I('f-my', 'daily', null, 'Read notices, tasks and messages', 'my', '', 'Start of the day: anything new on My Day and in Messages.'),
+    I('f-tsd', 'daily', null, 'Check yesterday’s timesheets', 'time', '', 'Every day until the routine is set: same check as the Operations Manager, so problems are fixed before payroll. Cut-off is every other Tuesday; the new pay period starts Wednesday.'),
     I('f-code', 'daily', null, 'Coding review: new POs', 'pocode', 'code', 'Check each new PO’s GL account (5000s or 6000s), job code and GST. Send back anything unclear.'),
     I('f-bills', 'daily', null, 'Enter received bills in QuickBooks', 'pobills', 'bills', 'Received POs that aren’t paid by card: enter the bill in QuickBooks, then mark it entered.'),
     I('f-codes', 'daily', null, 'Job codes for approved jobs', 'contracts:oneoff', '', 'Approved jobs without a job code: add the site in the Address Book and give it the next code for that customer.'),
@@ -71,7 +75,7 @@ export const WF_DEFAULT = {
     I('f-ar', 'weekly', 1, 'Follow up overdue invoices', '', '', 'Monday: QuickBooks A/R aging. Call or email anything past 30 days; tell the owner about anything past 60.'),
     I('f-clean', 'weekly', 3, 'Jobs clean-up', 'contracts:oneoff', '', 'Fix 5 to 10 jobs on Jobs → 🧹 Clean up until the list is empty.'),
     I('f-inv', 'weekly', 5, 'Invoice jobs that are Ready to invoice', 'contracts:oneoff', 'ready', 'Friday: invoice each job in QuickBooks, then set its billing to Invoiced with the date.'),
-    I('f-payroll', 'payperiod', null, 'Payroll: final timesheet approval and lock the pay period', 'time', '', 'Last day of the pay period: check the Operations Manager’s OK is in, approve, lock the period, and run payroll.'),
+    I('f-payroll', 'payperiod', null, 'Payroll: final timesheet approval and lock the pay period', 'time', '', 'Cut-off is every other Tuesday (the new pay period starts Wednesday): check the Operations Manager’s OK is in, approve, lock the period, and run payroll.'),
     I('f-cb1', 'monthly', 'first', 'Contract billing: beginning-of-month contracts', 'contracts:bill', 'cbinv', 'Sales & Invoicing → Contract billing: work out billing, print the sheet, invoice each contract in QuickBooks and tap Invoiced with the QuickBooks #.'),
     I('f-fuel', 'monthly', 'first', 'Enter last month’s diesel average', 'contracts:bill', 'fuel', 'For the fuel surcharge: the average diesel price per litre from last month’s fuel bills.'),
     I('f-cc', 'monthly', 5, 'Upload and code last month’s credit card statements', 'poacct', 'ccup', 'Purchasing → Credit cards: upload each card’s statement, match the POs, code the rest, make the QuickBooks file.'),
@@ -177,7 +181,8 @@ function closeHTML() {
 function ensureWatch() {
   if (!X.people().length) return;
   if (!W.mine) { W.mine = true; X.unsubs.push(watchDone(X.me(), d => { W.done = d; redraw(); })); }
-  if (X.isOwner()) X.people().filter(p => p.active !== false && p.id !== X.me() && myRole(p.id) && !W.watched[p.id]).forEach(p => { W.watched[p.id] = true; X.unsubs.push(watchDone(p.id, d => { W.team[p.id] = d; redraw(); })); });
+  const team = X.isOwner() ? r => !!r : (X.seesTeam && X.seesTeam()) ? r => ['office', 'ops'].includes(r) : null;
+  if (team) X.people().filter(p => p.active !== false && p.id !== X.me() && team(myRole(p.id)) && !W.watched[p.id]).forEach(p => { W.watched[p.id] = true; X.unsubs.push(watchDone(p.id, d => { W.team[p.id] = d; redraw(); })); });
 }
 // Out of service / back in service, for the Operations Manager: what changed since they last tapped Got it.
 const oosNow = () => (X.units ? X.units() : []).filter(u => u.oos);
@@ -191,11 +196,19 @@ function oosHTML() {
     ${o.now.length ? `<ul class="tclist" style="margin:4px 0 0">${o.now.map(u => `<li>${esc(u.name)}${o.added.some(x => x.id === u.id) && oosSeen() ? ' <span class="tag red">new</span>' : ''}${u.note ? ` <span class="small muted">· ${esc(u.note)}</span>` : ''}</li>`).join('')}</ul>` : ''}
     ${o.back.length ? `<p class="small" style="margin:6px 0 0;color:#1e7b45"><b>Back in service:</b> ${o.back.map(u => esc(u.name)).join(', ')}</p>` : ''}</div>`;
 }
+// "➜ Dianna: Invoice jobs…" / "⬅ from Art: Hand finished jobs…" under a task that hands off to (or comes from) someone else's.
+const roleOfItem = id => Object.keys(ROLES).find(r => (cfg().roles[r] || []).some(x => x.id === id));
+const firstName = r => { const p = peopleIn(r)[0]; return p ? p.name.split(' ')[0] : ROLES[r]; };
+function handoffHTML(it) {
+  const out = HANDOFF.filter(([a]) => a === it.id).map(([, b]) => [roleOfItem(b), b]).filter(x => x[0]), inn = HANDOFF.filter(([, b]) => b === it.id).map(([a]) => [roleOfItem(a), a]).filter(x => x[0]);
+  const name = (r, id) => esc(((cfg().roles[r] || []).find(x => x.id === id) || {}).t || '');
+  return [...out.map(([r, id]) => `<span class="wfho">➜ starts ${esc(firstName(r))}’s “${name(r, id)}”</span>`), ...inn.map(([r, id]) => `<span class="wfho">⬅ after ${esc(firstName(r))}’s “${name(r, id)}”</span>`)].join('');
+}
 // One item.
 function itemHTML(it) {
   const P = periodFor(it), dn = isDone(it, W.done), hi = hintOf(it), lt = late(it, W.done), soon = !dn && P.due === today();
         return `<li class="${dn ? 'done' : ''}"><label class="wfck"><input type="checkbox" data-wfc="${it.id}" ${dn ? 'checked' : ''}><span><b>${esc(it.t)}</b>${it.freq !== 'daily' ? ` <span class="small ${lt ? '' : 'muted'}" style="${lt ? 'color:#b91c1c;font-weight:600' : ''}">${lt ? 'was due' : soon ? 'due today' : P.due < today() && !dn ? 'was due' : 'due'} ${esc(dLong(P.due))}</span>` : ''}
-          ${it.shared ? (sb => sb && sb.by !== X.me() ? ` <span class="tag green" style="margin-left:4px">done by ${esc(((X.people().find(p => p.id === sb.by) || {}).name || '').split(' ')[0])}</span>` : ` <span class="tag" style="margin-left:4px">shared</span>`)(sharedBy(it)) : ''}${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
+          ${handoffHTML(it)}${it.shared ? (sb => sb && sb.by !== X.me() ? ` <span class="tag green" style="margin-left:4px">done by ${esc(((X.people().find(p => p.id === sb.by) || {}).name || '').split(' ')[0])}</span>` : ` <span class="tag" style="margin-left:4px">shared</span>`)(sharedBy(it)) : ''}${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
           <div class="wfact">${it.how ? `<button class="link small" type="button" data-wfh="${it.id}">${W.open[it.id] ? 'hide' : 'how'}</button>` : ''}${it.go && (/^https?:/.test(it.go) || !X.canGo || X.canGo(it.go)) ? `<button class="btn sm" type="button" data-wfg="${esc(it.go)}">${/^https?:/.test(it.go) ? 'Open website ↗' : 'Open ›'}</button>` : ''}</div>
           ${W.open[it.id] ? `<div class="small wfhow">${esc(it.how)}</div>` : ''}</li>`;
 }
@@ -224,13 +237,13 @@ export function workflowHTML() {
       <ul class="wflist">${listHTML(items, r)}</ul>
       ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
   }
-  if (owner) {
-    const team = Object.keys(ROLES).flatMap(rr => peopleIn(rr).map(p => ({ p, rr, s: stats(rr, p.id === X.me() ? W.done : (W.team[p.id] || {})) })));
-    h += `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 Team workflows</h3><div class="row" style="gap:6px"><button class="btn sm" type="button" id="wfWho">Who does which</button><button class="btn sm" type="button" id="wfEdit2">Edit the lists</button></div></div>
+  if (owner || (X.seesTeam && X.seesTeam())) {
+    const team = Object.keys(ROLES).filter(rr => owner || ['office', 'ops'].includes(rr)).flatMap(rr => peopleIn(rr).map(p => ({ p, rr, s: stats(rr, p.id === X.me() ? W.done : (W.team[p.id] || {})) })));
+    h += `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 Team workflows</h3>${owner ? '<div class="row" style="gap:6px"><button class="btn sm" type="button" id="wfWho">Who does which</button><button class="btn sm" type="button" id="wfEdit2">Edit the lists</button></div>' : ''}</div>${owner ? '' : '<p class="small muted" style="margin:4px 0 0">So you can see each other’s routine and timing. Tap a name to see their whole list; ➜ shows where one person’s task starts the other’s.</p>'}
       ${team.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Person</th><th>Today</th><th>This week</th><th>This month</th><th>Overdue</th></tr></thead><tbody>${team.map(({ p, rr, s }) => { const d = p.id === X.me() ? W.done : (W.team[p.id] || {}), f = fn => { const n = s.L.filter(fn); return n.length ? `${n.filter(it => isDone(it, d)).length}/${n.length}` : '–'; };
         return `<tr><td><button class="link" type="button" data-wfx="${p.id}" style="text-align:left;padding-left:0"><b>${W.exp[p.id] ? '▾' : '▸'} ${esc(p.name)}</b></button><div class="small muted">${esc(ROLES[rr])}</div></td><td>${f(GROUPS[0][2])}</td><td>${f(GROUPS[1][2])}</td><td>${f(GROUPS[3][2])}</td><td class="small">${s.over.length ? s.over.map(it => `<div style="color:#b91c1c">${esc(it.t)}</div>`).join('') : '<span class="tag green">none</span>'}</td></tr>
           ${W.exp[p.id] ? `<tr><td colspan="5" style="background:var(--soft,#f6f8f7)">${rr === 'ops' && closeouts().length ? `<p class="small" style="margin:2px 0 6px"><b>🚚 Dispatches to close out:</b> ${closeouts().map(e => `${esc(e.name)}${e.active ? ' (still running)' : e.missed.length ? ` (${e.missed.length} not visited)` : ''}`).join(' · ')}</p>` : ''}${GROUPS.map(([, l, fn]) => { const n = s.L.filter(fn); return n.length ? `<div class="small" style="margin:4px 0"><b>${l}:</b> ${n.map(it => { const dn = isDone(it, d), lt = late(it, d); return `<span style="white-space:nowrap;margin-right:10px;${lt ? 'color:#b91c1c' : dn ? 'color:#1e7b45' : ''}">${dn ? '✓' : lt ? '!' : '○'} ${esc(it.t)}</span>`; }).join('')}</div>` : ''; }).join('')}</td></tr>` : ''}`; }).join('')}</tbody></table></div>` : '<p class="small muted" style="margin:6px 0 0">No one has a workflow yet. Tap “Who does which”.</p>'}
-      <p class="small muted" style="margin:6px 0 0">While they learn, they tick each item themselves${cfg().auto ? '' : ' (the app only shows a hint)'}. ${cfg().auto ? 'Items the app can see done tick themselves.' : 'Once they’re in the habit, switch on auto-ticking under “Edit the lists”.'}</p></div>`;
+      ${owner ? `<p class="small muted" style="margin:6px 0 0">While they learn, they tick each item themselves${cfg().auto ? '' : ' (the app only shows a hint)'}. ${cfg().auto ? 'Items the app can see done tick themselves.' : 'Once they’re in the habit, switch on auto-ticking under “Edit the lists”.'}</p>` : ''}</div>`;
   }
   return h;
 }
