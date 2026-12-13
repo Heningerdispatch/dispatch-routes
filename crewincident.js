@@ -136,7 +136,8 @@ export function crewIncident(ctx) {
         attach: F.photos.length ? ['Photos'] : [], invSig: [{ name: me.name || '', sig: F.sig || '' }], prepSig: F.sig || '' };
       const title = [tl[0], where].filter(Boolean).join(' · ');
       if (JSON.stringify(data).length > 900000) { b.disabled = false; b.textContent = 'Send to the office'; return toast('Too big to send: remove a photo or two', 'bad'); }
-      try { await ctx.backend.set('sforms/' + ctx.backend.newId('sforms'), { type: 'incident', data, title, by: ctx.me(), byName: me.name || '', at: Date.now(), upd: Date.now() });
+      try { const iid = ctx.backend.newId('sforms'), rec = { type: 'incident', data, title, by: ctx.me(), byName: me.name || '', at: Date.now(), upd: Date.now() }; await ctx.backend.set('sforms/' + iid, rec);
+        if (ctx.onSent) ctx.onSent({ id: iid, ...rec });
         ov.innerHTML = `<div class="wrap" style="padding-top:30px"><div class="card" style="text-align:center"><div style="font-size:2.6rem">✅</div><h2>Sent to the office</h2><p>Thanks${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}. The office will follow up with you.${F.types.includes('injury') ? ' Get first aid or medical help if you need it.' : ''}</p><button class="btn primary" type="button" data-x>Done</button></div></div>`;
         $('[data-x]', ov).onclick = close;
       } catch (err) { toast(errText(err), 'bad'); b.disabled = false; b.textContent = 'Send to the office'; }

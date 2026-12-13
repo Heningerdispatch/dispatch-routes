@@ -24,7 +24,7 @@ registerSW(); appLook('office'); appSwitch(document.getElementById('crewBtn'), '
 import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K, periodOf, payAnchor } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
-import { onbFacts } from './safetyforms.js';
+import { onbFacts, printSfRec, openSfRec } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { poBackHTML, wirePoBack, newPOForm } from './purchasing.js';
@@ -40,6 +40,7 @@ import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { initEstimates } from './estimates.js';
 import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
+import { initIncidents, incidentsHTML, wireIncidents, notifyIncident } from './incidents.js';
 import { contractsView, setContractsView, contractInvState, fuelAvgOf, oneOffReady, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
@@ -125,9 +126,10 @@ function start() {
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); } });
   S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
-  initMyDay({ isOwner: () => isOwner(meP()), alerts: () => (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
+  initMyDay({ isOwner: () => isOwner(meP()), alerts: () => incidentsHTML() + (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireIncidents(r); wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal, workflow: workflowHTML, wireWorkflow });
   initWorkflow(wfCtx());
+  initIncidents({ backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, tab: () => S.tab, draw, isOwner: () => isOwner(meP()), safetyLive: () => !!launchedOf(S.gmeta).sforms, canSafety: () => modOk('sforms'), printRec: printSfRec, openRec: openSfRec });
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
@@ -168,7 +170,7 @@ function start() {
   // Onboarding holds HR items (contacts, property, payroll deductions): only people with Admin access see it inside Safety.
   Object.defineProperty(sctx, 'onb', { get: () => modOk('admin') ? onbApi : null, configurable: true });
   sctx.planNote = planNote; sctx.planStats = planStats; sctx.planCopies = auditCopies;
-  sctx.safetyMeta = safetyMeta; sctx.safetyLive = () => !!launchedOf(S.gmeta).sforms; initSafety(sctx); initDocs(sctx); initCtl(sctx); initAudit(sctx); initOnboard(sctx); initPlan(sctx);
+  sctx.safetyMeta = safetyMeta; sctx.safetyLive = () => !!launchedOf(S.gmeta).sforms; sctx.incidentNew = rec => notifyIncident({ people: () => S.people, me: () => S.me, safetyLive: sctx.safetyLive }, rec); initSafety(sctx); initDocs(sctx); initCtl(sctx); initAudit(sctx); initOnboard(sctx); initPlan(sctx);
   setInterval(() => { if (S.tab === 'dash' || S.tab.startsWith('time')) draw(); }, 60000);
 }
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));

@@ -390,7 +390,7 @@ function wireEditor(p) {
     const rec = D.id ? { data: d, title, ask, askAt, upd: now, updBy: X.me() } : { type: def.id, data: d, title, ask, askAt, by: X.me(), byName: meName(), at: now, upd: now };
     const size = JSON.stringify(rec).length; if (size > 900000) return toast('Too big to save: remove a photo or two', 'bad');
     const id = D.id || X.backend.newId('sforms');
-    try { await X.backend.set('sforms/' + id, rec, { merge: true }); toast('Saved'); const full = { ...(D.rec || {}), ...rec, id }; if (andPrint) printRec(full); leave(); } catch (e) { toast(errText(e), 'bad'); }
+    try { await X.backend.set('sforms/' + id, rec, { merge: true }); toast('Saved'); if (!D.id && def.id === 'incident' && X.incidentNew) X.incidentNew({ id, ...rec }); const full = { ...(D.rec || {}), ...rec, id }; if (andPrint) printRec(full); leave(); } catch (e) { toast(errText(e), 'bad'); }
   }
 }
 function addPhotos(input) {
@@ -422,6 +422,9 @@ const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#1420
   .sig img{height:42px}.sk img{max-height:220px;max-width:100%;border:1px solid #dde3e8}.ph img{height:150px;margin:0 6px 6px 0;border:1px solid #dde3e8}
   .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}.opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px}.opts.c2{display:grid;grid-template-columns:1fr 1fr}
   .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;   // margin 0 hides the browser's own date/time and web address on the printout
+// For the My Day incident card: open a report in Safety forms, or print it (anyone in management, even without Safety).
+export function openSfRec(r) { SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; if (X.go) X.go('sforms'); else X.draw(); }
+export const printSfRec = r => printRec(r);
 function printRec(r, blank = false) {
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.write(recDoc(r, blank)); w.document.close();

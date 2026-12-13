@@ -8,6 +8,7 @@ import {
 } from './common.js';
 import { startClock, stopClock, periodOf, payAnchor } from './timeclock.js';
 import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
+import { notifyIncident } from './incidents.js';
 import { startCrewSign } from './safetyforms.js';
 import { startCrewDocs } from './safetydocs.js';
 import { startCrewQuiz } from './quiz.js';
@@ -1057,7 +1058,7 @@ $('#menuBtn').onclick = () => {
     if (m === 'route') { preview = null; lsSet(PICK, null); lsSet(HOME, null); render(); }
     if (m === 'crew') { lsSet(crewKey(), null); render(); }
     if (m === 'tickets') recentTickets();
-    if (m === 'incident') crewIncident({ backend, me: myId, people: () => S.people, sites: () => S.sites || {} });
+    if (m === 'incident') crewIncident(incCtx());
     if (m === 'install' && installEvt) { installEvt.prompt(); installEvt = null; }
     if (m === 'out') { preview = null; backend.signOut(); }
   });
@@ -1066,7 +1067,9 @@ $('#menuBtn').onclick = () => {
 $('#menuClose').onclick = () => $('#menu').close();
 $('#poBtn').onclick = () => crewPOs();
 $('#eqBtn').onclick = () => equipMenu();
-$('#incBtn').onclick = () => crewIncident({ backend, me: myId, people: () => S.people, sites: () => S.sites || {} });
+$('#incBtn').onclick = () => crewIncident(incCtx());
+// After a crew incident report: tell all of management (held until Safety is launched).
+function incCtx() { return { backend, me: myId, people: () => S.people, sites: () => S.sites || {}, onSent: rec => notifyIncident({ people: () => S.people, me: myId, safetyLive: () => !!launchedOf(S.gmeta).sforms }, rec) }; }
 // Same as the menu items, as buttons on the route screen so crews can find them.
 document.addEventListener('click', e => {
   const t = e.target.closest && e.target.closest('#swRoute, #swCrew'); if (!t) return;
