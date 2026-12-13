@@ -887,3 +887,9 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 /* Contracts list: compact rows */
 .t.ctt td, .t.ctt th { padding: 6px 8px; vertical-align: top } .t.ctt td.ctname { min-width: 190px }
 .t.ctt td.ctnote { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+
+/* Credit cards: statement history month rows, and the My Day alert for a new statement */
+.t tr.cchist td{background:var(--soft,#f3f5f2);border-top:2px solid var(--line)}
+.ccnew{border-left:4px solid #b8323a}
+.ccnrow{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0;margin-top:6px}
+@media (max-width:600px){.ccnrow{flex-direction:column;align-items:flex-start}}

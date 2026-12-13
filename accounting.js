@@ -10,7 +10,7 @@ import { PO_CATS, JOB_CATS, catOpts, allPOs, poTotals, payTxt, poCards, poCanBoo
 import { loadPdfjs } from './safetydocs.js';
 
 let X = null;
-const A = { set: {}, stmts: [], sub: 'cc', sel: null, f: 'all' };
+const A = { set: {}, stmts: [], sub: 'cc', sel: null, f: 'all', yr: '', card: '' };
 const money = n => (n < 0 ? '-$' : '$') + Math.abs(Math.round((n || 0) * 100) / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const r2 = n => Math.round((+n || 0) * 100) / 100;
 const nid = () => Math.random().toString(36).slice(2, 9);
@@ -21,7 +21,7 @@ const ymd = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(
 
 export function initAcct(ctx) {
   X = ctx;
-  ctx.unsubs.push(ctx.backend.watchList('acct', [], ds => { A.set = ds.find(d => d.id === 'settings') || {}; A.stmts = ds.filter(d => /^stmt-/.test(d.id)).sort((a, b) => (b.to || '').localeCompare(a.to || '')); if (ctx.tab() === 'poacct' && !A.typing) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watchList('acct', [], ds => { A.set = ds.find(d => d.id === 'settings') || {}; A.stmts = ds.filter(d => /^stmt-/.test(d.id)).sort((a, b) => (b.to || '').localeCompare(a.to || '')); if ((ctx.tab() === 'poacct' && !A.typing) || ctx.tab() === 'my') ctx.draw(); }, () => {}));
 }
 const glList = () => A.set.gl || [];
 // Who codes lines can only pick 5000s (cost of goods sold) and 6000s (expenses): no assets, liabilities or revenue.
@@ -43,6 +43,7 @@ const setPage = p => { p.innerHTML = `<div class="card"><button class="btn sm" t
   $('#acSetBack', p).onclick = () => { A.setOpen = false; X.draw(); }; settings($('#acB', p)); };
 export const acctCounts = () => ({ code: codeList().filter(p => !p.back).length, bills: billsList().length });
 export function acctTab(p) {
+  if (X.cardsOk && !X.cardsOk()) { p.innerHTML = '<div class="card"><h2 style="margin-top:0">Credit cards</h2><p>Only the Owner, CFO and Office Manager can see credit card statements.</p></div>'; return; }
   if (noBooks(p)) return; if (A.setOpen) return setPage(p);
   if (A.sel && A.stmts.find(s => s.id === A.sel)) return review(p, A.stmts.find(s => s.id === A.sel));
   p.innerHTML = head('Credit cards', 'Upload card statements, check the coding and make the QuickBooks import file. Lines matched to a coded PO take its GL account, GST and job code.') + '<div id="acB"></div>';
@@ -54,15 +55,42 @@ export function billsTab(p) {
 }
 
 /* ---------- Statements list + upload ---------- */
+// Statement history: one row per card per month, newest first, with year and card filters. New = not opened (or Got it) by you yet, the uploader included, as their own reminder.
+const isNew = st => st.status !== 'exported' && !(st.seenBy || []).includes(X.me()) && (st.at || 0) > Date.now() - 60 * DAY;
+const monOf = st => (st.to || st.from || ymd(st.at || Date.now())).slice(0, 7);
 function stmtList(B) {
+  const yrs = [...new Set(A.stmts.map(st => monOf(st).slice(0, 4)))].sort().reverse(), cards = [...new Set(A.stmts.map(st => st.cardName || 'Card'))].sort();
+  const L = A.stmts.filter(st => (!A.yr || monOf(st).startsWith(A.yr)) && (!A.card || (st.cardName || 'Card') === A.card));
+  const groups = []; L.forEach(st => { const m = monOf(st); let g = groups.find(x => x.m === m); if (!g) groups.push(g = { m, l: [] }); g.l.push(st); });
+  const mLab = m => new Date(m + '-15T12:00').toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
+  const row = st => { const L = st.lines || [], ch = L.reduce((a, l) => a + (+l.amt || 0), 0), ok = L.filter(l => l.ok).length, po = L.filter(l => l.poId).length;
+    return `<tr><td><button class="link" type="button" data-st="${st.id}"><b>${esc(st.cardName || 'Card')}</b></button>${isNew(st) ? ' <span class="tag red">New</span>' : ''}</td><td>${esc(dS(st.from))} – ${esc(dS(st.to))}</td><td class="n">${L.length}</td><td class="n">${money(ch)}</td><td><span class="tag ${ok === L.length ? 'green' : 'amber'}">${ok}/${L.length}</span></td><td>${po}</td><td><span class="tag ${st.status === 'exported' ? 'green' : 'amber'}">${st.status === 'exported' ? 'Sent to QuickBooks ' + esc(dS(ymd(st.exportedAt))) : 'Reviewing'}</span></td><td class="small muted">${st.by ? esc(X.pname(st.by).split(' ')[0]) + ' · ' : ''}${st.at ? esc(dS(ymd(st.at))) : ''}</td></tr>`; };
   B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Statements</h3><button class="btn sm primary" type="button" id="ccUp">⬆️ Upload statements</button></div>
-    <p class="small muted">Best: the CSV (spreadsheet) download from your bank’s website for the statement period. A PDF statement also works for most banks: check the lines it finds against the statement.</p>
-    <div class="tscroll"><table class="t"><thead><tr><th>Card</th><th>Period</th><th class="n">Lines</th><th class="n">Charges</th><th>Coded</th><th>PO matched</th><th>Status</th></tr></thead><tbody>
-    ${A.stmts.map(s => { const L = s.lines || [], ch = L.reduce((a, l) => a + (+l.amt || 0), 0), ok = L.filter(l => l.ok).length, po = L.filter(l => l.poId).length;
-      return `<tr><td><button class="link" type="button" data-st="${s.id}"><b>${esc(s.cardName || 'Card')}</b></button></td><td>${esc(dS(s.from))} – ${esc(dS(s.to))}</td><td class="n">${L.length}</td><td class="n">${money(ch)}</td><td><span class="tag ${ok === L.length ? 'green' : 'amber'}">${ok}/${L.length}</span></td><td>${po}</td><td><span class="tag ${s.status === 'exported' ? 'green' : 'amber'}">${s.status === 'exported' ? 'Sent to QuickBooks ' + esc(dS(ymd(s.exportedAt))) : 'Reviewing'}</span></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted">None yet.</td></tr>'}</tbody></table></div></div>`;
+    <p class="small muted">Upload each card’s statement every month: the PDF from RBC, or the CSV from your bank’s website. Every statement is kept here by month, so you can go back to any one.</p>
+    ${A.stmts.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><select id="ccYr" style="width:auto"><option value="">All years</option>${yrs.map(y => `<option ${A.yr === y ? 'selected' : ''}>${y}</option>`).join('')}</select><select id="ccCard" style="width:auto"><option value="">All cards</option>${cards.map(c => `<option ${A.card === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
+    <div class="tscroll"><table class="t"><thead><tr><th>Card</th><th>Period</th><th class="n">Lines</th><th class="n">Charges</th><th>Coded</th><th>PO matched</th><th>Status</th><th>Uploaded</th></tr></thead><tbody>
+    ${groups.map(g => { const tot = g.l.reduce((a, st) => a + (st.lines || []).reduce((x, l) => x + (+l.amt || 0), 0), 0);
+      return `<tr class="cchist"><td colspan="3"><b>${esc(mLab(g.m))}</b> <span class="small muted">· ${g.l.length} statement${g.l.length > 1 ? 's' : ''}</span></td><td class="n"><b>${money(tot)}</b></td><td colspan="4"></td></tr>${g.l.map(row).join('')}`; }).join('') || `<tr><td colspan="8" class="muted">${A.stmts.length ? 'No statements for that year or card.' : 'None yet.'}</td></tr>`}</tbody></table></div></div>`;
   $$('[data-st]', B).forEach(b => b.onclick = () => { A.sel = b.dataset.st; X.draw(); });
   $('#ccUp', B).onclick = upload;
+  if ($('#ccYr', B)) $('#ccYr', B).onchange = e => { A.yr = e.target.value; X.draw(); };
+  if ($('#ccCard', B)) $('#ccCard', B).onchange = e => { A.card = e.target.value; X.draw(); };
 }
+// My Day (Owner, CFO, Office Manager): a new statement, also for whoever uploaded it. Opening it or tapping Got it clears it for you.
+const seen = st => X.backend.set('acct/' + st.id, { seenBy: [...new Set([...(st.seenBy || []), X.me()])] }, { merge: true }).catch(() => {});
+export function acctNewHTML() {
+  const L = A.stmts.filter(isNew); if (!L.length) return '';
+  return `<div class="card ccnew"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">💳 New credit card statement${L.length > 1 ? 's' : ''} <span class="tag red">${L.length}</span></h3>${L.length > 1 ? '<button class="btn sm" type="button" id="ccSeenAll">Got it, all</button>' : ''}</div>
+    ${L.map(st => { const ln = st.lines || [], ch = ln.reduce((a, l) => a + (+l.amt || 0), 0);
+      return `<div class="ccnrow"><div><b>${esc(st.cardName || 'Card')}</b> · ${esc(dS(st.from))} – ${esc(dS(st.to))}<div class="small muted">${ln.length} line${ln.length === 1 ? '' : 's'} · ${money(ch)} · ${ln.filter(l => l.poId).length} matched to a PO · uploaded by ${esc(X.pname(st.by).split(' ')[0] || 'someone')} ${esc(dS(ymd(st.at)))}</div></div>
+        <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" type="button" data-ccseen="${st.id}">Got it</button><button class="btn sm primary" type="button" data-ccopen="${st.id}">Open</button></div></div>`; }).join('')}</div>`;
+}
+export function wireAcctNew(r) {
+  $$('[data-ccopen]', r).forEach(b => b.onclick = () => { A.sel = b.dataset.ccopen; X.go('poacct'); });
+  $$('[data-ccseen]', r).forEach(b => b.onclick = () => { const st = A.stmts.find(x => x.id === b.dataset.ccseen); if (st) { st.seenBy = [...(st.seenBy || []), X.me()]; seen(st); X.draw(); } });
+  const all = $('#ccSeenAll', r); if (all) all.onclick = () => { A.stmts.filter(isNew).forEach(st => { seen(st); st.seenBy = [...(st.seenBy || []), X.me()]; }); X.draw(); };
+}
+
 function upload() {
   const cards = poCards();
   X.dialog('Upload credit card statements', `<label>Files: the PDF statements (pick all the cards at once), or a CSV from the bank<input type="file" id="upFile" accept=".csv,text/csv,application/pdf,.pdf" multiple></label>
@@ -95,7 +123,7 @@ async function cardFor(last4, holder) {
 }
 async function create(cid, c, from, to, file, lines, quiet) {
   const ds = lines.map(l => l.date).filter(Boolean).sort();
-  const s = { card: cid, cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : 'Credit card', from: from || ds[0] || '', to: to || ds[ds.length - 1] || '', file, status: 'review', at: Date.now(), by: X.me(),
+  const s = { card: cid, cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : 'Credit card', from: from || ds[0] || '', to: to || ds[ds.length - 1] || '', file, status: 'review', at: Date.now(), by: X.me(), seenBy: [],
     lines: lines.map(l => ({ id: nid(), date: l.date, desc: l.desc, payee: payeeOf(l.desc), amt: r2(l.amt), gl: '', gst: '', job: '', memo: '', poId: '', ok: false })) };
   autoFill(s, false);
   const id = 'stmt-' + nid(); await X.backend.set('acct/' + id, s); A.stmts = [{ id, ...s }, ...A.stmts]; if (!quiet) { A.sel = id; X.draw(); toast(`${s.lines.length} lines read`); }
@@ -213,7 +241,16 @@ let saveT = null;
 function saveStmt(s, now) { clearTimeout(saveT); const go = async () => { try { const { id, ...rest } = s; await X.backend.set('acct/' + s.id, rest); } catch (e) { toast(errText(e), 'bad'); } finally { A.typing = false; } }; if (now) go(); else saveT = setTimeout(go, 600); }
 let pend = {};
 const learn = (l, batch) => { const k = (l.payee || '').toLowerCase(); if (!k || !l.gl || (A.set.vendGl || {})[k] === l.gl) return; if (batch) pend[k] = l.gl; else saveSet({ vendGl: { ...(A.set.vendGl || {}), [k]: l.gl } }); };
+// Card POs dated in this statement's period (a few days either side) that no line on any statement is matched to.
+function missingPOs(s) {
+  if (!s.from || !s.to) return [];
+  const used = new Set(A.stmts.flatMap(x => (x.lines || []).map(l => l.poId).filter(Boolean))), lo = addDays(s.from, -3), hi = addDays(s.to, 3);
+  return cardPOs(s).filter(p => !used.has(p.id) && ymd(p.at) >= lo && ymd(p.at) <= hi).sort((a, b) => a.at - b.at);
+}
+const addDays = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d.getTime()); };
 function review(p, s) {
+  // Opening it clears the alert for others; the uploader keeps theirs until Got it or it's sent to QuickBooks.
+  if (s.by !== X.me() && !(s.seenBy || []).includes(X.me())) { s.seenBy = [...(s.seenBy || []), X.me()]; seen(s); }
   const L = s.lines || [], codes = jobCodes(), ok = L.filter(l => l.ok).length, ex = s.status === 'exported';
   const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok : A.f === 'nogl' ? !l.gl : A.f === 'nopo' ? !l.poId : true));
   const tot = L.reduce((a, l) => a + l.amt, 0), gstT = r2(L.reduce((a, l) => a + (+l.gst || 0), 0));
@@ -237,6 +274,7 @@ function review(p, s) {
         <label class="ccj">Job code<select data-lf="${l.id}|job"><option value="">–</option>${codes.map(c => `<option value="${esc(c.jobCode)}" ${l.job === c.jobCode ? 'selected' : ''}>${esc(c.jobCode)}</option>`).join('')}${l.job && !codes.some(c => c.jobCode === l.job) ? `<option selected>${esc(l.job)}</option>` : ''}</select></label>
         <label class="cco"><span>PO${po ? ` · <button class="link small" type="button" data-opo="${po.id}" style="display:inline;min-height:0;padding:0">open</button>` : ''}</span><select data-lf="${l.id}|poId"><option value="">${sg.length ? `${sg.length} possible…` : 'None'}</option>${(po && !sg.some(x => x.p.id === po.id) ? [{ p: po, score: 0 }] : []).concat(sg).map(({ p: x, score }) => `<option value="${x.id}" ${l.poId === x.id ? 'selected' : ''}>${score >= 3 ? '★ ' : ''}${esc(x.no)} · ${esc(x.vendor)} · ${money(finalAmt(x))}</option>`).join('')}</select></label>
         <label class="ccm">Memo<input data-lf="${l.id}|memo" value="${esc(l.memo || '')}"></label></div></div>`; }).join('') || '<p class="muted" style="padding:12px">No lines.</p>'}
+    ${(() => { const mp = missingPOs(s); return mp.length ? `<div class="banner warn" style="margin:8px 12px"><b>${mp.length} card PO${mp.length > 1 ? 's' : ''} from this period ${mp.length > 1 ? 'aren’t' : 'isn’t'} matched to a charge.</b> Pick ${mp.length > 1 ? 'them' : 'it'} in a line’s PO box, or check if the charge is on another card or next month’s statement.<ul class="tclist" style="margin:4px 0 0">${mp.map(po => `<li><button class="link small" type="button" data-opo="${po.id}" style="display:inline;min-height:0;padding:0">${esc(po.no)}</button> · ${esc(dS(ymd(po.at)))} · ${esc(po.vendor || '')} · ${money(finalAmt(po))}</li>`).join('')}</ul></div>` : ''; })()}
     <div class="cctot"><b>Totals (all lines)</b><span>Amount <b>${money(tot)}</b></span><span>GST <b>${money(gstT)}</b></span><span class="muted">Before GST ${money(tot - gstT)}</span></div>
     <p class="small muted" style="margin:0;padding:8px 12px">★ = same amount and date as a PO paid by card. Matching fills in the GL from the PO’s category, the job code and a memo. GL accounts marked ✨ are the app’s guess (from what you coded for that payee before, the PO, or the merchant type): change it if it’s wrong, then tick Reviewed and it’s saved and remembered for that payee next time. GST is worked out as 5/105 of each charge (none on interest, card fees and insurance); type over it to adjust (0 for no GST) and it stays as you set it. Payments and credits show as negative amounts.</p></div>`;
   const upd = (id, k, v, now) => { const l = L.find(x => x.id === id); if (!l) return; l[k] = v;
