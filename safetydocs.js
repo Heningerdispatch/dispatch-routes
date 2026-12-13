@@ -71,8 +71,10 @@ const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
 export const certsDue = () => D.list.filter(d => d.cat === 'Company certificates' && d.expires && d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.expires.localeCompare(b.expires));
 const isImg = d => /^image\//.test(d.ftype || '');
 const isCrew = p => !!p && (['crew', 'shop', 'mech'].includes(p.group) || (!p.group && p.role !== 'admin'));
-const mustSign = (d, p) => !!p && p.active !== false && (!d.ctl || d.ctl.status !== 'retired') && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pick' && (d.pids || []).includes(p.id)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
-const canSee = (d, p) => !OFFICE_ONLY(d.cat) && !(d.ctl && d.ctl.status === 'retired') && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
+const mustSign = (d, p) => !!p && p.active !== false && (!d.ctl || d.ctl.status !== 'retired') && !unpublished(d) && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pick' && (d.pids || []).includes(p.id)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
+// Documents split out of the manual stay off the crew app until the office publishes them (Document control).
+export const unpublished = d => !!d && !d.pub && ((d.hist || [])[0] || {}).act === 'split';
+const canSee = (d, p) => !OFFICE_ONLY(d.cat) && !(d.ctl && d.ctl.status === 'retired') && !unpublished(d) && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
 const signedBy = (d, pid) => D.sigs.find(s => s.docId === d.id && s.ver === (d.ver || 1) && s.pid === pid);
 export const docTodo = (people) => D.list.filter(d => d.sign && d.sign !== 'none').flatMap(d => people.filter(p => mustSign(d, p) && !signedBy(d, p.id)).map(p => ({ d, p })));
 

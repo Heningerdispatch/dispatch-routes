@@ -902,3 +902,16 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 /* Jobs → Clean up */
 .ooiss{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:3px}
 .ccbar{height:6px;background:var(--line);border-radius:4px;overflow:hidden;width:220px;margin-top:4px}.ccbar span{display:block;height:100%;background:#1e7b45}
+
+/* Estimates */
+.ee-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px;margin-top:8px}.ee-grid label{font-size:.85rem;display:flex;flex-direction:column;gap:3px}
+.eet td input{min-width:0}.eet td:first-child input{min-width:220px}
+.tkbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;background:var(--panel);border-bottom:1px solid var(--line)}.tkmodes{display:inline-flex;gap:4px}
+.tklist{padding:6px 10px;background:var(--panel);border-top:1px solid var(--line);max-height:80px;overflow:auto}
+.leaflet-tooltip.tktip{background:rgba(0,0,0,.65);color:#fff;border:0;font-weight:700;box-shadow:none}
+
+/* My Day workflow */
+.wflist{list-style:none;margin:0;padding:0}.wflist li{display:flex;flex-wrap:wrap;align-items:flex-start;gap:6px;border-top:1px solid var(--line);padding:7px 0}
+.wflist li.done .wfck b{text-decoration:line-through;opacity:.6}.wfck{display:flex;gap:8px;align-items:flex-start;flex:1 1 260px;cursor:pointer}.wfck input{width:20px;height:20px;margin:1px 0 0;flex:0 0 auto}
+.wfact{display:flex;gap:6px;align-items:center}.wfhow{flex-basis:100%;background:var(--soft,#f3f5f2);border-radius:8px;padding:6px 10px;margin-left:28px}
+.wfedit{border-top:1px solid var(--line);padding:8px 0}.wfedit textarea{margin-top:4px;width:100%}

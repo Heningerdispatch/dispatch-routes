@@ -4,6 +4,7 @@
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras and fuel (holdback is a note only: billed at 100%).
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
 import { $, $$, esc, day, toast, errText, twoTap, slug, docWin } from './common.js';
+import { estView } from './estimates.js';
 import { custView, startClients } from './clients.js';
 import { putFile, fileURL, delFile } from './filestore.js';
 
@@ -93,6 +94,11 @@ const mName = k => { const [y, m] = k.split('-').map(Number); return new Date(y,
 const ymdMs = s => { if (!s) return null; const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d).getTime(); };
 export const contractsFor = siteId => C.list.filter(c => (c.siteIds || []).includes(siteId));
 
+export const contractsView = () => C.view;
+// For My Day workflows: open a part of Contracts & billing, and what the app can see about billing.
+export const setContractsView = (v, f) => { C.view = v; if (v === 'oneoff' && f) O.st = f; };
+export const contractInvState = mk => { const L = C.list.filter(c => ['retainer', 'allin', 'misc'].includes(c.type) && (c.billed || 'start') === 'start' && +c.monthly > 0); return { n: L.length, d: L.filter(c => (c.inv || {})[mk]).length }; };
+export const fuelAvgOf = mk => (C.cfg.fuelAvg || {})[mk];
 export function startContracts(ctx) {
   CX = ctx; C.unsubs.forEach(u => u()); C.unsubs = [];
   if (!C.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); C.month = mKey(d); }
@@ -124,11 +130,12 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Contract billing')}${tb('mend', 'Month-end billing')}${tb('rep', '📈 Reports')}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Contract billing')}${tb('est', '📐 Estimates')}${tb('mend', 'Month-end billing')}${tb('rep', '📈 Reports')}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
   if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
   if (C.view === 'mend') return mendView($('#cvBody', p));
+  if (C.view === 'est') return estView($('#cvBody', p));
   if (C.view === 'rep') return repView($('#cvBody', p));
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
   if (C.view === 'dash') return dashView($('#cvBody', p), p);

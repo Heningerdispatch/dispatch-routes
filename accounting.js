@@ -41,6 +41,7 @@ const head = (title, sub, right = '') => `<div class="card"><div class="row" sty
 const wireHead = p => { const b = $('[data-acset]', p); if (b) b.onclick = () => { A.setOpen = true; X.draw(); }; };
 const setPage = p => { p.innerHTML = `<div class="card"><button class="btn sm" type="button" id="acSetBack">‹ Back</button><h2 style="margin:8px 0 0">Accounting settings</h2><p class="small muted" style="margin:2px 0 0">Used by Coding review, Credit cards and Bills.</p></div><div id="acB"></div>`;
   $('#acSetBack', p).onclick = () => { A.setOpen = false; X.draw(); }; settings($('#acB', p)); };
+export const lastStmtAt = () => Math.max(0, ...A.stmts.map(s => s.at || 0));
 export const acctCounts = () => ({ code: codeList().filter(p => !p.back).length, bills: billsList().length });
 export function acctTab(p) {
   if (X.cardsOk && !X.cardsOk()) { p.innerHTML = '<div class="card"><h2 style="margin-top:0">Credit cards</h2><p>Only the Owner, CFO and Office Manager can see credit card statements.</p></div>'; return; }

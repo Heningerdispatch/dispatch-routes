@@ -322,6 +322,8 @@ service cloud.firestore {
     // One-off jobs (quotes and extra work outside the monthly contracts): office only.
     // Customer profiles: contacts, client-list properties and notes (Sales & Invoicing).
     match /clients/{id} { allow read, write: if isAdmin(); }
+    // Estimates and their rates, markups and assembly library (estimates/_settings): office only.
+    match /estimates/{id} { allow read, write: if isAdmin(); }
     match /oneoffs/{id} {
       allow read, write: if isAdmin();
     }

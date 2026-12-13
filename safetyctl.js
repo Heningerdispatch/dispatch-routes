@@ -13,7 +13,7 @@
 //                                    { type: 'act', t, src, rec (a recommendation to the employer), owner, due, st, resp: { text, date, by }, meet, by, at, done }
 import { $, $$, esc, toast, errText } from './common.js';
 import { putFile, getFileBlob } from './filestore.js';
-import { docsAll, sigsAll, openViewer, DOC_CATS } from './safetydocs.js';
+import { docsAll, sigsAll, openViewer, DOC_CATS, unpublished } from './safetydocs.js';
 import { sendTo } from './messages.js';
 import { header, printDoc } from './printkit.js';
 
@@ -25,6 +25,9 @@ const addMon = (k, n) => { const d = new Date(k + 'T12:00'); d.setMonth(d.getMon
 const pname = id => (X.people().find(p => p.id === id) || {}).name || '';
 const nid = () => Math.random().toString(36).slice(2, 10);
 const active = () => X.people().filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+// Until Safety is launched (Admin → Groups & access) nothing here reaches anyone: no notices, no read & sign, no posted minutes,
+// split documents stay off the crew app, and documents crews can already see can't get a new PDF.
+const held = () => !(X.safetyLive && X.safetyLive());
 const isCrew = p => !!p && (['crew', 'shop', 'mech'].includes(p.group) || (!p.group && p.role !== 'admin'));
 
 export function initCtl(ctx) {
@@ -50,7 +53,7 @@ async function addHist(d, entry, patch = {}) {
   await X.backend.set('sdocs/' + d.id, data, { merge: true }); Object.assign(d, data); return h;
 }
 
-const ACT = { split: 'Split out of the manual', add: 'Added', review: 'Reviewed: no changes', revise: 'Revised', retire: 'Retired', restore: 'Back in use' };
+const ACT = { publish: 'Put on the crew app', split: 'Split out of the manual', add: 'Added', review: 'Reviewed: no changes', revise: 'Revised', retire: 'Retired', restore: 'Back in use' };
 const WHY = ['Annual review', 'Incident or investigation finding', 'Inspection or audit finding', 'Legislation or code change', 'New equipment, task or process', 'Worker or H&S committee feedback', 'Manufacturer update (SDS)', 'Other'];
 
 export function ctlTab(p) {
@@ -67,7 +70,8 @@ export function ctlTab(p) {
       <p class="small muted" style="margin:2px 0 0">Every policy, SOP, SWP, hazard assessment and form as its own document: version, effective date, yearly review and a full record of every review and change, for the COR audit.</p></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="dcReg">🖨 Document register</button><button class="btn sm" type="button" id="dcLog">🖨 Review & change log</button></div></div>
     <div class="sdtiles" style="margin-top:10px"><button type="button" class="sdtile blue" data-dcf="all"><b>${L0.filter(d => statusOf(d) !== 'retired').length}</b><span>Controlled documents</span></button><button type="button" class="sdtile ${n('over') ? 'red' : 'green'}" data-dcf="over"><b>${n('over')}</b><span>Review overdue</span></button><button type="button" class="sdtile ${n('soon') ? 'amber' : ''}" data-dcf="soon"><b>${n('soon')}</b><span>Review due in 60 days</span></button><button type="button" class="sdtile" data-dcf="changed"><b>${changed}</b><span>Changed in the last 12 months</span></button><div class="sdtile ${sigOut ? 'amber' : ''}"><b>${sigOut}</b><span>Read & sign still to do</span></div></div>
-    ${manual && todo.length ? `<div class="banner info" style="margin-top:10px"><b>📑 Split “${esc(manual.title)}” into ${todo.length} separate documents</b><div class="small">Each policy, SOP, SWP, hazard assessment, emergency procedure and form becomes its own PDF: crews and office open just that one, and each gets its own version, review date and history. The full manual stays as it is.</div><button class="btn primary" type="button" id="dcSplit" style="margin-top:6px">Split the manual</button></div>` : ''}
+    ${(() => { const up = L0.filter(unpublished); return held() || up.length ? `<div class="banner ${held() ? 'warn' : 'info'}" style="margin-top:10px">${held() ? '<b>🔒 On hold for your review.</b> Nothing here is sent to anyone until you launch Safety: no notices, no read and sign, no posted minutes. ' : ''}${up.length ? `${up.length} document${up.length > 1 ? 's' : ''} split from the manual ${up.length > 1 ? 'are' : 'is'} not on the crew app yet. <button class="btn sm" type="button" id="dcPub" style="margin-left:6px">Publish ${up.length} to the crew app</button>` : ''}</div>` : ''; })()}
+    ${manual && todo.length ? `<div class="banner info" style="margin-top:10px"><b>📑 Split “${esc(manual.title)}” into ${todo.length} separate documents</b><div class="small">Each policy, SOP, SWP, hazard assessment, emergency procedure and form becomes its own PDF: crews and office open just that one, and each gets its own version, review date and history. The full manual stays as it is. The new documents stay off the crew app until you publish them.</div><button class="btn primary" type="button" id="dcSplit" style="margin-top:6px">Split the manual</button></div>` : ''}
   </div>
   <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
       <select id="dcCat" style="width:auto"><option value="">All kinds</option>${cats.map(c => `<option ${K.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
@@ -101,6 +105,8 @@ export function ctlTab(p) {
   $('#dcReg', p).onclick = () => printRegister(L0);
   $('#dcLog', p).onclick = () => printLog(L0);
   const sp = $('#dcSplit', p); if (sp) sp.onclick = () => splitManual(manual, todo, redo);
+  const pb = $('#dcPub', p); if (pb) { let arm = false; pb.onclick = async () => { if (!arm) { arm = true; pb.textContent = 'Tap again: crews will see them'; return; }
+    pb.disabled = true; let ok = 0; for (const d of L0.filter(unpublished)) { try { await addHist(d, { act: 'publish', date: today(), note: 'Put on the crew app' }, { pub: true }); ok++; } catch (e) { toast(errText(e), 'bad'); break; } } toast(`${ok} published to the crew app`); redo(); }; }
 }
 
 /* Read & sign: who has to sign which version (the same rules as Documents, plus 'pick' = chosen people). */
@@ -127,23 +133,24 @@ function reviewForm(ds, done) {
 }
 
 function reviseForm(d, done) {
-  let file = null;
+  let file = null; const hold = held(), live = !unpublished(d);
   const dd = X.dialog(`Revise: ${d.title}`, `<p class="small muted" style="margin-top:0">Now v${d.ver || 1}. Saving makes it <b>v${(d.ver || 1) + 1}</b> and keeps a record of what changed, why and who changed it.</p>
     <label class="f" for="cvW">What changed</label><textarea id="cvW" rows="3" placeholder="e.g. Added the 3-point contact rule for getting on and off the loader; new PPE list"></textarea>
     <div class="two"><div><label class="f" for="cvY">Why</label><select id="cvY">${WHY.map(x => `<option>${esc(x)}</option>`).join('')}</select></div><div><label class="f" for="cvE">Effective date</label><input id="cvE" type="date" value="${today()}"></div></div>
-    <label class="f" for="cvF">The updated PDF</label><input id="cvF" type="file" accept="application/pdf,.pdf">
-    <p class="small muted" style="margin:2px 0 6px">Upload it so crews and office open the new version. Without it, only the change is recorded.</p>
+    ${hold && live ? '<p class="small" style="color:#9a4a00;margin:8px 0">🔒 Crews can already see this document, so a new PDF can’t go in until Safety is launched. You can still record the change.</p>' : `<label class="f" for="cvF">The updated PDF</label><input id="cvF" type="file" accept="application/pdf,.pdf">
+    <p class="small muted" style="margin:2px 0 6px">Upload it so ${hold ? 'office opens' : 'crews and office open'} the new version. Without it, only the change is recorded.</p>`}
     <label class="f" for="cvO">Document owner</label><select id="cvO"><option value="">–</option>${active().filter(x => x.role === 'admin' || !isCrew(x)).map(x => `<option value="${x.id}" ${(d.ctl || {}).owner === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
-    <h3 style="margin:12px 0 4px">Tell people</h3>
+    <div ${hold ? 'hidden' : ''}><h3 style="margin:12px 0 4px">Tell people</h3>
     <select id="cvN"><option value="">Don’t send a notice</option><option value="all">Everyone (crew and office)</option><option value="crew">All crew</option><option value="office">Office staff</option><option value="pick">Pick people…</option></select>
     <div id="cvPW" hidden>${peoplePick('cvP', [])}</div>
     <label class="chk" style="margin-top:6px"><input type="checkbox" id="cvS"> They must read and sign the new version (it shows as “📘 Read and sign” on their HL app until they do)</label>
-    <label class="f" for="cvM">Message</label><textarea id="cvM" rows="3"></textarea>
+    <label class="f" for="cvM">Message</label><textarea id="cvM" rows="3"></textarea></div>
+    ${hold ? '<p class="small muted">🔒 Notices and read and sign are held until Safety is launched.</p>' : ''}
     <div id="cvProg" class="small muted"></div>`,
-    [{ label: statusOf(d) === 'retired' ? 'Put back in use' : 'Retire it', two: 'Tap again', run: async x => { const ret = statusOf(d) !== 'retired'; try { await addHist(d, { act: ret ? 'retire' : 'restore', date: today(), note: $('#cvW').value.trim() }, { ctl: { ...(d.ctl || {}), status: ret ? 'retired' : 'current' }, ...(ret ? { sign: 'none' } : {}) }); x.close(); toast(ret ? 'Retired: it stays in the history' : 'Back in use'); done(); } catch (e) { toast(errText(e), 'bad'); } } },
+    [...(hold && live ? [] : [{ label: statusOf(d) === 'retired' ? 'Put back in use' : 'Retire it', two: 'Tap again', run: async x => { const ret = statusOf(d) !== 'retired'; try { await addHist(d, { act: ret ? 'retire' : 'restore', date: today(), note: $('#cvW').value.trim() }, { ctl: { ...(d.ctl || {}), status: ret ? 'retired' : 'current' }, ...(ret ? { sign: 'none' } : {}) }); x.close(); toast(ret ? 'Retired: it stays in the history' : 'Back in use'); done(); } catch (e) { toast(errText(e), 'bad'); } } }]),
      { label: 'Cancel' }, { label: 'Save revision', cls: 'primary', run: async x => {
       const what = $('#cvW').value.trim(); if (!what) return toast('Say what changed', 'bad');
-      const mode = $('#cvN').value, pids = mode === 'pick' ? picked('cvP') : [], sign = $('#cvS').checked;
+      const mode = hold ? '' : $('#cvN').value, pids = mode === 'pick' ? picked('cvP') : [], sign = !hold && $('#cvS').checked;
       if (mode === 'pick' && !pids.length) return toast('Pick who to tell', 'bad');
       if (sign && !mode) return toast('Pick who must read and sign it', 'bad');
       const btns = $$('#dlgF button'); btns.forEach(b => b.disabled = true);
@@ -162,7 +169,7 @@ function reviseForm(d, done) {
   const msg = () => { $('#cvM').value = `${d.title} has been updated (effective ${dLong($('#cvE').value || today())}).\nWhat changed: ${$('#cvW').value.trim() || '…'}${$('#cvS').checked ? '\nPlease open 📘 Safety in the HL app to read and sign it.' : '\nYou can read it under 📘 Safety in the HL app.'}`; };
   $('#cvN').onchange = () => { $('#cvPW').hidden = $('#cvN').value !== 'pick'; msg(); };
   ['#cvW', '#cvE', '#cvS'].forEach(s => $(s).addEventListener('input', msg)); $('#cvS').onchange = msg; msg();
-  $('#cvF').onchange = e => { file = e.target.files[0] || null; };
+  if ($('#cvF')) $('#cvF').onchange = e => { file = e.target.files[0] || null; };
   return dd;
 }
 
@@ -243,6 +250,7 @@ export function jhscTab(p) {
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn primary" type="button" id="jmNew">+ Meeting</button><button class="btn" type="button" id="jaNew">+ Action or recommendation</button></div></div>
     <div class="sdtiles" style="margin-top:10px"><div class="sdtile ${al.meetDue ? 'red' : 'green'}"><b>${esc(dLong(nextMeet()))}</b><span>Next meeting due (every ${freqM()} months)</span></div><div class="sdtile ${al.over ? 'red' : ''}"><b>${K.acts.filter(actOpen).length}</b><span>Open actions${al.over ? ` · ${al.over} overdue` : ''}</span></div><div class="sdtile ${al.resp ? 'amber' : ''}"><b>${al.resp}</b><span>Recommendations waiting on the company’s answer</span></div><div class="sdtile blue"><b>${K.meets.filter(m => m.date >= `${new Date().getFullYear()}-01-01`).length}</b><span>Meetings this year</span></div></div>
     <p class="small" style="margin:10px 0 0"><b>Members:</b> ${M.length ? M.map(x => `${esc(x.p.name)} <span class="muted">(${esc(x.role)})</span>`).join(' · ') : '<span class="muted">none yet</span>'} · <button class="link small" type="button" id="jmMem">Change in Documents</button> · Meet every <select id="jmF" style="width:auto;display:inline-block">${[1, 2, 3, 6].map(n => `<option value="${n}" ${freqM() === n ? 'selected' : ''}>${n} month${n > 1 ? 's' : ''}</option>`).join('')}</select></p>
+    ${held() ? '<div class="banner warn" style="margin-top:8px"><b>🔒 On hold for your review.</b> Minutes can’t be posted to anyone until you launch Safety.</div>' : ''}
     <p class="small muted" style="margin:4px 0 0">Alberta OHS: a joint committee where there are 20 or more workers, a representative for 5 to 19. Keep minutes, post them where workers can see them, and answer committee recommendations in writing.</p></div>
   <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Actions & recommendations</h3><div class="row" style="gap:6px">${[['open', 'Open'], ['rec', 'Recommendations'], ['done', 'Done'], ['all', 'All']].map(([k, l]) => `<button class="btn sm ${K.jf === k ? 'primary' : ''}" type="button" data-jaf="${k}">${l}</button>`).join('')}</div></div>
     <div class="tscroll"><table class="t"><thead><tr><th>What</th><th>Who</th><th>Due</th><th>Status</th><th>Company response</th><th></th></tr></thead><tbody>
@@ -280,7 +288,7 @@ function meetForm(m, done) {
     ${AGENDA.map(([k, l]) => `<label class="f" for="jmI_${k}">${esc(l)}</label><textarea id="jmI_${k}" rows="${['prev', 'docs'].includes(k) ? 3 : 2}" placeholder="Notes, or “None”">${esc((m.items || {})[k] ?? (isNew ? auto[k] || '' : ''))}</textarea>`).join('')}
     <label class="f" for="jmN">Other notes</label><textarea id="jmN" rows="2">${esc(m.notes || '')}</textarea>
     ${mine.length ? `<p class="small"><b>Actions from this meeting:</b> ${mine.map(a => esc(a.t)).join(' · ')}</p>` : ''}`,
-    [...(!isNew ? [{ label: m.posted ? 'Post again' : '📢 Post the minutes', run: async x => { await saveM(x, true); } }, { label: '+ Action', run: async x => { const id = await saveM(x, false, true); if (id) actForm(null, id, done); } }] : []),
+    [...(!isNew && !held() ? [{ label: m.posted ? 'Post again' : '📢 Post the minutes', run: async x => { await saveM(x, true); } }] : []), ...(!isNew ? [{ label: '+ Action', run: async x => { const id = await saveM(x, false, true); if (id) actForm(null, id, done); } }] : []),
      { label: 'Cancel' }, { label: isNew ? 'Save meeting' : 'Save', cls: 'primary', run: x => saveM(x) }]);
   async function saveM(x, post, keep) {
     const date = $('#jmD').value; if (!date) { toast('Pick the date', 'bad'); return null; }
