@@ -893,3 +893,8 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 .ccnew{border-left:4px solid #b8323a}
 .ccnrow{display:flex;justify-content:space-between;align-items:center;gap:10px;border-top:1px solid var(--line);padding:8px 0;margin-top:6px}
 @media (max-width:600px){.ccnrow{flex-direction:column;align-items:flex-start}}
+
+/* Month-end billing: one collapsible block per site */
+details.mesite{border-top:1px solid var(--line);padding:6px 0}
+details.mesite>summary{cursor:pointer;padding:4px 0;list-style-position:inside}
+details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
