@@ -898,3 +898,7 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 details.mesite{border-top:1px solid var(--line);padding:6px 0}
 details.mesite>summary{cursor:pointer;padding:4px 0;list-style-position:inside}
 details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
+
+/* Jobs → Clean up */
+.ooiss{display:flex;flex-wrap:wrap;gap:3px;margin-bottom:3px}
+.ccbar{height:6px;background:var(--line);border-radius:4px;overflow:hidden;width:220px;margin-top:4px}.ccbar span{display:block;height:100%;background:#1e7b45}

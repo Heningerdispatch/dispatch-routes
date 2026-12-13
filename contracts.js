@@ -203,21 +203,63 @@ function dashView(el, p) {
 
 /* ---------- One-off jobs ---------- */
 const ooBadType = o => !OO_TYPES.includes(o.jobType || '');
+// Clean up: everything wrong with a job (imported from the Job Tracker or not), shortest first. Lost/old quotes closed in clean-up skip the job code rule.
+const OLD_Q = 120 * 864e5;
+function ooIssues(o) {
+  if (o.lost) return [];
+  const out = [], rank = AT_LEAST[o.status] || 0, done = o.status === 'Closed' || o.bill === 'Invoiced - Final';
+  if (!o.status) out.push('No status');
+  if (ooBadType(o)) out.push(o.jobType ? 'Old job type' : 'No job type');
+  if (!String(o.desc || '').trim()) out.push('No description');
+  if (ooNoAddr(o)) out.push('No address or site');
+  if (!o.client) out.push('No client');
+  if (rank >= 2 && !o.jobCode) out.push('No job code');
+  if (o.jobCode && !codeSite(o.jobCode)) out.push('Job code not in Address Book');
+  if ((rank >= 5 || o.bill) && !String(o.terms || '').trim()) out.push('No billing terms');
+  if (o.bill === 'Invoiced - Final' && o.status !== 'Closed') out.push('Invoiced but not closed');
+  if (!done && ['Estimating', 'Quote Sent'].includes(o.status) && o.created && Date.now() - ymdMs(o.created) > OLD_Q) out.push('Old quote: still open?');
+  if (!done && o.status === 'Ready to Invoice' && o.created && Date.now() - ymdMs(o.created) > OLD_Q) out.push('Ready to invoice for months');
+  return out;
+}
+const O_SEL = new Set();
 function oneOffView(el) {
   const q = O.q.trim().toLowerCase(), cnt = st => O.list.filter(o => o.status === st && !(st !== 'Closed' && o.bill === 'Invoiced - Final')).length;
-  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : O.st === 'badtype' ? ooBadType(o) : o.status === O.st))
+  const L = O.list.filter(o => (O.st === 'all' || (O.st === 'open' ? ooOpen(o) : O.st === 'ready' ? ooReady(o) : O.st === 'invoiced' ? !!o.bill : O.st === 'noaddr' ? ooNoAddr(o) : O.st === 'badtype' ? ooBadType(o) : O.st === 'clean' ? ooIssues(o).length > 0 : o.status === O.st))
     && (!O.jt || o.jobType === O.jt) && (!q || [o.name, o.desc, o.jobCode, o.notes, o.terms, ooAddr(o)].join(' ').toLowerCase().includes(q)));
   const jts = [...new Set(O.list.map(o => o.jobType).filter(Boolean))].sort();
   const chip = (k, l, n) => `<button class="btn sm ${O.st === k ? 'primary' : ''}" data-oos="${esc(k)}" type="button">${esc(l)}${n != null ? ` (${n})` : ''}</button>`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Jobs</h2><div class="row" style="gap:6px">
       <label class="btn">Import Job Tracker workbook<input type="file" id="ooImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ooNew" type="button">+ New job</button></div></div>
     <p class="small muted">Quotes and extra work outside the monthly contracts, from quote to invoice. Click into any box in the list to change it: it saves as soon as you move on. Tap the job name for the full job (site, address, dates). <button class="link small" id="ooRules" type="button">Job entry rules</button> · ${O.list.length} jobs · ${O.list.filter(ooOpen).length} open · <b>${oneOffReady()} ready to invoice</b></p>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${O.list.some(ooBadType) ? chip('badtype', '⚠ Fix job type', O.list.filter(ooBadType).length) : ''}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('open', 'Open', O.list.filter(ooOpen).length)}${chip('ready', 'Ready to invoice', oneOffReady())}${OO_STATUS.filter(x => x !== 'Ready to Invoice').map(x => chip(x, x, cnt(x))).join('')}${chip('invoiced', 'Invoiced', O.list.filter(o => o.bill).length)}${chip('all', 'All', O.list.length)}${chip('clean', '🧹 Clean up', O.list.filter(o => ooIssues(o).length).length)}${O.list.some(ooBadType) ? chip('badtype', '⚠ Fix job type', O.list.filter(ooBadType).length) : ''}${O.list.some(ooNoAddr) ? chip('noaddr', '📍 Needs address', O.list.filter(ooNoAddr).length) : ''}</div>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Job type <select id="ooJT" style="width:auto"><option value="">All</option>${jts.map(x => `<option ${O.jt === x ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>
       <input id="ooQ" type="search" placeholder="Search site, description, job code, notes" value="${esc(O.q)}" style="flex:1 1 220px;width:auto"></div>
-    <div class="tscroll"><table class="t"><thead><tr><th>Property / site</th><th>Job type</th><th>Description</th><th>Billing terms</th><th>Status</th><th>Billing</th><th>Created</th></tr></thead><tbody id="ooRows">${ooRows(L)}</tbody></table></div>`;
+    ${O.st === 'clean' ? (() => { const bad = O.list.filter(o => ooIssues(o).length).length, pct = O.list.length ? Math.round((O.list.length - bad) / O.list.length * 100) : 100, byI = {}; O.list.forEach(o => ooIssues(o).forEach(i => { byI[i] = (byI[i] || 0) + 1; }));
+      return `<div class="card ooclean" style="margin:0 0 8px"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>${bad} job${bad === 1 ? '' : 's'} to clean up</b> · ${pct}% of ${O.list.length} clean<div class="ccbar"><span style="width:${pct}%"></span></div></div></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:6px">${Object.entries(byI).sort((a, b) => b[1] - a[1]).map(([k, n]) => `<button type="button" class="btn sm ${O.iss === k ? 'primary' : ''}" data-ooi="${esc(k)}">${esc(k)} (${n})</button>`).join('')}${O.iss ? '<button type="button" class="link small" data-ooi="">Show all</button>' : ''}</div>
+        <div class="row ooBulk" style="gap:6px;flex-wrap:wrap;margin-top:8px;align-items:center"><label class="small" style="display:inline-flex;gap:6px;align-items:center;white-space:nowrap"><input type="checkbox" id="ooSA" style="width:auto;margin:0"> Select all shown</label><span class="small muted" id="ooSN">${O_SEL.size} selected</span>
+          <select id="ooBT" style="width:auto"><option value="">Set job type…</option>${OO_TYPES.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+          <select id="ooBR" style="width:auto"><option value="">Set billing terms…</option>${OO_TERMS.map(x => `<option>${esc(x)}</option>`).join('')}</select>
+          <select id="ooBC" style="width:auto"><option value="">Set client…</option>${clientNames().map(x => `<option>${esc(x)}</option>`).join('')}</select>
+          <button class="btn sm" type="button" id="ooBX">Close as lost / old quote</button><button class="btn sm" type="button" id="ooBI">Mark invoiced jobs Closed</button></div>
+        <p class="small muted" style="margin:6px 0 0">Fix a box right in the list and the job drops off once it’s clean. Tick jobs to change several at once. “Close as lost / old quote” closes quotes that never went ahead (no job code needed); they stay in All.</p></div>`; })() : ''}
+    <div class="tscroll"><table class="t"><thead><tr>${O.st === 'clean' ? '<th></th>' : ''}<th>Property / site</th><th>Job type</th><th>Description</th><th>Billing terms</th><th>Status</th><th>Billing</th><th>Created</th></tr></thead><tbody id="ooRows">${ooRows(O.st === 'clean' ? L.filter(o => !O.iss || ooIssues(o).includes(O.iss)).sort((a, b) => ooIssues(b).length - ooIssues(a).length) : L, O.st === 'clean')}</tbody></table></div>`;
   const redo = () => oneOffView(el);
-  $$('[data-oos]', el).forEach(b => b.onclick = () => { O.st = b.dataset.oos; redo(); });
+  $$('[data-oos]', el).forEach(b => b.onclick = () => { O.st = b.dataset.oos; O.iss = ''; O_SEL.clear(); redo(); });
+  if (O.st === 'clean') {
+    const shown = () => $$('[data-oosel]', el).map(x => x.dataset.oosel), cntSel = () => { const n = $('#ooSN', el); if (n) n.textContent = O_SEL.size + ' selected'; };
+    $$('[data-ooi]', el).forEach(b => b.onclick = () => { O.iss = b.dataset.ooi; O_SEL.clear(); redo(); });
+    $$('[data-oosel]', el).forEach(x => x.onchange = () => { x.checked ? O_SEL.add(x.dataset.oosel) : O_SEL.delete(x.dataset.oosel); cntSel(); });
+    $('#ooSA', el).onchange = e => { shown().forEach(id => e.target.checked ? O_SEL.add(id) : O_SEL.delete(id)); $$('[data-oosel]', el).forEach(x => { x.checked = e.target.checked; }); cntSel(); };
+    const bulk = async (label, fn) => { const L2 = O.list.filter(o => O_SEL.has(o.id)); if (!L2.length) return toast('Tick the jobs first', 'bad'); let ok = 0, skip = 0;
+      for (const o of L2) { const patch = fn(o); if (!patch) { skip++; continue; } patch.by = CX.me(); patch.at = Date.now(); patch.log = [...(o.log || []), { by: CX.me(), at: Date.now(), note: 'Clean up: ' + label }].slice(-30);
+        try { await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch); ok++; } catch (e) { toast(errText(e), 'bad'); break; } }
+      O_SEL.clear(); toast(`${label}: ${ok} job${ok === 1 ? '' : 's'}${skip ? ` · ${skip} skipped` : ''}`); redo(); };
+    const pick = (id, k, lab) => { const sel = $(id, el); sel.onchange = () => { const v = sel.value; if (v) bulk(`${lab} ${v}`, () => ({ [k]: v })); }; };
+    pick('#ooBT', 'jobType', 'Job type'); pick('#ooBR', 'terms', 'Billing terms'); pick('#ooBC', 'client', 'Client');
+    $('#ooBX', el).onclick = () => bulk('Closed as lost / old quote', o => ['Estimating', 'Quote Sent', ''].includes(o.status || '') && !o.bill ? { status: 'Closed', lost: true } : null);
+    $('#ooBI', el).onclick = () => bulk('Closed (invoiced)', o => o.bill === 'Invoiced - Final' ? { status: 'Closed' } : null);
+  }
   $('#ooJT', el).onchange = e => { O.jt = e.target.value; redo(); };
   let t; $('#ooQ', el).oninput = e => { clearTimeout(t); t = setTimeout(() => { O.q = e.target.value; redo(); const i = $('#ooQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
   $('#ooImp', el).onchange = () => { const f = $('#ooImp', el).files[0]; $('#ooImp', el).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
@@ -227,9 +269,9 @@ function oneOffView(el) {
   $$('[data-ooe]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.id); if (!o) return; const k = x.dataset.ooe;
     if (await ooSet(o, k, x.value)) { if (x.tagName === 'SELECT' && (k === 'jobType' || k === 'terms')) x.classList.remove('st-amber'); const old = x.querySelector('option[value=""]'); if (x.tagName === 'SELECT' && old && x.value) old.remove(); if (k === 'jobType') { const bad = [...x.options].find(op => op.textContent.startsWith('⚠')); if (bad && x.value !== bad.value) bad.remove(); } }
     else x.value = o[k] || '';
-    if (k === 'jobCode' || k === 'client') redo(); });
-  $$('[data-oost]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oost); if (!(await ooQuick(o, { status: x.value }))) back(x, o, 'status'); });
-  $$('[data-oobi]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oobi); if (!(await ooQuick(o, { bill: x.value }))) back(x, o, 'bill'); });
+    if (k === 'jobCode' || k === 'client' || O.st === 'clean') redo(); });
+  $$('[data-oost]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oost); if (!(await ooQuick(o, { status: x.value }))) back(x, o, 'status'); else if (O.st === 'clean') redo(); });
+  $$('[data-oobi]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oobi); if (!(await ooQuick(o, { bill: x.value }))) back(x, o, 'bill'); else if (O.st === 'clean') redo(); });
   const r = $('#ooRules', el); if (r) r.onclick = () => CX.dialog('Job entry rules', `<ol>${OO_RULES.map(x => `<li style="margin:6px 0">${esc(x)}</li>`).join('')}</ol><p class="small muted">The app checks these when a job is saved and when its status or billing changes. A job that doesn’t pass opens so you can fill in what’s missing.</p>`, [{ label: 'Close', cls: 'primary' }]);
 }
 const ooTag = st => st === 'Ready to Invoice' ? 'amber' : st === 'Closed' ? 'grey' : st === 'Approved' || st === 'In Progress' ? 'green' : st === 'Complete - Pending Review' ? 'blue' : '';
@@ -247,17 +289,17 @@ async function ooSet(o, k, v) {
   patch.log = [...(o.log || []), { by: CX.me(), at: Date.now(), note: `${lab}: ${patch[k] || '(blank)'}` }].slice(-30);
   try { await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch); toast(`${o.name}: ${lab.toLowerCase()} saved${patch.siteId ? ' · linked to ' + (CX.sites()[patch.siteId] || {}).name : ''}`); return true; } catch (e) { toast(errText(e), 'bad'); return false; }
 }
-function ooRows(L) {
+function ooRows(L, cl) {
   const CN = clientNames();
-  return L.map(o => `<tr><td style="text-align:left;min-width:200px">${o.client ? `<div class="small muted">${esc(o.client)}</div>` : ''}<button class="link" data-oo="${esc(o.id)}" type="button" style="text-align:left;padding-left:0"><b>${esc(o.name)}</b></button>
+  return L.map(o => `<tr>${cl ? `<td><input type="checkbox" data-oosel="${esc(o.id)}" ${O_SEL.has(o.id) ? 'checked' : ''} aria-label="Select ${esc(o.name)}"></td>` : ''}<td style="text-align:left;min-width:200px">${cl ? `<div class="ooiss">${ooIssues(o).map(i => `<span class="tag red" style="margin-left:0">${esc(i)}</span>`).join(' ')}</div>` : ''}${o.client ? `<div class="small muted">${esc(o.client)}</div>` : ''}<button class="link" data-oo="${esc(o.id)}" type="button" style="text-align:left;padding-left:0"><b>${esc(o.name)}</b></button>
     <div class="small">${ooAddr(o) ? '📍 ' + esc(ooAddr(o)) : '<span class="tag amber" title="Add an address or link an HL site" style="margin-left:0">No address</span>'}</div><div class="small row" style="gap:4px;flex-wrap:nowrap;margin-top:3px">${o.siteId ? '🔗' : ''}<input class="ooin" data-ooe="jobCode" data-id="${esc(o.id)}" value="${esc(o.jobCode || '')}" placeholder="Job code" aria-label="Job code" style="width:110px;text-transform:uppercase"></div>
       <select class="ooin small" data-ooe="client" data-id="${esc(o.id)}" aria-label="Client" style="margin-top:3px;max-width:200px"><option value="">Client…</option>${CN.concat(o.client && !CN.includes(o.client) ? [o.client] : []).map(c => `<option ${c === o.client ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></td>
     <td>${inlSel(o, 'jobType', OO_TYPES, 'Job type')}</td>
     <td style="min-width:240px"><textarea class="ooin" data-ooe="desc" data-id="${esc(o.id)}" rows="2" aria-label="Description" placeholder="Description / scope">${esc(o.desc || '')}</textarea><input class="ooin small" data-ooe="notes" data-id="${esc(o.id)}" value="${esc(o.notes || '')}" placeholder="Notes" aria-label="Notes" style="margin-top:3px"></td>
     <td>${inlSel(o, 'terms', OO_TERMS, 'Billing terms')}</td>
-    <td><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}</td>
+    <td><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status">${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}</td>
     <td class="small"><select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status"><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? '<div class="muted">' + esc(day(ymdMs(o.invDate))) + '</div>' : ''}</td><td class="small">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`).join('')
-    || '<tr><td colspan="7" class="muted">No jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
+    || `<tr><td colspan="8" class="muted">${cl ? 'Nothing left to clean up here. 👍' : 'No jobs here. Import the Job Tracker workbook, or add one.'}</td></tr>`;
 }
 function editOneOff(o, want) {
   const isNew = !o; o = o || { name: '', jobType: '', desc: '', terms: '', status: 'Estimating', jobCode: '', bill: '', invDate: '', notes: '', created: new Date().toISOString().slice(0, 10) };
