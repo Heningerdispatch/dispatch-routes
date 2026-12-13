@@ -103,7 +103,7 @@ export function startContracts(ctx) {
   return () => C.unsubs.forEach(u => u());
 }
 const bagKg = () => +C.cfg.bagKg || LB50;
-export const meltBagKg = () => bagKg();   // kg in one bag of ice melt (50 lb = 22.68 kg unless changed in Month-end billing)
+export const meltBagKg = () => bagKg();   // kg in one bag of ice melt (50 lb = 22.68 kg unless changed in Contract billing)
 
 /* ---------- Issues: what's missing on a contract ---------- */
 export function issuesOf(c) {
@@ -121,7 +121,7 @@ export function issuesOf(c) {
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
   const tb = (k, l) => `<button class="btn ${C.view === k ? 'primary' : ''}" data-cv="${k}" type="button">${l}</button>`;
-  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Month-end billing')}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="row" style="gap:6px;margin-bottom:10px;flex-wrap:wrap">${tb('dash', '📊 Dashboard')}${tb('list', `Monthly contracts (${nM})`)}${tb('other', `On call & misc (${nO})`)}${tb('oneoff', `Jobs (${nOO} open)${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`)}${tb('cust', '👥 Customers')}${tb('bill', 'Contract billing')}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
   if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
@@ -458,7 +458,7 @@ function billingView(el) {
   el.innerHTML = `<div class="row" style="gap:10px;flex-wrap:wrap;align-items:flex-end"><label>Month<select id="cbM" style="width:auto">${months.map(k => `<option value="${k}" ${k === C.month ? 'selected' : ''}>${esc(mName(k))}</option>`).join('')}</select></label>
       <label>Diesel average $/L (from this month’s fuel bills)<input id="cbF" type="number" step="0.001" min="0" value="${avg ?? ''}" style="width:130px"></label>
       <label>Ice melt bag (kg)<input id="cbK" type="number" step="0.01" value="${bagKg()}" style="width:90px"></label>
-      <button class="btn go" id="cbGo" type="button">${C.out ? 'Recalculate' : 'Work out billing'}</button>${C.out ? '<button class="btn" id="cbCsv" type="button">Export for QuickBooks (CSV)</button>' : ''}</div>
+      <button class="btn go" id="cbGo" type="button">${C.out ? 'Recalculate' : 'Work out billing'}</button>${C.out ? '<button class="btn" id="cbCsv" type="button">Export for QuickBooks (CSV)</button><button class="btn" id="cbPrint" type="button">🖨 Contract billing sheet</button>' : ''}</div>
     <p class="small muted">Counts come from completed HL visits at each contract’s sites (drive lanes then the full plow count as one plow). Heavy plows and walks, slush runs and curb protection aren’t told apart in the field yet: enter them with “Adjust”.</p>
     <div id="cbOut">${C.busy ? '<p class="muted">Counting visits…</p>' : C.out ? outHTML() : '<p class="muted">Pick the month and tap <b>Work out billing</b>.</p>'}</div>`;
   $('#cbM').onchange = () => { C.month = $('#cbM').value; C.out = null; CX.draw(); };
@@ -466,6 +466,7 @@ function billingView(el) {
   $('#cbK').onchange = async () => { const v = +$('#cbK').value; if (v > 0) { await CX.backend.set('meta/billing', { bagKg: v }, { merge: true }); C.cfg.bagKg = v; if (C.out) runBilling(); } };
   $('#cbGo').onclick = runBilling;
   if ($('#cbCsv')) $('#cbCsv').onclick = exportCsv;
+  if ($('#cbPrint')) $('#cbPrint').onclick = printBillingRun;
   $$('[data-inv]', el).forEach(b => b.onclick = () => markInvoiced(b.dataset.inv));
   $$('[data-adj]', el).forEach(b => b.onclick = () => adjust(b.dataset.adj));
   $$('[data-con]', el).forEach(b => b.onclick = () => editContract(C.list.find(c => c.id === b.dataset.con)));
@@ -701,6 +702,44 @@ export function printInvoicing(list, what) {
     <div class="bar"><button onclick="print()">🖨 Print / Save as PDF (legal, landscape)</button></div>
     <header><img src="${esc(logo)}" alt="Heninger Landscaping"><div class="t"><h1>Invoicing checklist · ${esc(mon)}</h1><div class="s">Heninger Landscaping · ${esc(what)} · ${list.length} contracts · printed ${esc(new Date().toLocaleDateString('en-CA', { dateStyle: 'medium' }))}</div></div>
       <div class="sig">Invoiced by<span></span><br>Checked by<span></span></div></header>
+    ${groups.map(sec).join('')}</body></html>`;
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+/* ---------- Billing run sheet (legal, landscape): this month's work per contract and what to invoice ----------
+   From Month-end billing: what the crews did, the monthly rate, extras, fuel and the total. A box to tick, Invoice # and initials.
+   Contracts already marked Invoiced show their QuickBooks #. */
+function printBillingRun() {
+  if (!C.out) return;
+  const order = ['start', 'end', 'oncall', 'misc'], mon = mName(C.month);
+  const short = { plow: 'Plow', plowH: 'Heavy plow', walk: 'Walks', walkH: 'Heavy walks', sand: 'Sand', melt: 'Ice melt', slush: 'Slush run', safety: 'Site check', curb: 'Curb prot.' };
+  const groups = order.map(k => [BILLED[k], C.out.filter(x => (BILLED[x.c.billed] ? x.c.billed : 'start') === k)]).filter(g => g[1].length);
+  const done = n => SERVICES.filter(([k]) => n[k]).map(([k]) => `${short[k]} ${k === 'melt' ? Math.round(n[k] * 10) / 10 + ' kg' : n[k]}`).join(', ');
+  const grand = C.out.reduce((a, x) => a + x.b.total, 0), logo = new URL('logo.png', location.href).href;
+  const sec = ([l, L]) => { const t = L.reduce((a, x) => a + x.b.total, 0);
+    return `<section><h2><span>${esc(l)}</span><span>${L.length} contract${L.length === 1 ? '' : 's'} · ${money(t)} before GST</span></h2><table><colgroup><col class="c-ck"><col class="c-nm"><col class="c-dn"><col class="c-mo"><col class="c-ex"><col class="c-fu"><col class="c-to"><col class="c-iv"><col class="c-ii"></colgroup>
+      <thead><tr><th></th><th>Customer / site</th><th>Done this month</th><th class="n">Monthly</th><th>Extras</th><th class="n">Fuel</th><th class="n">Total before GST</th><th>Invoice #</th><th>Init.</th></tr></thead><tbody>
+      ${L.sort((a, b) => a.c.name.localeCompare(b.c.name)).map(({ c, b }) => { const inv = (c.inv || {})[C.month];
+        return `<tr><td class="ck">${inv ? '<span class="box on">✓</span>' : '<span class="box"></span>'}</td><td><b>${esc(c.name)}</b><div class="m">${esc([c.jobCode, c.po ? 'PO ' + c.po : ''].filter(Boolean).join(' · '))}</div>${c.notes ? `<div class="m nt">${esc(c.notes)}</div>` : ''}</td>
+        <td>${esc(done(b.counts || {})) || '<span class="m">nothing logged</span>'}</td><td class="n">${b.monthly ? money(b.monthly) : '—'}</td>
+        <td>${b.extras ? `<b>${money(b.extras)}</b><div class="m">${esc(b.lines.join('; '))}</div>` : '<span class="m">—</span>'}${b.flags.map(f => `<div class="fl">⚠ ${esc(f)}</div>`).join('')}</td>
+        <td class="n">${b.fuel ? money(b.fuel) : '—'}</td><td class="n"><b>${money(b.total)}</b>${b.hold ? `<div class="m">holdback ${money(b.hold)}<br>due ${money(b.due)}</div>` : ''}</td><td class="wr">${inv ? esc(inv.qb || '✓') : ''}</td><td class="wr"></td></tr>`; }).join('')}</tbody></table></section>`; };
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Contract billing ${esc(mon)}</title><style>
+    @page { size: legal landscape; margin: 0.45in 0.5in } * { box-sizing: border-box } body { font: 10px/1.35 "Segoe UI", -apple-system, Arial, sans-serif; color: #1a1a1a; margin: 0 }
+    header { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid #1f3b2d; padding-bottom: 8px; margin-bottom: 10px } header img { height: 44px }
+    header .t { flex: 1 } header h1 { font-size: 17px; margin: 0; color: #1f3b2d } header .s { color: #555; font-size: 10px; margin-top: 2px } header .tot { font-size: 13px; font-weight: 700; color: #1f3b2d; text-align: right; margin-right: 14px }
+    header .sig { font-size: 10px; color: #333; text-align: right; line-height: 2 } header .sig span { display: inline-block; width: 140px; border-bottom: 1px solid #555; margin-left: 4px }
+    section { margin-bottom: 12px } h2 { display: flex; justify-content: space-between; font-size: 11.5px; margin: 0; padding: 5px 8px; background: #1f3b2d; color: #fff; border-radius: 4px 4px 0 0 } h2 span:last-child { font-weight: 400 }
+    table { width: 100%; border-collapse: collapse; table-layout: fixed } thead { display: table-header-group } tr { page-break-inside: avoid }
+    th { background: #eef3ef; color: #1f3b2d; font-size: 9px; text-transform: uppercase; letter-spacing: .3px; text-align: left; padding: 4px 6px; border-bottom: 1.5px solid #1f3b2d }
+    td { padding: 5px 6px; border-bottom: 1px solid #d5dcd6; vertical-align: top } tbody tr:nth-child(even) td { background: #fafcfa } .n { text-align: right; white-space: nowrap } .m { color: #666; font-size: 9px } .fl { color: #9a4a00; font-size: 9px }
+    .ck { text-align: center } .box { display: inline-block; width: 12px; height: 12px; border: 1.4px solid #333; border-radius: 2px; font-size: 9px; line-height: 10px } .box.on { background: #1f3b2d; color: #fff } .wr { border-left: 1px dotted #bbb }
+    col.c-ck { width: 26px } col.c-nm { width: 21% } col.c-dn { width: 18% } col.c-mo { width: 8% } col.c-ex { width: auto } col.c-fu { width: 6% } col.c-to { width: 10% } col.c-iv { width: 9% } col.c-ii { width: 4% }
+    .bar { margin-bottom: 10px } .bar button { font: inherit; font-size: 12px; padding: 7px 16px; border-radius: 8px; border: 0; background: #1f5fa8; color: #fff; font-weight: 700; cursor: pointer } @media print { .bar { display: none } }</style></head><body>
+    <div class="bar"><button onclick="print()">🖨 Print / Save as PDF (legal, landscape)</button></div>
+    <header><img src="${esc(logo)}" alt="Heninger Landscaping"><div class="t"><h1>Contract billing · ${esc(mon)}</h1><div class="s">Heninger Landscaping · ${C.out.length} contracts · counts from the crews’ completed visits · printed ${esc(new Date().toLocaleDateString('en-CA', { dateStyle: 'medium' }))}</div></div>
+      <div class="tot">${money(grand)}<div class="s" style="font-weight:400">total before GST</div></div><div class="sig">Invoiced by<span></span><br>Checked by<span></span></div></header>
     ${groups.map(sec).join('')}</body></html>`;
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.open(); w.document.write(html); w.document.close();
