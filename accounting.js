@@ -81,14 +81,11 @@ function stmtList(B) {
 const seen = st => X.backend.set('acct/' + st.id, { seenBy: [...new Set([...(st.seenBy || []), X.me()])] }, { merge: true }).catch(() => {});
 export function acctNewHTML() {
   const L = A.stmts.filter(isNew); if (!L.length) return '';
-  return `<div class="card ccnew"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">💳 New credit card statement${L.length > 1 ? 's' : ''} <span class="tag red">${L.length}</span></h3>${L.length > 1 ? '<button class="btn sm" type="button" id="ccSeenAll">Got it, all</button>' : ''}</div>
-    ${L.map(st => { const ln = st.lines || [], ch = ln.reduce((a, l) => a + (+l.amt || 0), 0);
-      return `<div class="ccnrow"><div><b>${esc(st.cardName || 'Card')}</b> · ${esc(dS(st.from))} – ${esc(dS(st.to))}<div class="small muted">${ln.length} line${ln.length === 1 ? '' : 's'} · ${money(ch)} · ${ln.filter(l => l.poId).length} matched to a PO · uploaded by ${esc(X.pname(st.by).split(' ')[0] || 'someone')} ${esc(dS(ymd(st.at)))}</div></div>
-        <div class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" type="button" data-ccseen="${st.id}">Got it</button><button class="btn sm primary" type="button" data-ccopen="${st.id}">Open</button></div></div>`; }).join('')}</div>`;
+  const cards = [...new Set(L.map(st => st.cardName || 'Card'))];
+  return `<div class="banner info ccnew1"><span>💳 <b>${L.length} new credit card statement${L.length > 1 ? 's' : ''}</b> <span class="small">${esc(cards.slice(0, 3).join(', '))}${cards.length > 3 ? ` +${cards.length - 3}` : ''}</span></span><span class="row" style="gap:6px;flex-wrap:nowrap"><button class="btn sm" type="button" id="ccSeenAll">Got it</button><button class="btn sm primary" type="button" id="ccOpenAll">Open</button></span></div>`;
 }
 export function wireAcctNew(r) {
-  $$('[data-ccopen]', r).forEach(b => b.onclick = () => { A.sel = b.dataset.ccopen; X.go('poacct'); });
-  $$('[data-ccseen]', r).forEach(b => b.onclick = () => { const st = A.stmts.find(x => x.id === b.dataset.ccseen); if (st) { st.seenBy = [...(st.seenBy || []), X.me()]; seen(st); X.draw(); } });
+  const o = $('#ccOpenAll', r); if (o) o.onclick = () => { const L = A.stmts.filter(isNew); A.sel = L.length === 1 ? L[0].id : null; X.go('poacct'); };
   const all = $('#ccSeenAll', r); if (all) all.onclick = () => { A.stmts.filter(isNew).forEach(st => { seen(st); st.seenBy = [...(st.seenBy || []), X.me()]; }); X.draw(); };
 }
 

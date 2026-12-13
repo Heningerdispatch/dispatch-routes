@@ -9,7 +9,7 @@
 import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
-const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {} };
+const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: 'ops', exp: {}, closed: {} };
 const ROLES = { office: 'Office Manager', ops: 'Operations Manager' };
 const FREQ = { daily: 'Every day', weekly: 'Every week', payperiod: 'Every pay period', monthly: 'Every month', quarterly: 'Every quarter' };
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
@@ -78,13 +78,15 @@ const peopleIn = r => X.people().filter(p => p.active !== false && myRole(p.id) 
 export function initWorkflow(ctx) {
   X = ctx;
   ctx.unsubs.push(ctx.backend.watch('meta/workflow', d => { W.cfg = d; redraw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watch('meta/evclose', d => { W.closed = d || {}; redraw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watch('meta/wf_' + ctx.me(), d => { W.done = (d && d.done) || {}; redraw(); }, () => {}));
   // The owner sees the team's progress.
   if (ctx.isOwner()) setTimeout(() => X.people().filter(p => p.active !== false && myRole(p.id) && p.id !== ctx.me()).forEach(p => ctx.unsubs.push(ctx.backend.watch('meta/wf_' + p.id, d => { W.team[p.id] = (d && d.done) || {}; redraw(); }, () => {}))), 1500);
 }
 const redraw = () => { if (X && X.tab() === 'my') X.draw(); };
 
-const hintOf = it => { if (!it.hint || !X.hint) return null; try { return X.hint(it.hint); } catch (e) { return null; } };
+// The close-out item is done only when every dispatch is closed out (not just ended).
+const hintOf = it => { if (it.hint === 'events' && X.events) { const n = closeouts().length; return { done: !n, txt: `${n} to close out` }; } if (!it.hint || !X.hint) return null; try { return X.hint(it.hint); } catch (e) { return null; } };
 const isDone = (it, done) => { const P = periodFor(it); return !!done[it.id + '|' + P.key] || (cfg().auto && (hintOf(it) || {}).done === true); };
 const listFor = r => (cfg().roles[r] || []).filter(it => periodFor(it).show);
 const GROUPS = [['today', 'Today', it => it.freq === 'daily'], ['week', 'This week', it => it.freq === 'weekly'], ['pay', 'Pay period', it => it.freq === 'payperiod'], ['month', 'This month', it => it.freq === 'monthly' || it.freq === 'quarterly']];
@@ -93,15 +95,28 @@ const startOf = done => cfg().start || Object.values(done || {}).reduce((a, v) =
 const late = (it, done) => { const due = periodFor(it).due; return !isDone(it, done) && due < today() && due >= startOf(done); };
 const stats = (r, done) => { const L = listFor(r), d = L.filter(it => isDone(it, done)), over = L.filter(it => late(it, done)); return { L, d, over }; };
 
+// Every dispatch (snow event or quick job) becomes a close-out item on the Operations list until it's closed out: end it, check the
+// sites that weren't visited, make a field ticket for any that were done (that's what gets it invoiced), then tap Closed out.
+const closeouts = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id]);
+function closeHTML() {
+  const L = closeouts(); if (!L.length) return '';
+  const hrs = ms => Math.round((Date.now() - ms) / 36e5);
+  return `<div class="wfclose"><b>🚚 Close out ${L.length === 1 ? 'this dispatch' : `these ${L.length} dispatches`}</b>${L.map(e => `<div class="wfev ${e.active && hrs(e.startMs) >= 14 ? 'late' : ''}">
+    <div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(e.name)}</b> <span class="small muted">${e.quick ? 'quick job' : 'snow event'} · started ${esc(new Date(e.startMs).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</span></div>
+      ${e.active ? `<span class="tag ${hrs(e.startMs) >= 14 ? 'red' : 'amber'}">Still running ${hrs(e.startMs)} h: end it when the crews are done</span>` : '<span class="tag green">Ended</span>'}</div>
+    ${!e.loaded ? '<p class="small muted" style="margin:4px 0">Checking the sites…</p>' : e.missed.length ? `<p class="small" style="margin:4px 0"><b>${e.missed.length} site${e.missed.length > 1 ? 's' : ''} not visited.</b> Still need service? Done but not logged? Make a field ticket so it gets invoiced.</p><ul class="tclist">${e.missed.map(m => `<li class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><span>${esc(m.name)}${(W.closed['_skip_' + e.id] || {})[m.siteId] ? ' <span class="tag">not needed</span>' : ''}</span><span class="row" style="gap:4px"><button class="btn sm" type="button" data-wft2="${e.id}|${m.siteId}">🧾 Field ticket</button>${(W.closed['_skip_' + e.id] || {})[m.siteId] ? '' : `<button class="link small" type="button" data-wfns="${e.id}|${m.siteId}">not needed</button>`}</span></li>`).join('')}</ul>` : '<p class="small" style="margin:4px 0">✓ Every site was visited.</p>'}
+    <div class="row" style="gap:6px;margin-top:4px">${e.active ? '<button class="btn sm" type="button" data-wfg="dash">Open Dispatch ›</button>' : ''}<button class="btn sm ${e.active ? '' : 'primary'}" type="button" data-wfcl="${e.id}" ${e.active ? 'disabled title="End it first"' : ''}>✓ Closed out</button></div></div>`).join('')}</div>`;
+}
 export function workflowHTML() {
   if (!X) return '';
-  const r = myRole(), owner = X.isOwner();
+  const owner = X.isOwner(), r = myRole() || (owner ? W.own : '');
   let h = '';
   if (r) {
     const L = listFor(r); if (!L.some((GROUPS.find(x => x[0] === W.tab) || GROUPS[0])[2])) { const f = GROUPS.find(x => L.some(x[2])); if (f) W.tab = f[0]; }
     const g = GROUPS.find(x => x[0] === W.tab) || GROUPS[0], items = L.filter(g[2]).sort((a, b) => periodFor(a).due.localeCompare(periodFor(b).due)), s = stats(r, W.done);
-    h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow <span class="small muted">· ${esc(ROLES[r])}</span></h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
+    h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow ${owner && !myRole() ? Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${r === k ? 'primary' : ''}" type="button" data-wfown="${k}">${l}</button>`).join(' ') : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${GROUPS.map(([k, l, f]) => { const n = L.filter(f), dn = n.filter(it => isDone(it, W.done)).length; return n.length ? `<button class="btn sm ${W.tab === k ? 'primary' : ''}" type="button" data-wft="${k}">${l} <span class="small">${dn}/${n.length}</span></button>` : ''; }).join('')}</div>${[0, 6].includes(new Date().getDay()) ? '<p class="small muted" style="margin:0 0 4px">Weekend: no daily list today.</p>' : ''}
+      ${r === 'ops' ? closeHTML() : ''}
       <ul class="wflist">${items.map(it => { const P = periodFor(it), dn = isDone(it, W.done), hi = hintOf(it), lt = late(it, W.done), soon = !dn && P.due === today();
         return `<li class="${dn ? 'done' : ''}"><label class="wfck"><input type="checkbox" data-wfc="${it.id}" ${dn ? 'checked' : ''}><span><b>${esc(it.t)}</b>${it.freq !== 'daily' ? ` <span class="small ${lt ? '' : 'muted'}" style="${lt ? 'color:#b91c1c;font-weight:600' : ''}">${lt ? 'was due' : soon ? 'due today' : P.due < today() && !dn ? 'was due' : 'due'} ${esc(dLong(P.due))}</span>` : ''}
           ${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
@@ -113,7 +128,8 @@ export function workflowHTML() {
     const team = Object.keys(ROLES).flatMap(rr => peopleIn(rr).filter(p => p.id !== X.me()).map(p => ({ p, rr, s: stats(rr, W.team[p.id] || {}) })));
     h += `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 Team workflows</h3><div class="row" style="gap:6px"><button class="btn sm" type="button" id="wfWho">Who does which</button><button class="btn sm" type="button" id="wfEdit2">Edit the lists</button></div></div>
       ${team.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Person</th><th>Today</th><th>This week</th><th>This month</th><th>Overdue</th></tr></thead><tbody>${team.map(({ p, rr, s }) => { const d = W.team[p.id] || {}, f = fn => { const n = s.L.filter(fn); return n.length ? `${n.filter(it => isDone(it, d)).length}/${n.length}` : '–'; };
-        return `<tr><td><b>${esc(p.name)}</b><div class="small muted">${esc(ROLES[rr])}</div></td><td>${f(GROUPS[0][2])}</td><td>${f(GROUPS[1][2])}</td><td>${f(GROUPS[3][2])}</td><td class="small">${s.over.length ? s.over.map(it => `<div style="color:#b91c1c">${esc(it.t)}</div>`).join('') : '<span class="tag green">none</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="small muted" style="margin:6px 0 0">No one has a workflow yet. Tap “Who does which”.</p>'}
+        return `<tr><td><button class="link" type="button" data-wfx="${p.id}" style="text-align:left;padding-left:0"><b>${W.exp[p.id] ? '▾' : '▸'} ${esc(p.name)}</b></button><div class="small muted">${esc(ROLES[rr])}</div></td><td>${f(GROUPS[0][2])}</td><td>${f(GROUPS[1][2])}</td><td>${f(GROUPS[3][2])}</td><td class="small">${s.over.length ? s.over.map(it => `<div style="color:#b91c1c">${esc(it.t)}</div>`).join('') : '<span class="tag green">none</span>'}</td></tr>
+          ${W.exp[p.id] ? `<tr><td colspan="5" style="background:var(--soft,#f6f8f7)">${rr === 'ops' && closeouts().length ? `<p class="small" style="margin:2px 0 6px"><b>🚚 Dispatches to close out:</b> ${closeouts().map(e => `${esc(e.name)}${e.active ? ' (still running)' : e.missed.length ? ` (${e.missed.length} not visited)` : ''}`).join(' · ')}</p>` : ''}${GROUPS.map(([, l, fn]) => { const n = s.L.filter(fn); return n.length ? `<div class="small" style="margin:4px 0"><b>${l}:</b> ${n.map(it => { const dn = isDone(it, d), lt = late(it, d); return `<span style="white-space:nowrap;margin-right:10px;${lt ? 'color:#b91c1c' : dn ? 'color:#1e7b45' : ''}">${dn ? '✓' : lt ? '!' : '○'} ${esc(it.t)}</span>`; }).join('')}</div>` : ''; }).join('')}</td></tr>` : ''}`; }).join('')}</tbody></table></div>` : '<p class="small muted" style="margin:6px 0 0">No one has a workflow yet. Tap “Who does which”.</p>'}
       <p class="small muted" style="margin:6px 0 0">While they learn, they tick each item themselves${cfg().auto ? '' : ' (the app only shows a hint)'}. ${cfg().auto ? 'Items the app can see done tick themselves.' : 'Once they’re in the habit, switch on auto-ticking under “Edit the lists”.'}</p></div>`;
   }
   return h;
@@ -127,7 +143,15 @@ async function setDone(it, on) {
 }
 export function wireWorkflow(p) {
   if (!X) return;
-  const r = myRole(), L = r ? cfg().roles[r] : [];
+  const r = myRole() || (X.isOwner() ? W.own : ''), L = r ? cfg().roles[r] : [];
+  $$('[data-wfown]', p).forEach(b => b.onclick = () => { W.own = b.dataset.wfown; X.draw(); });
+  $$('[data-wfx]', p).forEach(b => b.onclick = () => { W.exp[b.dataset.wfx] = !W.exp[b.dataset.wfx]; X.draw(); });
+  $$('[data-wft2]', p).forEach(b => b.onclick = () => { const [eid, sid] = b.dataset.wft2.split('|'), e = closeouts().find(x => x.id === eid); X.ticket({ siteId: sid, eventId: eid, start: e ? e.startMs : undefined, why: 'Not logged by the crew during ' + (e ? e.name : 'the dispatch') }); });
+  const ev = async patch => { try { await X.backend.set('meta/evclose', patch, { merge: true }); } catch (e) { toast(errText(e), 'bad'); } };
+  $$('[data-wfns]', p).forEach(b => b.onclick = () => { const [eid, sid] = b.dataset.wfns.split('|'); ev({ ['_skip_' + eid]: { ...(W.closed['_skip_' + eid] || {}), [sid]: { by: X.me(), at: Date.now() } } }); });
+  $$('[data-wfcl]', p).forEach(b => b.onclick = () => { const e = closeouts().find(x => x.id === b.dataset.wfcl); if (!e || e.active) return; const open = e.missed.filter(m => !(W.closed['_skip_' + e.id] || {})[m.siteId]);
+    const go = () => ev({ [e.id]: { by: X.me(), at: Date.now(), missed: e.missed.length } }).then(() => toast('Closed out: ' + e.name));
+    if (open.length) X.dialog('Close it out?', `<p>${open.length} site${open.length > 1 ? 's were' : ' was'} not visited and ${open.length > 1 ? 'have' : 'has'} no field ticket:</p><ul>${open.map(m => `<li>${esc(m.name)}</li>`).join('')}</ul><p class="small muted">If any of them were done, make the field ticket first so they get invoiced.</p>`, [{ label: 'Go back' }, { label: 'Close it out anyway', cls: 'primary', run: d => { d.close(); go(); } }]); else go(); });
   $$('[data-wft]', p).forEach(b => b.onclick = () => { W.tab = b.dataset.wft; X.draw(); });
   $$('[data-wfc]', p).forEach(c => c.onchange = async () => { const it = L.find(x => x.id === c.dataset.wfc); if (it) { await setDone(it, c.checked); X.draw(); } });
   $$('[data-wfh]', p).forEach(b => b.onclick = () => { W.open[b.dataset.wfh] = !W.open[b.dataset.wfh]; X.draw(); });

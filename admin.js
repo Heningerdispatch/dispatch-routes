@@ -174,7 +174,7 @@ function start() {
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
 function ensureVisits(eid) {
   if (!eid || S.watchers[eid]) return;
-  S.watchers[eid] = backend.watchList('visits', [['eventId', '==', eid]], vs => { S.visitsBy[eid] = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); });
+  S.watchers[eid] = backend.watchList('visits', [['eventId', '==', eid]], vs => { S.visitsBy[eid] = vs; if (S.tab === 'dash' || S.tab === 'reports' || S.tab === 'my') draw(); });
   // Only real sign-ons: the person who tapped Start route is on the crew they signed on (someone who only opened the route isn't).
   S.watchers[eid + '-crews'] = backend.watchList('crews', [['eventId', '==', eid]], cs => { S.crewsBy[eid] = Object.fromEntries(cs.filter(c => !c.by || (c.crew || []).includes(c.by)).map(c => [c.routeId, c])); if (S.tab === 'dash') draw(); });
 }
@@ -842,14 +842,15 @@ function crewTkList() {
   $$('[data-cto]', d).forEach(b => b.onclick = () => { const v = L.find(x => x.id === b.dataset.cto); if (v) openTickets([v], 'Field ticket'); });
   $$('[data-ctok]', d).forEach(b => b.onclick = async () => { b.disabled = true; try { await backend.update('visits/' + b.dataset.ctok, { review: 'ok', reviewBy: S.me, reviewAt: Date.now() }); S.crewTk = (S.crewTk || []).filter(x => x.id !== b.dataset.ctok); toast('Marked checked'); crewTkList(); draw(); } catch (e) { b.disabled = false; toast(errText(e), 'bad'); } });
 }
-function manualTicket() {
+// pre: { siteId, eventId, start } from closing out an event (My Day workflow): the site and event are filled in, even for an event already ended.
+function manualTicket(pre = {}) {
   const sites = Object.values(S.sites).filter(x => x.name && !x.archived).sort((a, b) => a.name.localeCompare(b.name)), ppl = S.people.filter(p => p.active !== false && p.pinUid).sort((a, b) => a.name.localeCompare(b.name));
-  const run = running(), loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, t0 = Date.now() - 36e5;
+  const run = [...running(), ...(pre.eventId && !running().some(e => e.id === pre.eventId) && evById(pre.eventId) ? [evById(pre.eventId)] : [])], loc = ms => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * 6e4); return d.toISOString().slice(0, 16); }, t0 = pre.start || Date.now() - 36e5;
   let svc = [], crew = [];
   const d = dialog('🧾 Manual field ticket', `<p class="small muted" style="margin-top:0">For a one-off job, or a visit the crew forgot to record. It prints like any other field ticket and shows in reports, marked as entered by the office.</p>
     <label>Site</label><input type="hidden" id="mtS" value=""><div id="mtPick"></div>
     <input id="mtN" placeholder="Site name and address" hidden style="margin-top:6px">
-    ${run.length ? `<label>Part of a snow event?<select id="mtE"><option value="">No: a one-off job</option>${run.map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('')}</select></label>` : ''}
+    ${run.length ? `<label>Part of a snow event?<select id="mtE"><option value="">No: a one-off job</option>${run.map(e => `<option value="${esc(e.id)}" ${pre.eventId === e.id ? 'selected' : ''}>${esc(e.name)}</option>`).join('')}</select></label>` : ''}
     <div class="two"><label>Start<input type="datetime-local" id="mtA" value="${loc(t0)}"></label><label>Complete<input type="datetime-local" id="mtB" value="${loc(t0 + 30 * 6e4)}"></label></div>
     <label>Services done</label><div class="chips" id="mtSv">${MT_SVC.map(x => `<button type="button" class="chip" data-sv="${esc(x)}">${esc(x)}</button>`).join('')}</div><input id="mtO" placeholder="Something else (optional)" style="margin-top:6px">
     <label>Crew</label><div class="chips" id="mtC">${ppl.map(x => `<button type="button" class="chip" data-cw="${esc(x.id)}">${esc(x.name)}</button>`).join('')}</div>
@@ -905,6 +906,8 @@ function manualTicket() {
     wx = { key, at: a, w: r.wx || null }; box.innerHTML = r.wx ? `🌨 <b>${esc(wxText(r.wx))}</b><div class="muted">${esc(r.wx.place || '')} · ${esc(r.wx.src)}</div>` : `<span style="color:var(--warn)">${esc(r.why)}</span>`; };
   const wxSoon = () => { clearTimeout(wxT); wxT = setTimeout(wxGo, 700); };
   $('#mtWxB', d).onclick = wxGo; $('#mtA', d).onchange = wxSoon;
+  if (pre.siteId && S.sites[pre.siteId]) { sel.value = pre.siteId; wxSoon(); }
+  if (pre.why) $('#mtW', d).value = pre.why;
   pickPaint();
   $$('[data-sv]', d).forEach(b => b.onclick = () => { const x = b.dataset.sv; svc = svc.includes(x) ? svc.filter(y => y !== x) : [...svc, x]; b.classList.toggle('on', svc.includes(x)); b.setAttribute('aria-pressed', svc.includes(x)); });
   $$('[data-cw]', d).forEach(b => b.onclick = () => { const x = b.dataset.cw; crew = crew.includes(x) ? crew.filter(y => y !== x) : [...crew, x]; b.classList.toggle('on', crew.includes(x)); b.setAttribute('aria-pressed', crew.includes(x)); });
@@ -3778,7 +3781,12 @@ function wfCtx() {
     ready: () => cnt(oneOffReady(), 'ready'), cbinv: () => { const s2 = contractInvState(mk()); if (!s2.n) return null; return { done: s2.n > 0 && s2.d >= s2.n, txt: `${s2.d} of ${s2.n} invoiced` }; },
     fuel: () => { const v = fuelAvgOf(lastMk()); return v != null ? { done: true } : { done: false, txt: 'not entered' }; },
     ccup: () => { const a = lastStmtAt(), d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return a >= d.getTime() ? { done: true } : { done: false, txt: 'none uploaded this month' }; } };
-  return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), period: ms => periodOf(ms),
+  // Dispatches to close out: everything still running, and anything started in the last 3 days. Missed = stops with no completed visit.
+  const events = () => S.events.filter(e => e.active === true || (e.startMs || 0) > Date.now() - 3 * 864e5).sort((a, b) => (b.startMs || 0) - (a.startMs || 0)).map(e => {
+    ensureVisits(e.id); const loaded = !!S.visitsBy[e.id], done = new Set(visitsOf(e.id).filter(v => v.status === 'done').map(v => v.siteId)), seen = new Set(), missed = [];
+    if (loaded) (e.routes || []).forEach(rid => { const r = routeById(rid); if (!r) return; evStops(e, r, S.sites).filter(st => !st.skip && st.siteId && !done.has(st.siteId) && !seen.has(st.siteId)).forEach(st => { seen.add(st.siteId); missed.push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site' }); }); });
+    return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, loaded, missed }; });
+  return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), period: ms => periodOf(ms), events, ticket: pre => manualTicket(pre),
     hint: k => H[k] ? H[k]() : null,
     goTo: g => { const [t, v, f] = g.split(':'); if (t === 'contracts' && v) setContractsView(v, f); S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     screens: () => [['my', 'My day'], ['dash', 'Dispatch: live dashboard'], ['events', 'Dispatch: events & field tickets'], ['time', 'Time Clock'], ['wo', 'Work orders'], ['fdash', 'Fleet dashboard'], ['msgs', 'Messages'], ['cal', 'Calendar'], ['po', 'Purchase orders'], ['pocode', 'PO coding review'], ['pobills', 'Bills'], ['poacct', 'Credit cards'],
