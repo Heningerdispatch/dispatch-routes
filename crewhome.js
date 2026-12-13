@@ -32,6 +32,7 @@ export function showHome(el) {
   el.innerHTML = `<div class="chhead"><h2>Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${me.name ? ', ' + esc(me.name.split(' ')[0]) : ''}</h2></div>
     ${(wk => wk ? `<div class="banner ${wk.long ? 'warn' : 'info'} chwork"><div>🔧 <b>Working on ${esc(wk.woNo)} · unit ${esc(wk.unit)}</b><div class="small">since ${esc(t12(wk.startMs))}${wk.long ? ' · still running: did you forget to stop?' : wk.late ? ' · it’s after 5 pm: still working?' : ''}</div></div>
       <div class="row" style="gap:6px"><button class="btn sm" type="button" data-ch="wkopen">Open</button><button class="btn sm danger" type="button" data-ch="wkstop">■ Stop</button></div></div>` : '')(H.work && H.work())}
+    ${H.workflow && !inPanel ? H.workflow() : ''}
     ${H.poBack ? H.poBack() : ''}
     ${r.running && r.picked && !inPanel ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     ${group('Today', [
@@ -53,6 +54,7 @@ export function showHome(el) {
     `;
   $$('[data-ch]', el).forEach(b => b.onclick = () => H.act(b.dataset.ch));
   if (H.wirePoBack) H.wirePoBack(el);
+  if (H.wireWorkflow && !inPanel) H.wireWorkflow(el);
 }
 
 /* ---------- Address Book ---------- */
