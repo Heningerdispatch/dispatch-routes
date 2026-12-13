@@ -176,4 +176,11 @@ export async function askPerson(pid, title, body, ref) {
   const id = M.ctx.backend.newId(); await M.ctx.backend.set('msgs/' + id, m); if (!M.msgs.some(x => x.id === id)) M.msgs = [...M.msgs, { id, ...m }];
   return id;
 }
+// A message from the office to several people at once (e.g. a safety document changed, H&S minutes posted). Shows in their HL app.
+export async function sendTo(pids, title, body, ref) {
+  pids = [...new Set(pids)].filter(Boolean); if (!pids.length) return null;
+  const m = { title, body, by: me(), at: Date.now(), to: { pids }, pids, toTxt: pids.length > 3 ? `${pids.length} people` : pids.map(pn).join(', '), imp: true, share: false, office: true, exp: null, seen: { [me()]: Date.now() }, ...(ref ? { ref } : {}) };
+  const id = M.ctx.backend.newId(); await M.ctx.backend.set('msgs/' + id, m); if (!M.msgs.some(x => x.id === id)) M.msgs = [...M.msgs, { id, ...m }];
+  return id;
+}
 export const askThread = ref => { const L = M.msgs.filter(m => m.ref && m.ref.kind === ref.kind && m.ref.id === ref.id).sort((a, b) => a.at - b.at); return L.map(m => ({ m, reps: repsOf(m) })); };

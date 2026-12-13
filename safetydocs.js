@@ -71,17 +71,17 @@ const telOf = ph => String(ph || '').replace(/[^0-9+]/g, '');
 export const certsDue = () => D.list.filter(d => d.cat === 'Company certificates' && d.expires && d.expires <= new Date(Date.now() + 60 * 864e5).toISOString().slice(0, 10)).sort((a, b) => a.expires.localeCompare(b.expires));
 const isImg = d => /^image\//.test(d.ftype || '');
 const isCrew = p => !!p && (['crew', 'shop', 'mech'].includes(p.group) || (!p.group && p.role !== 'admin'));
-const mustSign = (d, p) => !!p && p.active !== false && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
-const canSee = (d, p) => !OFFICE_ONLY(d.cat) && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
+const mustSign = (d, p) => !!p && p.active !== false && (!d.ctl || d.ctl.status !== 'retired') && (d.sign === 'all' || (d.sign === 'crew' && isCrew(p)) || (d.sign === 'pick' && (d.pids || []).includes(p.id)) || (d.sign === 'pos' && !!d.pos && normPos(d.pos) === normPos(p.position)));
+const canSee = (d, p) => !OFFICE_ONLY(d.cat) && !(d.ctl && d.ctl.status === 'retired') && (d.cat !== 'Job descriptions' || !d.pos || (p && normPos(d.pos) === normPos(p.position)));
 const signedBy = (d, pid) => D.sigs.find(s => s.docId === d.id && s.ver === (d.ver || 1) && s.pid === pid);
 export const docTodo = (people) => D.list.filter(d => d.sign && d.sign !== 'none').flatMap(d => people.filter(p => mustSign(d, p) && !signedBy(d, p.id)).map(p => ({ d, p })));
 
 /* ---------- Office ---------- */
 export function initDocs(ctx) {
   D.ctx = ctx;
-  ctx.unsubs.push(ctx.backend.watchList('sdocs', [], ds => { D.list = ds; if (['sdocs', 'sdash'].includes(ctx.tab())) ctx.draw(); }, () => {}));
-  ctx.unsubs.push(ctx.backend.watch('meta/safety', m => { D.meta = m || {}; if (['sdocs', 'sdash', 'speople'].includes(ctx.tab())) ctx.draw(); }, () => {}));
-  ctx.unsubs.push(ctx.backend.watchList('sdocsigs', [], ss => { D.sigs = ss; if (['sdocs', 'sdash'].includes(ctx.tab())) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watchList('sdocs', [], ds => { D.list = ds; if (['sdocs', 'sdash', 'sctl'].includes(ctx.tab())) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watch('meta/safety', m => { D.meta = m || {}; if (['sdocs', 'sdash', 'speople', 'jhsc'].includes(ctx.tab())) ctx.draw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watchList('sdocsigs', [], ss => { D.sigs = ss; if (['sdocs', 'sdash', 'sctl'].includes(ctx.tab())) ctx.draw(); }, () => {}));
 }
 export function docsTab(p) {
   const X = D.ctx, ppl = X.people().filter(x => x.active !== false);
@@ -96,7 +96,7 @@ export function docsTab(p) {
       ${l.map(d => { const need = ppl.filter(x => mustSign(d, x)), done = need.filter(x => signedBy(d, x.id));
         return `<tr data-sdrow="${esc((d.title + ' ' + (d.cat || '')).toLowerCase())}"><td><button class="link" type="button" data-sdopen="${d.id}"><b>${esc(d.title)}</b></button><div class="small muted">${d.pages ? d.pages + ' pages · ' : ''}${d.size ? (d.size / 1048576).toFixed(1) + ' MB' : ''}${(d.toc || []).length ? ` · ${d.toc.length} sections` : ''}</div></td>
           <td>${d.date ? esc(dLong(d.date)) : ''}${d.ver > 1 ? ` <span class="small muted">(v${d.ver})</span>` : ''}</td>
-          <td>${d.sign && d.sign !== 'none' ? `<span class="tag ${done.length === need.length ? 'green' : 'amber'}">${done.length} of ${need.length} signed</span> <span class="small muted">${d.sign === 'crew' ? 'crew' : d.sign === 'pos' ? 'position: ' + esc(d.pos || '?') : 'everyone'}</span>` : '<span class="small muted">Not required</span>'}</td>
+          <td>${d.sign && d.sign !== 'none' ? `<span class="tag ${done.length === need.length ? 'green' : 'amber'}">${done.length} of ${need.length} signed</span> <span class="small muted">${d.sign === 'crew' ? 'crew' : d.sign === 'pick' ? 'picked people' : d.sign === 'pos' ? 'position: ' + esc(d.pos || '?') : 'everyone'}</span>` : '<span class="small muted">Not required</span>'}</td>
           <td style="white-space:nowrap"><button class="btn sm" type="button" data-sdopen="${d.id}">Open</button> <button class="btn sm" type="button" data-sdedit="${d.id}">Edit</button></td></tr>`; }).join('')}</tbody></table></div></div>`).join('')
       : '<div class="card"><p class="muted" style="margin:0">No documents yet. Add the HSE manual first: it’s split into sections automatically so crews can jump straight to, say, “SOP 0014 Operating a Skid Steer”.</p></div>'}
     ${(() => { const todo = docTodo(ppl); return todo.length ? `<div class="card"><h3 style="margin-top:0">Haven’t read and signed yet (${todo.length})</h3><p class="small muted" style="margin-top:0">They see “📘 Read and sign” at the top of their HL crew app until they do.</p><ul class="tclist">${todo.map(({ d, p }) => `<li><b>${esc(p.name)}</b>: ${esc(d.title)}${d.signAt ? ` <span class="small muted">· asked ${esc(dLong(new Date(d.signAt).toISOString().slice(0, 10)))}</span>` : ''}</li>`).join('')}</ul></div>` : ''; })()}`;
@@ -349,4 +349,6 @@ async function bulkAdd(X, files, cat) {
 /* ---------- For the COR audit binder ---------- */
 export const auditDocs = () => ({ list: D.list, sigs: D.sigs, hsc: hscOf(D.meta), contacts: contactsOf(D.meta), links: linksOf(D.meta) });
 export const manualDoc = () => D.list.find(d => d.cat === 'Safety manual' && /hse|manual/i.test(d.title || '')) || D.list.find(d => d.cat === 'Safety manual');
+// For Document control (safetyctl.js).
+export const docsAll = () => D.list, sigsAll = () => D.sigs, safetyMeta = () => D.meta || {};
 export const openDoc = (d, page) => openViewer(D.ctx.backend, d, { page: page || 1 });
