@@ -9,14 +9,42 @@
 import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
-const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: 'ops', exp: {}, closed: {}, rolled: {} };
-const ROLES = { office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
+const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: '', exp: {}, closed: {}, rolled: {}, shared: {} };
+const ROLES = { cfo: 'Owner & CFO', owner: 'Owner', office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
 const FREQ = { daily: 'Every day', weekly: 'Every week', payperiod: 'Every pay period', monthly: 'Every month', quarterly: 'Every quarter' };
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
-const I = (id, freq, day, t, go, hint, how, sec = '') => ({ id, freq, day, t, go, hint, how, sec });
+// shared: the same task on more than one list (same id); whoever ticks it, it's ticked for everyone (meta/wfshared).
+const I = (id, freq, day, t, go, hint, how, sec = '', shared = false) => ({ id, freq, day, t, go, hint, how, sec, ...(shared ? { shared: true } : {}) });
+const SALES = (sec = '') => I('x-sales', 'daily', null, 'Check the Sales inbox', '', '', 'New requests for quotes, customer questions and bids. Reply or hand it on, and start an estimate for anything to price. Shared: when one of you ticks it, it’s ticked for both.', sec, true);
 
 export const WF_DEFAULT = {
+  // Jody: owner and CFO. A starting list to edit.
+  cfo: [
+    SALES(),
+    I('j-team', 'daily', null, 'Look over Team workflows', 'my', '', 'Anything overdue on the team’s lists below. A quick word now saves a mess at month end.'),
+    I('j-po', 'daily', null, 'Approve POs over the limit', 'po', 'poapp', 'POs over a person’s limit wait for you.'),
+    I('j-cash', 'weekly', 1, 'Cash and receivables', '', '', 'Monday: bank balance, what’s coming in and going out this week, and anything over 60 days on the A/R aging.'),
+    I('j-est', 'weekly', 2, 'Estimates out and follow-ups', 'contracts:est', '', 'Quotes out with customers: anything past its valid date or not followed up. Who calls whom.'),
+    I('j-week', 'weekly', 5, 'Review the week', 'dash', '', 'Friday: dispatches closed out, sites missed, overtime, units down, jobs ready to invoice.'),
+    I('j-pay', 'payperiod', null, 'Payroll check before it goes', 'time', '', 'Hours, overtime and anything unusual, before the Office Manager runs it.'),
+    I('j-cc', 'monthly', 8, 'Credit cards uploaded and coded', 'poacct', 'ccup', 'Every card’s statement is in, matched to POs and coded.'),
+    I('j-close', 'monthly', 12, 'Month-end close', '', '', 'Bank and card reconciliations done, A/P entered, A/R followed up. Then the P&L.'),
+    I('j-pl', 'monthly', 15, 'P&L and job costing review', 'reports', '', 'Last month’s P&L against budget, and the jobs that made or lost money.'),
+    I('j-bill', 'monthly', 'last', 'Billing totals check', 'contracts:mend', '', 'Contract billing and month-end billing: totals look right, nothing missed before invoices go out.'),
+    I('j-safety', 'monthly', 20, 'Safety numbers and the H&S committee', 'scor', '', 'COR numbers for the month and the committee’s open items.'),
+    I('j-gst', 'quarterly', 25, 'GST and WCB', '', '', 'GST return filed (if quarterly) and WCB reporting up to date.'),
+    I('j-rates', 'quarterly', 28, 'Estimating rates and markups', 'contracts:est', '', 'Labour, equipment and material costs still right? Compare a few finished jobs with their estimates.'),
+  ],
+  // Ryan: owner. A starting list to edit.
+  owner: [
+    I('y-apc', 'weekly', 2, 'Check Alberta Purchasing Connection for bids', 'https://purchasing.alberta.ca/', '', 'Search for landscaping, snow removal and grounds maintenance opportunities. Anything worth pricing: start an estimate and note the closing date.'),
+    I('y-quotes', 'weekly', 4, 'Follow up quotes sent', 'contracts:est', '', 'Estimates out with customers: call or email the ones a week old or more. Mark them won or lost.'),
+    I('y-cust', 'weekly', 5, 'Touch base with key customers', 'contracts:cust', '', 'Call or visit two of the bigger contract customers: how’s the service, anything coming up.'),
+    I('y-winloss', 'monthly', 5, 'Win/loss review', 'contracts:est', '', 'Quotes won and lost last month and why. Adjust pricing or follow-up if a pattern shows.'),
+    I('y-sites', 'monthly', 15, 'Quality check on contract sites', 'sites', '', 'Drive by three contract sites: is the work up to standard? Tell the Operations Manager what you find.'),
+  ],
   ops: [
+    SALES('Dispatch'),
     I('o-wx', 'daily', null, 'Check the forecast and decide on the work', 'my', '', 'Look at the 7-day forecast on My Day. Snow coming? Decide on a snow event or quick jobs and give crews a heads-up by mid-afternoon.', 'Dispatch'),
     I('o-close', 'daily', null, 'Close out routes and jobs that are finished', 'dash', 'events', 'Every snow event and quick job you start shows in the 🚚 Close out box above: end it when the crews are done, check the sites not visited, make field tickets for any that were done (that’s what gets invoiced), then tap Closed out.', 'Dispatch'),
     I('o-mclose', 'monthly', 'first', 'Last month closed out before billing', 'dash', 'events', 'First business day: every route, quick job and field ticket from last month is finished and checked. The office bills straight from them.', 'Dispatch'),
@@ -47,7 +75,7 @@ export const WF_DEFAULT = {
     I('f-cb1', 'monthly', 'first', 'Contract billing: beginning-of-month contracts', 'contracts:bill', 'cbinv', 'Sales & Invoicing → Contract billing: work out billing, print the sheet, invoice each contract in QuickBooks and tap Invoiced with the QuickBooks #.'),
     I('f-fuel', 'monthly', 'first', 'Enter last month’s diesel average', 'contracts:bill', 'fuel', 'For the fuel surcharge: the average diesel price per litre from last month’s fuel bills.'),
     I('f-cc', 'monthly', 5, 'Upload and code last month’s credit card statements', 'poacct', 'ccup', 'Purchasing → Credit cards: upload each card’s statement, match the POs, code the rest, make the QuickBooks file.'),
-    I('f-rec', 'monthly', 10, 'Reconcile the bank and credit cards', '', '', 'In QuickBooks, reconcile each bank account and credit card to its statement.'),
+    I('f-rec', 'monthly', 10, 'Reconcile the bank and credit cards', 'poacct', '', 'In QuickBooks, reconcile each bank account and credit card to its statement.'),
     I('f-mend', 'monthly', 'last', 'Month-end billing: extras, overages and ice melt', 'contracts:mend', '', 'Last business day: Month-end billing → one invoice per property. Open the field tickets to match each line. Use Reports → Dispatch summary by site.'),
     I('f-cbe', 'monthly', 'last', 'Contract billing: end-of-month contracts', 'contracts:bill', '', 'Contract billing for the contracts billed at the end of the month.'),
     I('f-gst', 'quarterly', 20, 'GST return (if you file quarterly)', '', '', 'Prepare and file the GST return for the quarter that just ended.'),
@@ -104,7 +132,7 @@ export function periodFor(it, now = new Date()) {
   return { key: t, due: t, show: false };
 }
 export const myRole = (pid = X && X.me()) => { const c = cfg(), p = X.people().find(x => x.id === pid); for (const r of Object.keys(ROLES)) { if ((c.who[r] || []).includes(pid)) return r; }
-  if (Object.values(c.who).some(l => (l || []).includes(pid))) return ''; const g = p && (p.group || ''); return { office: 'office', ops: 'ops', shop: 'shop', safety: 'safety' }[g] || ''; };
+  if (Object.values(c.who).some(l => (l || []).includes(pid))) return ''; const g = p && (p.group || ''); return g === 'owner' ? (/^jody\b/i.test(p.name || '') ? 'cfo' : 'owner') : { cfo: 'cfo', office: 'office', ops: 'ops', shop: 'shop', safety: 'safety' }[g] || ''; };
 const peopleIn = r => X.people().filter(p => p.active !== false && myRole(p.id) === r);
 
 const officeP = p => !!p && (p.role === 'admin' || ['owner', 'cfo', 'office', 'ops'].includes(p.group));
@@ -115,6 +143,7 @@ export function initWorkflow(ctx) {
   X = ctx;
   ctx.unsubs.push(ctx.backend.watch('meta/workflow', d => { W.cfg = d; redraw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watch('meta/evclose', d => { W.closed = d || {}; redraw(); }, () => {}));
+  ctx.unsubs.push(ctx.backend.watch('meta/wfshared', d => { W.shared = (d && d.done) || {}; redraw(); }, () => {}));
   W.mine = false; W.watched = {};
   // The owner sees the team's progress.
 }
@@ -123,7 +152,8 @@ const redraw = () => { if (X && X.tab() === 'my') X.draw(); };
 // The close-out item is done only when every dispatch is closed out (not just ended).
 const hintOf = it => { if (it.hint === 'oos' && X.units) { const o = oosState(); return { done: !o.changed, txt: o.changed ? 'changes to check' : '' }; }
   if (it.hint === 'events' && X.events) { const n = closeouts().length; return { done: !n, txt: `${n} to close out` }; } if (!it.hint || !X.hint) return null; try { return X.hint(it.hint); } catch (e) { return null; } };
-const isDone = (it, done) => { const P = periodFor(it); return !!done[it.id + '|' + P.key] || (cfg().auto && (hintOf(it) || {}).done === true); };
+const sharedBy = it => it.shared ? W.shared[it.id + '|' + periodFor(it).key] : null;
+const isDone = (it, done) => { const P = periodFor(it); return !!done[it.id + '|' + P.key] || !!sharedBy(it) || (cfg().auto && (hintOf(it) || {}).done === true); };
 const listFor = r => (cfg().roles[r] || []).filter(it => periodFor(it).show);
 const GROUPS = [['today', 'Today', it => it.freq === 'daily'], ['week', 'This week', it => it.freq === 'weekly'], ['pay', 'Pay period', it => it.freq === 'payperiod'], ['month', 'This month', it => it.freq === 'monthly' || it.freq === 'quarterly']];
 // Nothing due before the workflows started counts as overdue (no wall of red on day one).
@@ -165,8 +195,8 @@ function oosHTML() {
 function itemHTML(it) {
   const P = periodFor(it), dn = isDone(it, W.done), hi = hintOf(it), lt = late(it, W.done), soon = !dn && P.due === today();
         return `<li class="${dn ? 'done' : ''}"><label class="wfck"><input type="checkbox" data-wfc="${it.id}" ${dn ? 'checked' : ''}><span><b>${esc(it.t)}</b>${it.freq !== 'daily' ? ` <span class="small ${lt ? '' : 'muted'}" style="${lt ? 'color:#b91c1c;font-weight:600' : ''}">${lt ? 'was due' : soon ? 'due today' : P.due < today() && !dn ? 'was due' : 'due'} ${esc(dLong(P.due))}</span>` : ''}
-          ${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
-          <div class="wfact">${it.how ? `<button class="link small" type="button" data-wfh="${it.id}">${W.open[it.id] ? 'hide' : 'how'}</button>` : ''}${it.go && (!X.canGo || X.canGo(it.go)) ? `<button class="btn sm" type="button" data-wfg="${esc(it.go)}">Open ›</button>` : ''}</div>
+          ${it.shared ? (sb => sb && sb.by !== X.me() ? ` <span class="tag green" style="margin-left:4px">done by ${esc(((X.people().find(p => p.id === sb.by) || {}).name || '').split(' ')[0])}</span>` : ` <span class="tag" style="margin-left:4px">shared</span>`)(sharedBy(it)) : ''}${hi && !dn ? `<span class="tag ${hi.done ? 'green' : 'amber'}" style="margin-left:4px">${hi.done ? '✓ app shows this done' : esc(hi.txt || '')}</span>` : ''}</span></label>
+          <div class="wfact">${it.how ? `<button class="link small" type="button" data-wfh="${it.id}">${W.open[it.id] ? 'hide' : 'how'}</button>` : ''}${it.go && (/^https?:/.test(it.go) || !X.canGo || X.canGo(it.go)) ? `<button class="btn sm" type="button" data-wfg="${esc(it.go)}">${/^https?:/.test(it.go) ? 'Open website ↗' : 'Open ›'}</button>` : ''}</div>
           ${W.open[it.id] ? `<div class="small wfhow">${esc(it.how)}</div>` : ''}</li>`;
 }
 // Items under section headings (Operations): tap a heading to roll it up; a finished section rolls itself up.
@@ -180,7 +210,7 @@ function listHTML(items, r) {
 export function workflowHTML() {
   if (!X) return '';
   ensureWatch();
-  const owner = X.isOwner(); let r = myRole() || (owner ? W.own : '');
+  const owner = X.isOwner(); let r = owner ? (W.own || myRole() || 'cfo') : myRole();
   if (r === 'safety' && !owner && !(X.safetyLive && X.safetyLive())) r = '';
   let h = '';
   if (r) {
@@ -188,16 +218,16 @@ export function workflowHTML() {
     if (X.compact && !W.openCard) { const s0 = stats(r, W.done), next = L.filter(GROUPS[0][2]).find(it => !isDone(it, W.done)) || L.find(it => !isDone(it, W.done));
       return h + `<div class="card wfcard"><div class="row" style="justify-content:space-between;gap:8px;align-items:center"><div><b>📋 My workflow</b> <span class="small">${s0.d.length} of ${s0.L.length} done${s0.over.length ? ` · <b style="color:#b91c1c">${s0.over.length} overdue</b>` : ''}</span>${next ? `<div class="small muted">Next: ${esc(next.t)}</div>` : '<div class="small" style="color:#1e7b45">All done for now ✓</div>'}</div><button class="btn sm" type="button" data-wfopen="1">Open ▾</button></div></div>`; }
     const g = GROUPS.find(x => x[0] === W.tab) || GROUPS[0], items = L.filter(g[2]).sort((a, b) => periodFor(a).due.localeCompare(periodFor(b).due)), s = stats(r, W.done);
-    h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow ${owner && !myRole() ? Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${r === k ? 'primary' : ''}" type="button" data-wfown="${k}">${l}</button>`).join(' ') : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
+    h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow ${owner ? Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${r === k ? 'primary' : ''}" type="button" data-wfown="${k}">${l}</button>`).join(' ') : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${GROUPS.map(([k, l, f]) => { const n = L.filter(f), dn = n.filter(it => isDone(it, W.done)).length; return n.length ? `<button class="btn sm ${W.tab === k ? 'primary' : ''}" type="button" data-wft="${k}">${l} <span class="small">${dn}/${n.length}</span></button>` : ''; }).join('')}</div>${[0, 6].includes(new Date().getDay()) ? '<p class="small muted" style="margin:0 0 4px">Weekend: no daily list today.</p>' : ''}
       ${r === 'ops' ? closeHTML() + oosHTML() : ''}
       <ul class="wflist">${listHTML(items, r)}</ul>
       ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
   }
   if (owner) {
-    const team = Object.keys(ROLES).flatMap(rr => peopleIn(rr).filter(p => p.id !== X.me()).map(p => ({ p, rr, s: stats(rr, W.team[p.id] || {}) })));
+    const team = Object.keys(ROLES).flatMap(rr => peopleIn(rr).map(p => ({ p, rr, s: stats(rr, p.id === X.me() ? W.done : (W.team[p.id] || {})) })));
     h += `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 Team workflows</h3><div class="row" style="gap:6px"><button class="btn sm" type="button" id="wfWho">Who does which</button><button class="btn sm" type="button" id="wfEdit2">Edit the lists</button></div></div>
-      ${team.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Person</th><th>Today</th><th>This week</th><th>This month</th><th>Overdue</th></tr></thead><tbody>${team.map(({ p, rr, s }) => { const d = W.team[p.id] || {}, f = fn => { const n = s.L.filter(fn); return n.length ? `${n.filter(it => isDone(it, d)).length}/${n.length}` : '–'; };
+      ${team.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Person</th><th>Today</th><th>This week</th><th>This month</th><th>Overdue</th></tr></thead><tbody>${team.map(({ p, rr, s }) => { const d = p.id === X.me() ? W.done : (W.team[p.id] || {}), f = fn => { const n = s.L.filter(fn); return n.length ? `${n.filter(it => isDone(it, d)).length}/${n.length}` : '–'; };
         return `<tr><td><button class="link" type="button" data-wfx="${p.id}" style="text-align:left;padding-left:0"><b>${W.exp[p.id] ? '▾' : '▸'} ${esc(p.name)}</b></button><div class="small muted">${esc(ROLES[rr])}</div></td><td>${f(GROUPS[0][2])}</td><td>${f(GROUPS[1][2])}</td><td>${f(GROUPS[3][2])}</td><td class="small">${s.over.length ? s.over.map(it => `<div style="color:#b91c1c">${esc(it.t)}</div>`).join('') : '<span class="tag green">none</span>'}</td></tr>
           ${W.exp[p.id] ? `<tr><td colspan="5" style="background:var(--soft,#f6f8f7)">${rr === 'ops' && closeouts().length ? `<p class="small" style="margin:2px 0 6px"><b>🚚 Dispatches to close out:</b> ${closeouts().map(e => `${esc(e.name)}${e.active ? ' (still running)' : e.missed.length ? ` (${e.missed.length} not visited)` : ''}`).join(' · ')}</p>` : ''}${GROUPS.map(([, l, fn]) => { const n = s.L.filter(fn); return n.length ? `<div class="small" style="margin:4px 0"><b>${l}:</b> ${n.map(it => { const dn = isDone(it, d), lt = late(it, d); return `<span style="white-space:nowrap;margin-right:10px;${lt ? 'color:#b91c1c' : dn ? 'color:#1e7b45' : ''}">${dn ? '✓' : lt ? '!' : '○'} ${esc(it.t)}</span>`; }).join('')}</div>` : ''; }).join('')}</td></tr>` : ''}`; }).join('')}</tbody></table></div>` : '<p class="small muted" style="margin:6px 0 0">No one has a workflow yet. Tap “Who does which”.</p>'}
       <p class="small muted" style="margin:6px 0 0">While they learn, they tick each item themselves${cfg().auto ? '' : ' (the app only shows a hint)'}. ${cfg().auto ? 'Items the app can see done tick themselves.' : 'Once they’re in the habit, switch on auto-ticking under “Edit the lists”.'}</p></div>`;
@@ -205,6 +235,9 @@ export function workflowHTML() {
   return h;
 }
 async function setDone(it, on) {
+  if (it.shared) { const k = it.id + '|' + periodFor(it).key, sh = { ...W.shared }; if (on) sh[k] = { by: X.me(), at: Date.now() }; else delete sh[k];
+    const cut = Date.now() - 100 * 864e5; Object.keys(sh).forEach(x => { if ((sh[x].at || 0) < cut) delete sh[x]; }); W.shared = sh;
+    try { await X.backend.set('meta/wfshared', { done: sh }); } catch (e) { toast(errText(e), 'bad'); } return; }
   const P = periodFor(it), k = it.id + '|' + P.key, done = { ...W.done };
   if (on) done[k] = { at: Date.now() }; else delete done[k];
   // Keep the last ~3 months of ticks.
@@ -214,7 +247,7 @@ async function setDone(it, on) {
 }
 export function wireWorkflow(p) {
   if (!X) return;
-  const r = myRole() || (X.isOwner() ? W.own : ''), L = r ? cfg().roles[r] || [] : [];
+  const r = X.isOwner() ? (W.own || myRole() || 'cfo') : myRole(), L = r ? cfg().roles[r] || [] : [];
   $$('[data-wfown]', p).forEach(b => b.onclick = () => { W.own = b.dataset.wfown; X.draw(); });
   $$('[data-wfopen]', p).forEach(b => b.onclick = () => { W.openCard = b.dataset.wfopen === '1'; X.draw(); });
   $$('[data-wfsec]', p).forEach(b => b.onclick = () => { const k = b.dataset.wfsec; W.rolled[k] = b.getAttribute('aria-expanded') === 'true'; X.draw(); });
@@ -229,7 +262,7 @@ export function wireWorkflow(p) {
   $$('[data-wft]', p).forEach(b => b.onclick = () => { W.tab = b.dataset.wft; X.draw(); });
   $$('[data-wfc]', p).forEach(c => c.onchange = async () => { const it = L.find(x => x.id === c.dataset.wfc); if (it) { await setDone(it, c.checked); X.draw(); } });
   $$('[data-wfh]', p).forEach(b => b.onclick = () => { W.open[b.dataset.wfh] = !W.open[b.dataset.wfh]; X.draw(); });
-  $$('[data-wfg]', p).forEach(b => b.onclick = () => X.goTo(b.dataset.wfg));
+  $$('[data-wfg]', p).forEach(b => b.onclick = () => /^https?:/.test(b.dataset.wfg) ? window.open(b.dataset.wfg, '_blank', 'noopener') : X.goTo(b.dataset.wfg));
   ['#wfEdit', '#wfEdit2'].forEach(s => { const b = $(s, p); if (b) b.onclick = () => editLists('ops'); });
   const w = $('#wfWho', p); if (w) w.onclick = whoForm;
 }
@@ -237,7 +270,7 @@ function whoForm() {
   const c = cfg(), ppl = X.people().filter(p => p.active !== false && (p.role === 'admin' || ['office', 'ops', 'owner', 'cfo', 'shop', 'safety'].includes(p.group))).sort((a, b) => a.name.localeCompare(b.name));
   X.dialog('Who does which workflow', `<p class="small muted" style="margin-top:0">Until you set this, each list goes to the group with the same name (Office Manager, Operations Manager, Shop Foreman, Safety). Shop Foreman and Safety see theirs on the HL crew app’s Home screen too.</p>
     ${ppl.map(p => `<div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>${esc(p.name)}</span><select data-wfw="${p.id}" style="width:auto"><option value="">No workflow</option>${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${myRole(p.id) === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div>`).join('')}`,
-    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => { const who = { office: [], ops: [], shop: [], safety: [], none: [] }; $$('[data-wfw]').forEach(s => (who[s.value || 'none']).push(s.dataset.wfw));
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => { const who = { cfo: [], owner: [], office: [], ops: [], shop: [], safety: [], none: [] }; $$('[data-wfw]').forEach(s => (who[s.value || 'none']).push(s.dataset.wfw));
       try { await X.backend.set('meta/workflow', { who, ...(cfg().start ? {} : { start: today() }) }, { merge: true }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
 function editLists(r) {
