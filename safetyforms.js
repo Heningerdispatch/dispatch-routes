@@ -4,8 +4,10 @@
 // Each completed form is one doc in `sforms`: { type, data, title, date, by, at, upd, updBy }.
 // Signatures and sketches are small PNGs kept in the record; photos are shrunk JPEGs (a record must stay under ~900 KB).
 import { $, $$, esc, toast, errText, twoTap, retainNote, docWin } from './common.js';
-import { docTodo, certsDue, hscRole, loadPdfjs } from './safetydocs.js';
-import { watchQuiz, quizPending, lastPass, sendQuiz, quizState } from './quiz.js';
+import { docTodo, certsDue, hscRole, loadPdfjs, readingOf } from './safetydocs.js';
+import { watchQuiz, quizPending, lastPass, sendQuiz, quizState, printCert } from './quiz.js';
+// Until Safety is launched nothing is sent to anyone (Admin → Groups & access).
+const sHeld = () => !(X && X.safetyLive && X.safetyLive());
 import { QUIZ } from './quizdata.js';
 
 let X = null;
@@ -792,7 +794,7 @@ export function profilesTab(p) {
         <td>${m.meets.filter(r => recDate(r) >= y12).length}</td><td>${m.inc.length || ''}</td><td>${m.acts.length ? `<span class="tag ${m.acts.some(a => a.row.due && a.row.due < today()) ? 'red' : 'amber'}">${m.acts.length}</span>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>`;
   wireCommon(p);
   $('#spMatrix', p).onclick = () => { SF.matrix = true; X.draw(); };
-  $('#spQuizAll', p).onclick = () => { const crew = ppl.filter(x => ['crew', 'shop', 'mech'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
+  $('#spQuizAll', p).onclick = () => { if (sHeld()) return toast('On hold until you launch Safety', 'bad'); const crew = ppl.filter(x => ['crew', 'shop', 'mech'].includes(x.group) || (!x.group && x.role !== 'admin')); if (!crew.length) return toast('No crew found', 'bad'); if (confirm(`Send the ${QUIZ.length}-question safety quiz to ${crew.length} crew members?`)) sendQuiz(X, crew); };
   const q = $('#spQ', p); q.oninput = () => { SF.pq = q.value; clearTimeout(SF.pqt); SF.pqt = setTimeout(() => { X.draw(); setTimeout(() => { const n = $('#spQ'); if (n) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }, 0); }, 400); };
 }
 // For the Admin employee profile and the employee list: the safety side of one person, read-only.
@@ -817,14 +819,16 @@ function profile(p, x) {
       <div class="sff"><h3 class="sfh">⚠️ Incidents (${m.inc.length})</h3>${m.inc.length ? `<ul class="tclist">${m.inc.map(r => li(r)).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
       <div class="sff"><h3 class="sfh">📌 Open action items (${m.acts.length})</h3>${m.acts.length ? `<ul class="tclist">${m.acts.map(({ r, f, row }) => `<li>${esc(f.cols.filter(([, , t]) => t === 'text' || t === 'area').map(([k]) => row[k]).filter(Boolean).join(': '))} ${row.due ? `<span class="tag ${row.due < today() ? 'red' : 'grey'}">${esc(dLong(row.due))}</span>` : ''} <button class="link small" type="button" data-sfopen="${r.id}">${esc(FORM(r.type).name)}</button></li>`).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
       <div class="sff"><h3 class="sfh">📝 Safety training quiz</h3>${(q => q ? `<p class="small"><span class="tag green">Passed</span> ${esc(dLong(new Date(q.at).toISOString().slice(0, 10)))} · ${q.first} of ${q.total} on the first try${q.tries > 1 ? `, ${q.tries} tries` : ''}</p>` : '<p class="small muted">Not taken yet.</p>')(lastPass(x.id))}
-        ${quizPending().some(a => a.pid === x.id) ? '<p class="small"><span class="tag amber">Sent, waiting for them</span></p>' : ''}<button class="btn sm" type="button" id="spQuiz">📝 Send the safety quiz to their phone</button></div>
+        ${quizPending().some(a => a.pid === x.id) ? '<p class="small"><span class="tag amber">Sent, waiting for them</span></p>' : ''}<button class="btn sm" type="button" id="spQuiz" ${sHeld() ? 'disabled title="On hold until you launch Safety"' : ''}>📝 Send the safety quiz to their phone</button>${lastPass(x.id) ? ' <button class="btn sm" type="button" id="spCert">🎓 Certificate</button>' : ''}</div>
+      <div class="sff"><h3 class="sfh">📖 Safety manual reading</h3>${(R => R ? `<p class="small"><span class="tag ${R.done === R.docs.length ? 'green' : 'amber'}">${R.done} of ${R.docs.length} read</span> ${R.signed ? `· signed ${esc(dLong(new Date(R.signed.at).toISOString().slice(0, 10)))}` : '· not signed yet'}</p>` : '<p class="small muted">Not given yet. Give it from Safety → Document control.</p>')(readingOf(x.id))}</div>
     </div></div>`;
   wireCommon(p);
   $('#spBack', p).onclick = () => { SF.prof = null; X.draw(); };
   const ob = $('#spOnb', p); if (ob) ob.onclick = () => X.onb.start(x);
   $('#spOrient', p).onclick = () => { const d = newData(FORM('orient')); d.worker = x.name; d.sdate = t.hired || ''; SF.draft = { id: null, type: 'orient', data: d }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); };
   $('#spPrint', p).onclick = () => printProfile(x, m);
-  $('#spQuiz', p).onclick = () => sendQuiz(X, [x]);
+  $('#spQuiz', p).onclick = () => sHeld() ? toast('On hold until you launch Safety', 'bad') : sendQuiz(X, [x]);
+  const sc = $('#spCert', p); if (sc) sc.onclick = () => { const q = lastPass(x.id), R = readingOf(x.id); printCert(x.name, q, R && R.signed ? { n: R.docs.length, at: R.signed.at } : null); };
   $$('[data-cert]', p).forEach(b => b.onclick = () => certForm(x, SF.certs.find(c => c.id === b.dataset.cert)));
   $$('[data-certimg]', p).forEach(b => b.onclick = () => { const c = SF.certs.find(y => y.id === b.dataset.certimg); X.dialog(c.kind + (c.no ? ' #' + c.no : ''), ((c.pics && c.pics.length) ? c.pics : [c.photo]).map(u => `<img src="${u}" alt="" style="max-width:100%;margin-bottom:8px;border-radius:6px">`).join(''), [{ label: 'Close' }]); });
 }
@@ -965,7 +969,7 @@ export function matrixDoc() {
 export function onbFacts(pid) {
   const x = X.people().find(p => p.id === pid) || {}, cs = SF.certs.filter(c => c.pid === pid), nm = (x.name || '').trim().toLowerCase();
   return { lic: cs.some(c => /driver.s licence/i.test(c.kind || '')), abs: cs.some(c => /abstract/i.test(c.kind || '')), pin: !!x.pinUid,
-    orient: SF.list.some(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === nm), quiz: !!lastPass(pid), docs: !docTodo(X.people()).some(t => t.p.id === pid) };
+    orient: SF.list.some(r => r.type === 'orient' && (r.data.worker || '').trim().toLowerCase() === nm), quiz: !!lastPass(pid), docs: !docTodo(X.people()).some(t => t.p.id === pid), reading: !!((readingOf(pid) || {}).signed) };
 }
 // Annual trend analysis (HSE administration policy, COR audit 10.2): numbers by month and season, incidents by type, cause, place and unit.
 export function trendData(year, ext) {

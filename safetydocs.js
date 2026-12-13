@@ -159,7 +159,7 @@ export function loadPdfjs() {
     s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; res(window.pdfjsLib); }; s.onerror = () => { pdfjsP = null; rej(new Error('Couldn’t load the document viewer. Check the connection.')); }; document.head.appendChild(s); });
   return pdfjsP;
 }
-export async function openViewer(be, d, { page = 1, onSign = null } = {}) {
+export async function openViewer(be, d, { page = 1, onSign = null, signLabel = '' } = {}) {
   if (!d) return;
   if (isImg(d)) {   // a photo (e.g. a certificate): show it full screen
     const ov = document.createElement('div'); ov.className = 'pdfv'; ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Close</button><b class="pdfvt">${esc(d.title)}</b></div><div class="pdfvp"><p class="muted">Opening…</p></div>${onSign ? '<div class="pdfvf"><button class="btn primary" type="button" data-s>✍️ I’ve read it: sign</button></div>' : ''}`;
@@ -172,7 +172,7 @@ export async function openViewer(be, d, { page = 1, onSign = null } = {}) {
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-pv="close">‹ Close</button><b class="pdfvt">${esc(d.title)}</b>
       <button class="btn sm" type="button" data-pv="toc">☰ Contents</button><span class="small pdfvn"></span><button class="btn sm" type="button" data-pv="out" aria-label="Smaller">−</button><button class="btn sm" type="button" data-pv="in" aria-label="Bigger">+</button></div>
     <div class="pdfvb"><aside class="pdfvs" hidden><input class="pdfvq" placeholder="Search the document" aria-label="Search the document"><div class="pdfvl"></div></aside><div class="pdfvp"><p class="muted pdfvmsg" style="padding:20px">Opening…</p></div></div>
-    ${onSign ? '<div class="pdfvf"><span class="small">When you’ve read it:</span><button class="btn primary" type="button" data-pv="sign">✍️ I’ve read and understand it: sign</button></div>' : ''}`;
+    ${onSign ? `<div class="pdfvf"><span class="small">When you’ve read it:</span><button class="btn primary" type="button" data-pv="sign">${esc(signLabel || '✍️ I’ve read and understand it: sign')}</button></div>` : ''}`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   const close = () => { obs && obs.disconnect(); ov.remove(); document.body.style.overflow = ''; };
   const pane = $('.pdfvp', ov), side = $('.pdfvs', ov), list = $('.pdfvl', ov), q = $('.pdfvq', ov), msg = $('.pdfvmsg', ov);
@@ -183,7 +183,7 @@ export async function openViewer(be, d, { page = 1, onSign = null } = {}) {
     if (a === 'sign' && onSign) onSign(close); });
   try {
     const [lib, url] = await Promise.all([loadPdfjs(), fileURL(be, d.fileId, f => { msg.textContent = `Downloading… ${Math.round(f * 100)}%`; })]);
-    pdf = await lib.getDocument(url).promise;
+    pdf = await lib.getDocument({ url }).promise;
   } catch (e) { msg.textContent = 'Couldn’t open it: ' + errText(e); return; }
   const first = await pdf.getPage(1), vp1 = first.getViewport({ scale: 1 }), ratio = vp1.height / vp1.width;
   const cur = () => { const ps = $$('.pdfpg', pane), top = pane.scrollTop + 60; let n = 1; ps.forEach(el => { if (el.offsetTop <= top) n = +el.dataset.p; }); return n; };
@@ -233,15 +233,55 @@ export function startCrewDocs(ctx) {
   C.ctx = ctx; const host = document.getElementById('docbar'), btn = document.getElementById('docBtn');
   if (btn) btn.onclick = () => crewDocList();   // shown by the crew app when Safety is turned on for this person
   const u1 = ctx.backend.watchList('sdocs', [], ds => { C.list = ds; paint(); }, () => {});
-  const u3 = ctx.backend.watch('meta/safety', m => { C.meta = m || {}; }, () => {});
+  const u3 = ctx.backend.watch('meta/safety', m => { C.meta = m || {}; paint(); }, () => {});
   const u2 = ctx.backend.watchList('sdocsigs', [['pid', '==', ctx.me()]], ss => { C.mine = Object.fromEntries(ss.map(s => [s.docId + '_' + s.ver, s])); paint(); }, () => {});
   function paint() {
     if (!host) return; const me = ctx.people().find(p => p.id === ctx.me());
-    const todo = C.list.filter(d => mustSign(d, me) && !C.mine[d.id + '_' + (d.ver || 1)]);
-    host.innerHTML = todo.length ? `<div class="wrap">${todo.map(d => { const late = d.signAt && Date.now() - d.signAt > 7 * 864e5; return `<button type="button" class="banner ${late ? 'bad' : 'info'} signask" data-dsign="${d.id}">📘 <b>${late ? 'Overdue: read and sign' : 'Read and sign'}</b> ${esc(d.title)} <span class="small">Tap to open ›</span></button>`; }).join('')}</div>` : '';
+    const todo = C.list.filter(d => mustSign(d, me) && !C.mine[d.id + '_' + (d.ver || 1)]), R = crewReading();
+    host.innerHTML = (R && !R.signed ? `<div class="wrap"><button type="button" class="banner info signask" id="rdGo">📖 <b>Safety manual reading</b> <span class="small">${R.done} of ${R.docs.length} read${R.done === R.docs.length ? ': sign to finish' : ''}</span></button></div>` : '') + (todo.length ? `<div class="wrap">${todo.map(d => { const late = d.signAt && Date.now() - d.signAt > 7 * 864e5; return `<button type="button" class="banner ${late ? 'bad' : 'info'} signask" data-dsign="${d.id}">📘 <b>${late ? 'Overdue: read and sign' : 'Read and sign'}</b> ${esc(d.title)} <span class="small">Tap to open ›</span></button>`; }).join('')}</div>` : '');
     $$('[data-dsign]', host).forEach(b => b.onclick = () => crewRead(C.list.find(d => d.id === b.dataset.dsign), true));
+    const rg = $('#rdGo', host); if (rg) rg.onclick = readingView;
   }
+  C.paint = paint;
   return () => { u1(); u2(); u3(); if (host) host.innerHTML = ''; if (btn) btn.hidden = true; };
+}
+/* ---------- Safety manual reading (onboarding): a list of documents, one "I've read and understand this" for each (only possible
+   from inside the document), then one signature for the lot. A document revised later comes back by itself (new version).
+   meta/safety.readAsk = { pid: { at, by, list: [docIds] } }   acks: sdocsigs/{docId}_{ver}_{pid} { kind: 'ack' }   end: sdocsigs/reading_{at}_{pid} ---------- */
+function readingFor(meta, docs, sigs, pid) {
+  const ask = ((meta || {}).readAsk || {})[pid]; if (!ask) return null;
+  const ds = (ask.list || []).map(id => docs.find(d => d.id === id)).filter(d => d && !(d.ctl && d.ctl.status === 'retired'));
+  const has = (d) => sigs.some(s => s.pid === pid && s.docId === d.id && s.ver === (d.ver || 1));
+  const fin = sigs.find(s => s.pid === pid && s.docId === 'reading' && s.ver === ask.at);
+  const done = ds.filter(has).length; return { ask, docs: ds, has, done, signed: fin && done === ds.length ? fin : null, finAt: fin ? fin.at : null };
+}
+export const readingOf = pid => readingFor(D.meta, D.list, D.sigs, pid);
+const crewReading = () => C.ctx ? readingFor(C.meta, C.list, Object.values(C.mine || {}).map(s => ({ ...s })), C.ctx.me()) : null;
+export const crewDocsAll = () => (C.list && C.list.length ? C.list : D.list);
+async function ackDoc(d) {
+  const ctx = C.ctx, me = ctx.people().find(p => p.id === ctx.me()) || {}, ver = d.ver || 1;
+  await ctx.backend.set(`sdocsigs/${d.id}_${ver}_${ctx.me()}`, { docId: d.id, ver, pid: ctx.me(), name: me.name || '', kind: 'ack', at: Date.now() });
+  C.mine = { ...(C.mine || {}), [d.id + '_' + ver]: { docId: d.id, ver, pid: ctx.me(), at: Date.now(), kind: 'ack' } };
+}
+function readingView() {
+  const ctx = C.ctx, me = ctx.people().find(p => p.id === ctx.me()) || {};
+  const ov = document.createElement('div'); ov.className = 'pdfv';
+  const paintR = () => { const R = crewReading(); if (!R) { ov.remove(); return; } const pct = R.docs.length ? Math.round(R.done / R.docs.length * 100) : 100;
+    const byCat = [...new Set(R.docs.map(d => d.cat || 'Other'))].map(c => [c, R.docs.filter(d => (d.cat || 'Other') === c)]);
+    ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📖 Safety manual reading</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
+      <div class="card" style="margin-top:12px"><b>${R.done} of ${R.docs.length} read</b> · ${pct}%<div class="ccbar" style="width:100%"><span style="width:${pct}%"></span></div>
+        <p class="small muted" style="margin:6px 0 0">Open each one and read it. At the bottom, tap <b>“I’ve read and understand this”</b>. When they’re all done, sign once to finish. Ask your supervisor or the H&S rep about anything that isn’t clear.</p></div>
+      ${R.done === R.docs.length && !R.signed ? '<button type="button" class="btn primary full" data-rsign style="margin:10px 0">✍️ Sign: I have read and understood all of these</button>' : ''}
+      ${R.signed ? `<div class="banner ok" style="margin:10px 0">✓ All read and signed ${esc(new Date(R.signed.at).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' }))}.</div>` : ''}
+      ${byCat.map(([c, l]) => `<h3 style="margin:14px 0 6px">${esc(c)}</h3>${l.map(d => `<button type="button" class="btn full libdoc" data-ropen="${d.id}" style="justify-content:space-between"><span>${R.has(d) ? '✅' : '⬜'} ${esc(d.title)}</span><small>${R.has(d) ? 'read' : 'open ›'}</small></button>`).join('')}`).join('')}</div>`; };
+  paintR(); document.body.appendChild(ov); document.body.style.overflow = 'hidden';
+  ov.addEventListener('click', e => {
+    if (e.target.closest('[data-x]')) { ov.remove(); document.body.style.overflow = ''; if (C.paint) C.paint(); return; }
+    const o = e.target.closest('[data-ropen]'); if (o) { const d = C.list.find(x => x.id === o.dataset.ropen), R = crewReading();
+      openViewer(ctx.backend, d, { onSign: R && !R.has(d) ? async closeV => { try { await ackDoc(d); toast('✓ Marked as read'); closeV && closeV(); paintR(); } catch (er) { toast(errText(er), 'bad'); } } : null, signLabel: '✓ I’ve read and understand this' }); }
+    if (e.target.closest('[data-rsign]') && !document.querySelector('.pdfv.sig')) { const R = crewReading(); signPad({ id: 'reading', ver: R.ask.at, title: 'Safety manual reading: all ' + R.docs.length + ' documents' }, me, () => { setTimeout(paintR, 300); });
+      const sg = [...document.querySelectorAll('.pdfv.sig')].pop(); if (sg) sg.style.zIndex = 10002; }   // above this list
+  });
 }
 function crewDocList() {
   const meP = C.ctx.people().find(p => p.id === C.ctx.me());
@@ -251,6 +291,7 @@ function crewDocList() {
   const ov = document.createElement('div'); ov.className = 'pdfv';
   const m = C.meta || {}, hsc = Object.entries(hscOf(m)).map(([pid, v]) => ({ p: C.ctx.people().find(x => x.id === pid), ...v })).filter(x => x.p);
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Back</button><b class="pdfvt">📘 Safety</b></div><div class="wrap" style="overflow:auto;flex:1;padding-bottom:30px">
+    ${(R => R ? `<button type="button" class="btn full" data-rlist style="margin-top:12px;display:block;text-align:center">📖 My safety manual reading <span class="small">${R.done} of ${R.docs.length}${R.signed ? ' · signed ✓' : ''}</span></button>` : '')(crewReading())}
     ${C.ctx.flha ? '<button type="button" class="btn primary full" data-soloflha style="margin-top:12px;display:block;text-align:center">📋 Fill out an FLHA<div class="small" style="font-weight:400">for work that isn’t on your route</div></button>' : ''}
     ${lib.length ? `<h3 style="margin:16px 0 6px">📚 SOPs, SWPs & SDS</h3><input id="cdS" type="search" placeholder="🔍 Search (e.g. skid steer, diesel, lifting)" autocomplete="off">
       <div class="libcats">${LIB.map(([c, l, ic]) => { const n = lib.filter(d => d.cat === c).length; return n ? `<button type="button" class="libcat" data-lib="${esc(c)}"><span>${ic}</span><b>${esc(l)}</b><small>${n}</small></button>` : ''; }).join('')}</div><div id="cdLib"></div>` : ''}
@@ -261,7 +302,7 @@ function crewDocList() {
     ${(() => { const m = C.list.find(d => (d.toc || []).length); return m ? `<h3 style="margin:18px 0 6px">Quick links: ${esc(m.title)}</h3><input id="cdQ" placeholder="Find a policy, SOP or SWP (e.g. skid steer)" style="margin-bottom:6px"><div id="cdL">${quick(m, '')}</div>` : ''; })()}</div>`;
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   const close = () => { ov.remove(); document.body.style.overflow = ''; };
-  ov.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); if (e.target.closest('[data-soloflha]')) { close(); return C.ctx.flha(); } const o = e.target.closest('[data-dopen]'); if (o) crewRead(C.list.find(d => d.id === o.dataset.dopen), false, +(o.dataset.pg || 1)); });
+  ov.addEventListener('click', e => { if (e.target.closest('[data-x]')) close(); if (e.target.closest('[data-soloflha]')) { close(); return C.ctx.flha(); } if (e.target.closest('[data-rlist]')) { close(); return readingView(); } const o = e.target.closest('[data-dopen]'); if (o) crewRead(C.list.find(d => d.id === o.dataset.dopen), false, +(o.dataset.pg || 1)); });
   // Library: tap SOPs / SWPs / SDS for the list, or search across all three.
   let libCat = '';
   const libRow = d => `<button type="button" class="btn full libdoc" data-dopen="${d.id}"><span>${esc(d.title)}</span>${C.mine[d.id + '_' + (d.ver || 1)] ? ' <span class="tag green">signed</span>' : ''}<small>${esc((LIB.find(x => x[0] === d.cat) || [, ''])[1])}</small></button>`;

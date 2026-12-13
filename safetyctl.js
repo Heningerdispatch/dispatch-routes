@@ -13,7 +13,7 @@
 //                                    { type: 'act', t, src, rec (a recommendation to the employer), owner, due, st, resp: { text, date, by }, meet, by, at, done }
 import { $, $$, esc, toast, errText } from './common.js';
 import { putFile, getFileBlob } from './filestore.js';
-import { docsAll, sigsAll, openViewer, DOC_CATS, unpublished } from './safetydocs.js';
+import { docsAll, sigsAll, openViewer, DOC_CATS, unpublished, readingOf } from './safetydocs.js';
 import { sendTo } from './messages.js';
 import { header, printDoc } from './printkit.js';
 
@@ -73,6 +73,7 @@ export function ctlTab(p) {
     ${(() => { const up = L0.filter(unpublished); return held() || up.length ? `<div class="banner ${held() ? 'warn' : 'info'}" style="margin-top:10px">${held() ? '<b>🔒 On hold for your review.</b> Nothing here is sent to anyone until you launch Safety: no notices, no read and sign, no posted minutes. ' : ''}${up.length ? `${up.length} document${up.length > 1 ? 's' : ''} split from the manual ${up.length > 1 ? 'are' : 'is'} not on the crew app yet. <button class="btn sm" type="button" id="dcPub" style="margin-left:6px">Publish ${up.length} to the crew app</button>` : ''}</div>` : ''; })()}
     ${manual && todo.length ? `<div class="banner info" style="margin-top:10px"><b>📑 Split “${esc(manual.title)}” into ${todo.length} separate documents</b><div class="small">Each policy, SOP, SWP, hazard assessment, emergency procedure and form becomes its own PDF: crews and office open just that one, and each gets its own version, review date and history. The full manual stays as it is. The new documents stay off the crew app until you publish them.</div><button class="btn primary" type="button" id="dcSplit" style="margin-top:6px">Split the manual</button></div>` : ''}
   </div>
+  ${readCard()}
   <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap;align-items:center">
       <select id="dcCat" style="width:auto"><option value="">All kinds</option>${cats.map(c => `<option ${K.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
       <select id="dcF" style="width:auto">${[['all', 'In use'], ['over', 'Review overdue'], ['soon', 'Review due soon'], ['changed', 'Changed in 12 months'], ['retired', 'Retired']].map(([v, l]) => `<option value="${v}" ${K.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -105,8 +106,45 @@ export function ctlTab(p) {
   $('#dcReg', p).onclick = () => printRegister(L0);
   $('#dcLog', p).onclick = () => printLog(L0);
   const sp = $('#dcSplit', p); if (sp) sp.onclick = () => splitManual(manual, todo, redo);
+  wireRead(p, redo);
   const pb = $('#dcPub', p); if (pb) { let arm = false; pb.onclick = async () => { if (!arm) { arm = true; pb.textContent = 'Tap again: crews will see them'; return; }
     pb.disabled = true; let ok = 0; for (const d of L0.filter(unpublished)) { try { await addHist(d, { act: 'publish', date: today(), note: 'Put on the crew app' }, { pub: true }); ok++; } catch (e) { toast(errText(e), 'bad'); break; } } toast(`${ok} published to the crew app`); redo(); }; }
+}
+
+/* ---------- Safety manual reading (onboarding): which documents, who has it, and how far they are ---------- */
+const READ_CATS = ['Policies', 'Safe operating procedures (SOPs)', 'Safe work practices (SWPs)', 'Hazard assessments', 'Emergency response'];
+const rdCfg = () => ((X.safetyMeta && X.safetyMeta()) || {}).reading || {};
+const rdDefault = () => { const L = ctlList().filter(d => statusOf(d) !== 'retired' && READ_CATS.includes(d.cat)); return L.length ? L : ctlList().filter(d => d.cat === 'Safety manual'); };
+const rdBase = () => { const b = rdCfg().base; return b ? b.map(id => docsAll().find(d => d.id === id)).filter(Boolean) : rdDefault(); };
+const posOf = p => String((p && p.position) || '').trim();
+const rdFor = p => { const extra = ((rdCfg().pos || {})[posOf(p)] || []).map(id => docsAll().find(d => d.id === id)).filter(Boolean); return [...new Set([...rdBase(), ...extra])]; };
+function readCard() {
+  const asked = Object.keys(((X.safetyMeta && X.safetyMeta()) || {}).readAsk || {}).map(pid => ({ p: X.people().find(x => x.id === pid), R: readingOf(pid) })).filter(x => x.p && x.R);
+  const pos = Object.keys(rdCfg().pos || {});
+  return `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h3 style="margin:0">📖 Safety manual reading (onboarding)</h3><p class="small muted" style="margin:2px 0 0">Each person opens every document on the list and taps “I’ve read and understand this” at the bottom of it, then signs once. It shows on their HL app, phone or computer. A document revised later comes back to them by itself.</p></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="rdPick">Documents on the list (${rdBase().length})</button><button class="btn sm" type="button" id="rdPos">Extra for a position${pos.length ? ` (${pos.length})` : ''}</button><button class="btn sm primary" type="button" id="rdAsk" ${held() ? 'disabled title="On hold until you launch Safety"' : ''}>📖 Give it to people</button></div></div>
+    ${held() ? '<p class="small" style="color:#9a4a00;margin:6px 0 0">🔒 On hold: you can set up the list now; giving it to people opens when you launch Safety.</p>' : ''}
+    ${asked.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Person</th><th>Read</th><th>Signed</th><th>Given</th></tr></thead><tbody>${asked.sort((a, b) => a.p.name.localeCompare(b.p.name)).map(({ p, R }) => `<tr><td><b>${esc(p.name)}</b>${posOf(p) ? `<div class="small muted">${esc(posOf(p))}</div>` : ''}</td><td><span class="tag ${R.done === R.docs.length ? 'green' : 'amber'}">${R.done} of ${R.docs.length}</span></td><td class="small">${R.signed ? esc(dLong(new Date(R.signed.at).toISOString().slice(0, 10))) : '—'}</td><td class="small">${esc(dLong(new Date(R.ask.at).toISOString().slice(0, 10)))}</td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+}
+function docPick(title, sel, save) {
+  const L = ctlList().filter(d => statusOf(d) !== 'retired' && !['Company certificates', 'Forms'].includes(d.cat)).sort((a, b) => (a.cat || '').localeCompare(b.cat || '') || String(a.title).localeCompare(String(b.title), undefined, { numeric: true }));
+  const cats = [...new Set(L.map(d => d.cat))];
+  X.dialog(title, `<div style="max-height:55vh;overflow:auto">${cats.map(c => `<h4 style="margin:10px 0 4px">${esc(c)} <button class="link small" type="button" data-rpc="${esc(c)}">all</button></h4>${L.filter(d => d.cat === c).map(d => `<label class="chk"><input type="checkbox" data-rpd="${d.id}" data-cat="${esc(c)}" ${sel.includes(d.id) ? 'checked' : ''}> ${esc(d.title)}</label>`).join('')}`).join('')}</div>`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => { try { await save($$('[data-rpd]:checked').map(x => x.dataset.rpd)); d.close(); toast('Saved'); X.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  $$('[data-rpc]').forEach(b => b.onclick = () => { const bx = $$(`[data-rpd][data-cat="${b.dataset.rpc}"]`), on = !bx.every(x => x.checked); bx.forEach(x => { x.checked = on; }); });
+}
+function wireRead(p, redo) {
+  const sm = patch => X.backend.set('meta/safety', patch, { merge: true });
+  $('#rdPick', p).onclick = () => docPick('Documents everyone reads', rdBase().map(d => d.id), ids => sm({ reading: { ...rdCfg(), base: ids } }));
+  $('#rdPos', p).onclick = () => { const ps = [...new Set(active().map(posOf).filter(Boolean))].sort();
+    X.dialog('Extra reading for a position', `<p class="small muted" style="margin-top:0">On top of the main list, e.g. a plow operator also reads the loader, sand truck and plow truck SOPs. Positions come from each person in People.</p><select id="rdP">${ps.map(x => `<option>${esc(x)}</option>`).join('') || '<option value="">No positions set in People yet</option>'}</select>`,
+      [{ label: 'Cancel' }, { label: 'Pick documents', cls: 'primary', run: () => { const po = $('#rdP').value; if (!po) return toast('Set positions in People first', 'bad'); docPick(`Extra for: ${po}`, (rdCfg().pos || {})[po] || [], ids => sm({ reading: { ...rdCfg(), pos: { ...(rdCfg().pos || {}), [po]: ids } } })); } }]); };
+  const a = $('#rdAsk', p); if (a) a.onclick = () => { if (held()) return toast('On hold until you launch Safety', 'bad');
+    const cur = ((X.safetyMeta && X.safetyMeta()) || {}).readAsk || {};
+    X.dialog('Give the safety manual reading to…', `<p class="small muted" style="margin-top:0">It shows as “📖 Safety manual reading” at the top of their HL app.</p>${active().map(x => `<label class="chk" style="display:flex;justify-content:space-between"><span><input type="checkbox" data-rda="${x.id}"> ${esc(x.name)}</span><span class="small muted">${rdFor(x).length} documents${cur[x.id] ? ' · already has it' : ''}</span></label>`).join('')}`,
+      [{ label: 'Cancel' }, { label: 'Give it to them', cls: 'primary', run: async d => { const ids = $$('[data-rda]:checked').map(x => x.dataset.rda); if (!ids.length) return toast('Pick people', 'bad');
+        const add = Object.fromEntries(ids.map(id => [id, { at: Date.now(), by: X.me(), list: rdFor(X.people().find(x => x.id === id)).map(d => d.id) }]));
+        try { await sm({ readAsk: { ...cur, ...add } }); d.close(); toast(`Given to ${ids.length}`); redo(); } catch (e) { toast(errText(e), 'bad'); } } }]); };
 }
 
 /* Read & sign: who has to sign which version (the same rules as Documents, plus 'pick' = chosen people). */
