@@ -62,7 +62,6 @@ export const WF_DEFAULT = {
     I('o-plan', 'weekly', 5, 'Plan next week', 'cal', '', 'Friday: crews, equipment and jobs for next week. Put the big ones on the calendar.', 'Jobs & billing'),
     I('o-ready', 'weekly', 5, 'Hand finished jobs to the office', 'contracts:oneoff', '', 'Friday: every job that’s done goes to Ready to invoice, with what to bill (price, hours or quantities) in the description.', 'Jobs & billing'),
     I('o-mend', 'monthly', 2, 'Go over Month-end billing with the Office Manager', 'contracts:mend', '', 'Extra work, overages and ice melt by property: make sure nothing is missed and the quick job billing (contract / extra / on call) was right.', 'Jobs & billing'),
-    I('o-oos', 'daily', null, 'Know what’s out of service', 'fdash', 'oos', 'The Shop Foreman looks after the fleet. You just need to know which units are down and when they’re back, so you can plan crews: see the 🚧 box above and tap Got it.', 'Equipment & approvals'),
     I('o-po', 'weekly', 4, 'Approve waiting POs', 'po', 'poapp', 'POs waiting for your approval. Approve or send back with a note.', 'Equipment & approvals'),
   ],
   office: [
@@ -250,7 +249,7 @@ export function workflowHTML() {
     const pct = s.L.length ? Math.round(s.d.length / s.L.length * 100) : 0;
     h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px;align-items:center"><h3 style="margin:0">📋 My workflow ${owner ? `<select data-wfrole style="width:auto;font-size:.85rem;padding:2px 6px;margin-left:4px" aria-label="Whose list">${Object.entries(ROLES).map(([k, l]) => `<option value="${k}" ${r === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>` : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
       <div class="wfbar" style="margin:8px 0 6px"><i style="width:${pct}%"></i></div>${[0, 6].includes(new Date().getDay()) ? '<p class="small muted" style="margin:0 0 4px">Weekend: no daily list today.</p>' : ''}
-      ${r === 'ops' ? closeHTML() + mistakeHTML() + oosHTML() : ''}${X.canDel && X.canDel() ? delHTML() : ''}
+      ${r === 'ops' ? closeHTML() + mistakeHTML() : ''}${X.canDel && X.canDel() ? delHTML() : ''}
       ${over.length ? `<div class="wfhd" style="color:#b91c1c">Overdue</div><ul class="wflist">${listHTML(over, r + '|o')}</ul>` : ''}
       <div class="wfhd">Due today</div><ul class="wflist">${now.length ? listHTML(now, r) : `<li class="small" style="color:#1e7b45;padding:6px 0">${L.length ? 'All caught up for today ✓' : 'Nothing in this list.'}</li>`}</ul>
       ${later.length ? `<div class="wfhd">Coming up</div><ul class="wflist wflater">${(W.allLater ? later : later.slice(0, LMAX)).map(itemHTML).join('')}</ul>${later.length > LMAX ? `<button class="link small" type="button" id="wfMore">${W.allLater ? 'Show less' : `+ ${later.length - LMAX} more · show all`}</button>` : ''}` : ''}
