@@ -4,7 +4,7 @@
 //   atasks/{id} = a task one office person gives another: { to, by, at, t, due, link, note, done, doneAt } (shows on the other person's My day)
 // Calendar: office events (calev/{id} = { title, date, end, time, notes, kind, by, at }) plus items pulled from the modules
 //   (time off and sick days, stat holidays, safety due dates, audits, expiring tickets and papers, service due, new hires' first days).
-import { $, $$, esc, toast, errText } from './common.js';
+import { $, $$, esc, toast, errText, lsGet, lsSet } from './common.js';
 // Shortcut tiles on My day: an icon in place of the number.
 const PIN_ICONS = [[/^(dash|events|routes|sites|disp)/, '🗺️'], [/^time/, '⏱️'], [/^(wo|fdash|fleet|assets|minsp)/, '🔧'], [/^po/, '🧾'], [/^msgs/, '💬'], [/^cal/, '📅'], [/^(contracts|sales|oneoff|jobs)/, '💲'], [/^(s|flha|jhsc)/, '🦺'], [/^rep/, '📈'], [/^(people|admin|users)/, '⚙️']];
 const pinIcon = k => (PIN_ICONS.find(([re]) => re.test(k)) || [, '↗'])[1];
@@ -77,12 +77,15 @@ function noticeList(live, fresh, old, full) {
 }
 /* ---------- Notebook: a private scratch pad on My day (only you see it) ----------
    mytasks/{me}.notebook = [{ id, t, at, pin, edited }] */
-const NB = { q: '', all: false };
+const NB = { q: '', all: false, open: null };
 function notebookHTML() {
   const L = (mine().notebook || []).slice().sort((a, b) => (b.pin ? 1 : 0) - (a.pin ? 1 : 0) || b.at - a.at), q = NB.q.trim().toLowerCase();
   const F = q ? L.filter(n => n.t.toLowerCase().includes(q)) : L, show = NB.all || q ? F : F.slice(0, 6);
   const when = ms => new Date(ms).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
-  return `<div class="card nbcard"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">📓 Notebook</h3><span class="small muted">Only you can see these</span></div>
+  // Folded by default to one line (remembered per device): note count and the top note; + Note opens it ready to type.
+  if (NB.open == null) NB.open = !!lsGet('nb-open', false);
+  if (!NB.open) return `<div class="card nbcard wfrib"><b class="wfribt">📓 Notebook</b><span class="small muted">${L.length ? `${L.length} note${L.length > 1 ? 's' : ''}` : 'only you see it'}</span><span class="small muted wfnext">${L[0] ? `${L[0].pin ? '📌 ' : ''}${esc(L[0].t.split('\n')[0])}` : ''}</span><button class="btn sm" type="button" data-nbo="new">+ Note</button><button class="btn sm" type="button" data-nbo="1">Open ▾</button></div>`;
+  return `<div class="card nbcard"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">📓 Notebook</h3><span class="row" style="gap:8px;align-items:center"><span class="small muted">Only you can see these</span><button class="btn sm" type="button" data-nbo="0">Fold ▴</button></span></div>
     <textarea id="nbT" rows="3" placeholder="Jot something down: a call, an idea, a reminder…" style="margin-top:8px"></textarea>
     <div class="row" style="gap:8px;margin-top:6px;align-items:center"><button class="btn primary sm" type="button" id="nbAdd">Save note</button>${L.length > 5 ? `<input id="nbQ" type="search" placeholder="Search my notes" value="${esc(NB.q)}" style="flex:1;width:auto">` : ''}</div>
     ${show.map(n => `<div class="nbn ${n.pin ? 'pin' : ''}"><div class="small muted">${n.pin ? '📌 ' : ''}${esc(when(n.at))}${n.edited ? ' · edited' : ''}
@@ -92,6 +95,7 @@ function notebookHTML() {
     ${q && !F.length ? '<p class="small muted">No notes match.</p>' : ''}</div>`;
 }
 function wireNotebook(p) {
+  $$('[data-nbo]', p).forEach(b => b.onclick = () => { const v = b.dataset.nbo; NB.open = v !== '0'; lsSet('nb-open', NB.open); const c = p.querySelector('.nbcard'); if (c) { c.outerHTML = notebookHTML(); wireNotebook(p); } if (v === 'new') { const tt = $('#nbT', p); if (tt) tt.focus(); } });
   const t = $('#nbT', p); if (!t) return;
   t.onfocus = () => { M.typing = true; }; t.onblur = () => { setTimeout(() => { M.typing = false; }, 300); };
   const list = () => mine().notebook || [];
