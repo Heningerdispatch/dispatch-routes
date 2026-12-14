@@ -962,3 +962,9 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .tkgd { padding: 0 0 8px 6px }
 .calday-h { font-size: .78rem; font-weight: 700; color: var(--muted); margin: 10px 0 0 }
 .calday-h + .mdcal { margin-top: 2px }
+
+.seg { gap: 6px; border: 0; overflow: visible }
+.seg button { border-radius: 8px; padding: 5px 12px; font-weight: 700 }
+.seg .tt-mine { background: color-mix(in srgb, #1d5fa8 12%, var(--panel)); color: #1d5fa8 } .seg .tt-mine.on { background: #1d5fa8; color: #fff }
+.seg .tt-given { background: color-mix(in srgb, #0e8f6e 12%, var(--panel)); color: #0e7a5e } .seg .tt-given.on { background: #0e8f6e; color: #fff }
+.tkar { width: 14px; color: var(--muted); font-size: .8rem; flex: none }
