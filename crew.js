@@ -860,7 +860,7 @@ function noteHTML(site) {
   if (site.access) rows.push(`<div><b>Access:</b> ${esc(site.access)}</div>`);
   if (site.piles) rows.push(`<div><b>Snow piles:</b> ${esc(site.piles)}</div>`);
   if (site.hazards) rows.push(`<div><b>Hazards:</b> ${esc(site.hazards)}</div>`);
-  if (site.notes) rows.push(`<div><b>Notes:</b> ${esc(site.notes)}</div>`);
+  if (site.notes) rows.push(`<div class="sitenote"><b>❗ Notes:</b> ${esc(site.notes)}</div>`);
   return rows.length ? `<div class="notes">${rows.join('')}</div>` : '';
 }
 

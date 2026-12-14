@@ -13,6 +13,7 @@ import { initAudit, auditTab, auditNote } from './coraudit.js';
 import { initAcct, acctTab, codeTab, billsTab, acctCounts, acctNewHTML, wireAcctNew, lastStmtAt } from './accounting.js';
 import { initMyDay, myDayTab, calTab, newTaskCount, newTaskForm, newNoticeCount, noticesNewHTML, wireNotices } from './myday.js';
 import { startLock } from './applock.js';
+import { openBalance } from './balance.js';
 import { safetyDue, certExpiries } from './safetyforms.js';
 import { auditDates } from './coraudit.js';
 import { onbFirstDays, onbOf } from './onboarding.js';
@@ -1476,7 +1477,7 @@ function siteDetail(id) {
     <h3 style="margin-bottom:4px">Site map</h3>
     ${s.mapAt ? `<div id="sdMaps" class="small muted" style="min-height:40px">Loading the map…</div><div class="small" style="margin-top:4px">${legendHTML()}</div>` : '<p class="small muted" style="margin:0">No site map yet.</p>'}
     <p class="row small" style="margin:6px 0"><label class="btn sm" style="cursor:pointer">${s.mapAt ? '+ Add another map' : '⬆ Upload map'}<input type="file" id="sdMapF" accept="image/*" multiple hidden></label></p>
-    ${note('Deadline', s.deadline, true)}${note('Access', s.access)}${note('Snow piles', s.piles)}${note('Hazards', s.hazards)}${note('Notes', s.notes)}
+    ${note('Deadline', s.deadline, true)}${note('Access', s.access)}${note('Snow piles', s.piles)}${note('Hazards', s.hazards)}${s.notes ? `<div class="notes" style="margin:4px 0 0"><div class="sitenote"><b>❗ Notes:</b> ${esc(s.notes)}</div></div>` : ''}
     <p class="small" style="margin:8px 0 0"><b>Services this month:</b> ${svcSummary(id)} · <button class="link" type="button" id="sdTk">🧾 This month’s field tickets</button></p>
     <h3>Routes it’s on</h3>
     ${rs.map(r => { const st = (r.stops || []).find(x => x.siteId === id) || {};
@@ -3105,7 +3106,7 @@ function routesTab(p) {
         const list = S.routes.filter(x => x.plan === pl && !x.archived);
         const allHidden = list.length && list.every(x => x.hidden);
         return `<div class="row" style="justify-content:space-between;margin-top:14px"><h2 style="margin:0">${esc(PLANS[pl].label)}${allHidden ? ' <span class="flag amber">Hidden from crews</span>' : ''}</h2>
-          <div class="row">${list.length ? `<button class="btn sm" data-hideall="${pl}" data-to="${allHidden ? 'show' : 'hide'}" type="button">${allHidden ? 'Show all' : 'Hide all'}</button>` : ''}${pl === 'checks' && !list.some(x => x.allSites) ? '<button class="btn sm" id="rsAllSites" type="button">+ All sites (not on call)</button>' : ''}<button class="btn sm" data-new="${pl}" type="button">+ New route</button></div></div>
+          <div class="row">${list.length ? `<button class="btn sm" data-hideall="${pl}" data-to="${allHidden ? 'show' : 'hide'}" type="button">${allHidden ? 'Show all' : 'Hide all'}</button>` : ''}${pl !== 'checks' && list.length && /^jody\b/i.test(((meP() || {}).name || '').trim()) ? `<button class="btn sm" data-bal="${pl}" type="button">⚖️ Balance routes</button>` : ''}${pl === 'checks' && !list.some(x => x.allSites) ? '<button class="btn sm" id="rsAllSites" type="button">+ All sites (not on call)</button>' : ''}<button class="btn sm" data-new="${pl}" type="button">+ New route</button></div></div>
           <div class="grid" style="margin-top:8px">${list.map(routeOverviewCard).join('') || '<p class="muted">No routes yet.</p>'}</div>`;
       }).join('') + archivedHTML();
     const f = $('#rsFind');
@@ -3124,6 +3125,7 @@ function routesTab(p) {
     $$('[data-unarch]', p).forEach(b => b.onclick = () => backend.update('routes/' + b.dataset.unarch, { archived: false, hidden: true }).then(() => toast('Route restored (hidden from crews until you show it)')).catch(e => toast(errText(e), 'bad')));
     $$('[data-delrt]', p).forEach(b => twoTap(b, 'Tap again: deletes it and its visits', () => deleteRoute(b.dataset.delrt)));
     $('#rsCheckAll').onclick = checkAllRoutes;
+    $$('[data-bal]', p).forEach(b => b.onclick = () => openBalance({ S, backend, dialog, bestOrder, tourKm, running, evRoutes, drawNow }, b.dataset.bal));
     wireAllMap(p);
     return;
   }

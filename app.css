@@ -118,6 +118,9 @@ li.stop.done .nm { text-decoration: line-through; text-decoration-color: color-m
 .notes div { padding: 6px 9px; border-radius: 7px; background: color-mix(in srgb, var(--line) 35%, transparent) }
 .notes .deadline { background: var(--warn-bg); color: var(--warn); font-weight: 800 }
 .notes b { font-weight: 700 }
+.notes .sitenote { background: #fde8e8; color: #b91c1c; border: 2px solid #dc2626; font-weight: 800 }
+html[data-theme=dark] .notes .sitenote { background: #3b1414; color: #fca5a5; border-color: #ef4444 }
+@media (prefers-color-scheme: dark) { html:not([data-theme=light]) .notes .sitenote { background: #3b1414; color: #fca5a5; border-color: #ef4444 } }
 .meta { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: center; color: var(--muted); font-size: .88rem; margin-top: 8px }
 .meta a { font-weight: 600 }
 .acts { display: grid; gap: 6px; margin-top: 10px }

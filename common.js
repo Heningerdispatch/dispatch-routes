@@ -274,7 +274,7 @@ export function keepFresh() {
 /* ---------- Route map (Leaflet + OpenStreetMap, loaded only when someone opens a map) ---------- */
 const LEAFLET = 'https://unpkg.com/leaflet@1.9.4/dist/';
 let leafletP = null;
-function loadLeaflet() {
+export function loadLeaflet() {
   if (window.L) return Promise.resolve(window.L);
   if (!leafletP) leafletP = new Promise((ok, bad) => {
     const l = document.createElement('link'); l.rel = 'stylesheet'; l.href = LEAFLET + 'leaflet.css'; document.head.appendChild(l);
