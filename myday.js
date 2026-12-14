@@ -229,6 +229,7 @@ export function myDayTab(p) {
   const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
   ${noticesHTML()}
+  ${X.urgent ? X.urgent() : ''}
   ${forecastHTML()}
   ${disp}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}

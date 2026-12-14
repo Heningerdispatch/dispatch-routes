@@ -36,7 +36,7 @@ import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsse
 import { inspTab, woToClose } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, preSheetHTML, fleetDash, fleetNews } from './workorders.js';
 import { startInv, invTab } from './inventory.js';
-import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault, rrAlertHTML, wireRR } from './workorders.js';
+import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault, rrAlertHTML, rrUrgentHTML, wireRR } from './workorders.js';
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { initEstimates } from './estimates.js';
@@ -127,7 +127,7 @@ function start() {
   S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); } });
   S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
-  initMyDay({ isOwner: () => isOwner(meP()), alerts: () => (modOk('assets') ? rrAlertHTML() : '') + incidentsHTML() + (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireRR(r); wireIncidents(r); wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
+  initMyDay({ isOwner: () => isOwner(meP()), urgent: () => modOk('assets') ? rrUrgentHTML() : '', alerts: () => (modOk('assets') ? rrAlertHTML() : '') + incidentsHTML() + (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireRR(r); wireIncidents(r); wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal, workflow: workflowHTML, wireWorkflow });
   initWorkflow(wfCtx());
   initIncidents({ backend, unsubs: S.unsubs, people: () => S.people, me: () => S.me, tab: () => S.tab, draw, isOwner: () => isOwner(meP()), safetyLive: () => !!launchedOf(S.gmeta).sforms, canSafety: () => modOk('sforms'), printRec: printSfRec, openRec: openSfRec });
