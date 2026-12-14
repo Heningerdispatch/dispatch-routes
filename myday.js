@@ -20,7 +20,7 @@ const expired = n => !!n.until && n.until < today();
 const liveNotes = () => M.notes.filter(n => !expired(n) || (!M.nseen[n.id] && n.by !== (X && X.me()) && n.at > Date.now() - 60 * 864e5)).sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || b.at - a.at);
 export const newNoticeCount = () => liveNotes().filter(n => !M.nseen[n.id] && n.by !== (X && X.me())).length;
 function noticeForm(n) {
-  X.dialog(n ? 'Edit notice' : '📢 Notice to everyone', `<p class="small muted" style="margin-top:0">Shows at the top of everyone’s My day until they tap “Got it”. You’ll see who has read it.</p>
+  X.dialog(n ? 'Edit notice' : '📢 Create Notice', `<p class="small muted" style="margin-top:0">Shows at the top of everyone’s My day until they tap “Got it”. You’ll see who has read it.</p>
     <label>Headline<input id="ntT" value="${esc((n && n.t) || '')}" placeholder="e.g. Office closed Friday Dec 26"></label>
     <label>Message<textarea id="ntB" rows="5" placeholder="What everyone needs to know">${esc((n && n.body) || '')}</textarea></label>
     <div class="two"><label>Show until (optional)<input type="date" id="ntU" value="${esc((n && n.until) || '')}"></label>
@@ -69,7 +69,7 @@ function noticeList(live, fresh, old, full) {
     <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}" style="min-height:46px;font-size:1.05rem">✓ I’ve read it</button>` : ''}
       ${n.by === me || X.isOwner() ? `<button class="link small" type="button" data-ntrd="${n.id}">👀 Who has read it</button><button class="link small" type="button" data-nted="${n.id}">✎ Edit / remove</button>` : ''}</div>
     <div class="small" data-ntrl="${n.id}" style="margin-top:4px"></div></div>`;
-  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3>${full ? `<div class="row" style="gap:6px">${M.notes.length ? '<button class="btn sm" type="button" id="ntHist">🗂 History</button>' : ''}<button class="btn sm" type="button" id="ntAdd">+ Notice to everyone</button></div>` : ''}</div>
+  return `<div class="card ntcard"><div class="row" style="justify-content:space-between"><h3 style="margin:0">📢 Notices${fresh.length ? ` <span class="tag red">${fresh.length} new</span>` : ''}</h3>${full ? `<div class="row" style="gap:6px">${M.notes.length ? '<button class="btn sm" type="button" id="ntHist">🗂 History</button>' : ''}<button class="btn sm" type="button" id="ntAdd">+ Create Notice</button></div>` : ''}</div>
     ${fresh.length ? '<div class="small muted" style="margin-top:4px">Tap <b>I’ve read it</b> so the sender knows you saw it.</div>' : ''}
     ${fresh.map(n => card(n, true)).join('')}
     ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
