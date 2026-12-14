@@ -229,7 +229,7 @@ function poForm(po, pre) {
         openPO(id);
       } else {
         const over = !canApprove(X.gcfg, mePerson(), t.total) && po.status === 'approved' && t.total > (po.total || 0) + 0.005;
-        await CX.backend.update('pos/' + po.id, { ...data, ...(over ? { status: 'pending' } : {}), log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Changed' + (over ? ': total went up, needs approval again' : '') }] });
+        await CX.backend.update('pos/' + po.id, { ...data, ...(over ? { status: 'pending' } : {}), log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Changed' + (po.status === 'received' ? ' after it was received' : '') + (over ? ': total went up, needs approval again' : '') }] });
         toast('Saved'); openPO(po.id);
       }
     } catch (e) { toast(errText(e), 'bad'); btns.forEach(b => b.disabled = false); }
@@ -242,7 +242,9 @@ export function openPO(id) {
   if (!po) { dlg('Purchase order', '<p class="muted">Loading…</p>', [{ label: 'Close' }]); X.view = () => openPO(id); return; }
   const t = poTotals(po), g = myGroup(), mine = po.by === me();
   const canAp = po.status === 'pending' && !mine && canApprove(X.gcfg, mePerson(), t.total);
-  const canEdit = ['pending', 'approved'].includes(po.status) && (mine || g.poAll && g.limit !== 0) || po.back && po.status === 'received' && (mine || g.poAll || g.poBooks);
+  // Change a PO until accounting codes it: the person who asked, anyone who sees every PO (Shop Foreman, managers), accounting and the owners.
+  // Received POs too (e.g. split the lines, fix what it was for or where it goes); once coded or entered in QuickBooks it's locked.
+  const canEdit = ['pending', 'approved', 'received'].includes(po.status) && (mine || g.poAll || g.poBooks || isOwner(mePerson()));
   const canRecv = po.status === 'approved' && (mine || g.poReceive);
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(po.no)}</b> · ${esc(po.vendor)}</div><div>${stTag(po)}</div></div>
     <div class="small muted">${esc(po.parts && po.parts.length > 1 ? 'Split: ' + [...new Set(po.parts.map(x => x.cat))].join(', ') : po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''}${payTxt(po) ? ' · 💳 ' + esc(payTxt(po)) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
