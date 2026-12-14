@@ -968,3 +968,6 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .seg .tt-mine { background: color-mix(in srgb, #1d5fa8 12%, var(--panel)); color: #1d5fa8 } .seg .tt-mine.on { background: #1d5fa8; color: #fff }
 .seg .tt-given { background: color-mix(in srgb, #0e8f6e 12%, var(--panel)); color: #0e7a5e } .seg .tt-given.on { background: #0e8f6e; color: #fff }
 .tkar { width: 14px; color: var(--muted); font-size: .8rem; flex: none }
+
+.rrcard { border-left: 5px solid #c26a00; border-radius: 0 12px 12px 0 } .rrrow { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 8px 0 }
+.rrrow:first-of-type { border-top: 0 } .rrtx { flex: 1 1 280px; min-width: 0 }

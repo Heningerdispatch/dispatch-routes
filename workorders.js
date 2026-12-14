@@ -448,6 +448,7 @@ export function openWO(id) {
     <details><summary class="small">History</summary>${(w.log || []).slice().reverse().map(l => `<div class="small">${esc(day(l.at))} ${esc(t12(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('')}</details>`;
   const btns = [];
   if (CX.app === 'crew') btns.push({ label: '‹ List', run: () => crewList() });
+  if (w.src === 'report') btns.push({ label: '🖨 Repair request report', run: () => printRepairRequest(w) });
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
@@ -803,7 +804,7 @@ export function fleetDash(p) {
     <div class="sdtiles" style="margin-top:10px">${tile(down.length, 'Out of service', down.length ? 'red' : 'green', 'down')}${tile(defects.length, 'Operating with defects', defects.length ? 'amber' : 'green', 'def')}
       ${tile(back.length, 'Back in service (last 7 days)', back.length ? 'blue' : 'green', 'back')}${tile(due.length, 'Service due', due.length ? 'amber' : 'green', 'due')}${tile(soon.length, 'Registration / insurance due', soon.some(x => x.al.some(y => y[0] === 'red')) ? 'red' : soon.length ? 'amber' : 'green', 'papers')}
       ${fresh.length ? tile(fresh.length, 'New assets to set up', 'blue', 'new') : ''}${tile(open.length, `Open work orders${open.filter(w => w.pri === 'urgent').length ? ` (${open.filter(w => w.pri === 'urgent').length} urgent)` : ''}`, open.some(w => w.pri === 'urgent') ? 'red' : 'blue', 'wo')}${tile(preToday.length, `Pre-use today${defToday.length ? ` · ${defToday.length} with defects` : ''}`, defToday.length ? 'amber' : 'green', 'pre')}</div></div>
-    ${workingNowCard()}
+    ${rrFleetHTML()}${workingNowCard()}
     ${fresh.length ? `<div class="card" id="fd_new"><h3 style="margin-top:0">🆕 New assets to set up (${fresh.length})</h3><p class="small muted" style="margin-top:0">Added lately. Fill in what’s missing, then mark it set up.</p><ul class="tclist">${fresh.map(a => { const m = setupMissing(a), ad = assetAdded(a);
       return unitRow(a, `<span class="tag blue">NEW</span> <span class="small muted">added ${esc(day(ad.at))}${ad.by ? ' by ' + esc(who(ad.by)) : ''}</span>${m.length ? `<div class="small">Missing: ${m.map(x => `<span class="tag amber">${esc(x)}</span>`).join(' ')}</div>` : '<div class="small" style="color:var(--ok)">✓ Everything filled in</div>'}
         <button class="btn sm ${m.length ? '' : 'primary'}" type="button" data-fsu="${a.id}">✓ Set up</button>`); }).join('')}</ul></div>` : ''}
@@ -818,6 +819,7 @@ export function fleetDash(p) {
   $$('[data-fa]', p).forEach(b => b.onclick = () => CX.openAsset && CX.openAsset(b.dataset.fa));
   $$('[data-fsu]', p).forEach(b => { const a = assetList().find(x => x.id === b.dataset.fsu); if (a) twoTap(b, setupMissing(a).length ? 'Tap again: mark set up anyway' : 'Tap again to confirm', () => markSetup(a)); });
   $$('[data-wo]', p).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+  wireRR(p);
   $$('[data-due]', p).forEach(b => b.onclick = () => { const x = serviceDue().find(y => y.a.id === b.dataset.due); if (x) createDue([x]); });
 }
 // For the Fleet & Shop tab badge: units back in service in the last 2 days.
@@ -1166,3 +1168,50 @@ async function inspToWO(x, bad) {
 
 // Finished work orders waiting for the Shop Foreman / office to check and close.
 export const woToClose = () => canClose() ? W.wos.filter(w => w.status === 'done').length : 0;
+
+/* ---------- New repair requests: My day alert (shop people, and anyone it was sent to) + Fleet & Shop card + printable report ----------
+   A crew's repair request is already a work order (WO-###, source "Repair request"), so the report carries that number and
+   prints straight onto the work order. "Got it" hides it from that person's My day only; it stays on the Fleet & Shop card until
+   the work order moves past New. */
+const rrNew = () => (W.wos || []).filter(w => w.src === 'report' && w.status === 'new');
+const rrAge = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
+const rrRow = (w, myDay) => { const a = assetById(w.assetId);
+  return `<div class="rrrow"><div class="rrtx"><b>${esc(w.no)}</b> · Unit <b>${esc(w.unit || '')}</b>${a ? ` <span class="muted">${esc(assetLabel(a))}</span>` : ''} ${w.where === 'field' ? '<span class="tag red" style="margin:0">🚧 Field repair</span>' : '<span class="tag amber" style="margin:0">🏭 Shop repair</span>'}${w.astat ? ` <span class="small muted">· ${esc(w.astat)}</span>` : ''}
+    <div class="small">${esc((w.desc || w.title || '').split('\n')[0].slice(0, 140))}</div><div class="small muted">from ${esc(pn(w.by))} · ${esc(rrAge(w.at))}${w.nPhotos ? ` · 📷 ${w.nPhotos}` : ''}${w.where === 'field' && w.loc ? ` · <a href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">map ↗</a>` : ''}</div></div>
+    <span class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm" type="button" data-rrp="${w.id}">🖨 Report</button><button class="btn sm primary" type="button" data-rro="${w.id}">Open ›</button>${myDay ? `<button class="btn sm" type="button" data-rrk="${w.id}">Got it</button>` : ''}</span></div>`; };
+export function rrAlertHTML() {
+  const L = rrNew().filter(w => !(w.seenBy || {})[me()] && (canShop() || (w.notify || []).includes(me())));
+  if (!L.length) return '';
+  return `<div class="card rrcard"><b>🛠️ ${L.length === 1 ? 'New repair request' : L.length + ' new repair requests'}</b>${L.map(w => rrRow(w, true)).join('')}</div>`;
+}
+export function rrFleetHTML() {
+  const L = rrNew(); if (!L.length) return '';
+  return `<div class="card rrcard" id="fd_rr"><h3 style="margin:0 0 4px">🛠️ New repair requests from crews (${L.length})</h3><p class="small muted" style="margin:0">Each one is already a work order. Open it to assign it, or print the report to attach.</p>${L.map(w => rrRow(w, false)).join('')}</div>`;
+}
+export function wireRR(p) {
+  $$('[data-rrp]', p).forEach(b => b.onclick = () => { const w = W.wos.find(x => x.id === b.dataset.rrp); if (w) printRepairRequest(w); });
+  $$('[data-rro]', p).forEach(b => b.onclick = () => openWO(b.dataset.rro));
+  $$('[data-rrk]', p).forEach(b => b.onclick = async () => { const w = W.wos.find(x => x.id === b.dataset.rrk); if (!w) return; b.disabled = true;
+    try { await CX.backend.update('wos/' + w.id, { seenBy: { ...(w.seenBy || {}), [me()]: Date.now() } }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
+}
+// The report: one page per request, photos included, with room for the shop to write on and the work order number on top.
+export async function printRepairRequest(w) {
+  const win = window.open('', '_blank'); if (win) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
+  const ps = w.nPhotos ? await Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))) : [];
+  const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', when = new Date(w.at).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const imgs = ps.filter(p => p && p.img);
+  const html = head(`Repair request · ${w.no}`, `${w.where === 'field' ? 'Field repair (fix it where it is)' : 'Shop repair (bring it in)'} · attach to work order ${w.no}`)
+    + `<div class="sumbar"><div><span>Unit</span><b>${esc(w.unit || '')}</b><div class="muted">${esc(a ? assetLabel(a) : '')}</div></div>
+      <div><span>Work order</span><b>${esc(w.no)}</b></div>
+      <div><span>Priority</span><span class="pill ${w.pri === 'urgent' ? 'red' : 'grey'}">${esc((PRI[w.pri] || ['Normal'])[0])}</span></div>
+      <div><span>Can it be used?</span><b style="font-size:12px">${esc(w.astat || '–')}</b></div></div>
+    <div class="info"><div><span>Reported by</span>${esc(pn(w.by))}</div><div><span>When</span>${esc(when)}</div><div><span>Sent to</span>${esc((w.notify || []).map(id => pn(id).split(' ')[0]).join(', ') || 'the shop')}</div>
+      <div><span>Serial / VIN</span>${esc(a && a.vin || '–')}</div><div><span>${truck ? 'Odometer' : 'Hours'}</span>${esc(a ? String((truck ? (a.odo ?? a.meter) : (a.hours ?? a.meter)) ?? '–') : '–')}</div>
+      <div><span>Location</span>${w.where === 'field' && w.loc ? `${esc(w.loc.lat.toFixed(5))}, ${esc(w.loc.lon.toFixed(5))}` : w.where === 'shop' ? 'Shop' : '–'}</div></div>
+    <h2>What’s wrong</h2><p class="pre" style="margin:4px 0;font-size:12px">${esc(w.desc || w.title || '')}</p>
+    ${imgs.length ? `<h2>Photos (${imgs.length})</h2><div class="rrph">${imgs.map((p, i) => `<figure><img src="${p.img}" alt="Photo ${i + 1}"><figcaption>Photo ${i + 1}</figcaption></figure>`).join('')}</div>` : '<h2>Photos</h2><p class="muted">No photos were sent with this request.</p>'}
+    <h2>Shop notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
+    + formTable([['Received by', ''], ['Date', ''], ['Assigned to', ''], ['Back in service', '']])
+    + `<style>.rrph{display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, imgs.length))},1fr);gap:8px;margin:6px 0}.rrph figure{margin:0;border:1px solid #c9d3cb;border-radius:4px;padding:4px;break-inside:avoid}.rrph img{width:100%;max-height:${imgs.length > 1 ? 230 : 380}px;object-fit:contain;display:block}.rrph figcaption{font-size:10px;color:#5b6a77;text-align:center;margin-top:2px}</style>`;
+  printDoc(`${w.no} repair request`, `<section class="pg">${html}</section>`, { win });
+}
