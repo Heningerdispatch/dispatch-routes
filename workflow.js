@@ -10,7 +10,7 @@ import { $, $$, esc, toast, errText } from './common.js';
 
 let X = null;
 const W = { cfg: null, done: {}, team: {}, tab: 'today', open: {}, own: '', exp: {}, closed: {}, rolled: {}, shared: {} };
-const ROLES = { cfo: 'Owner & CFO', owner: 'Owner', office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
+const ROLES = { cfo: 'CFO', owner: 'Owner', office: 'Office Manager', ops: 'Operations Manager', shop: 'Shop Foreman', safety: 'Safety Officer' };
 const FREQ = { daily: 'Every day', weekly: 'Every week', payperiod: 'Every pay period', monthly: 'Every month', quarterly: 'Every quarter' };
 const DOW = ['', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri'];
 // shared: the same task on more than one list (same id); whoever ticks it, it's ticked for everyone (meta/wfshared).
@@ -167,7 +167,19 @@ const stats = (r, done) => { const L = listFor(r), d = L.filter(it => isDone(it,
 
 // Every dispatch (snow event or quick job) becomes a close-out item on the Operations list until it's closed out: end it, check the
 // sites that weren't visited, make a field ticket for any that were done (that's what gets it invoiced), then tap Closed out.
-const closeouts = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id]);
+// A dispatch that was ended before any crew started a site (set up by mistake, then ended) isn't a close-out: it shows as one
+// short line to confirm, and doesn't count against the task. Marked a mistake, it goes to Jody to delete. Deleted ones never show.
+const closeouts = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && !(e.none && !e.active));
+const mistakes = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && e.none && !e.active);
+const toDelete = () => (X.allEvents ? X.allEvents() : []).filter(e => (W.closed[e.id] || {}).mistake && !(W.closed[e.id] || {}).kept);
+function mistakeHTML() {
+  const M = mistakes(); if (!M.length) return '';
+  return `<div class="wfclose" style="border-style:dashed;background:transparent"><p class="small" style="margin:0 0 4px"><b>Ended before anyone started</b> <span class="muted">· set up by mistake? These don't count as close-outs.</span></p>${M.map(e => `<div class="row small" style="justify-content:space-between;gap:6px;flex-wrap:wrap;margin:3px 0"><span>${esc(e.name)} <span class="muted">· ${esc(new Date(e.startMs).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</span></span><span class="row" style="gap:4px"><button class="btn sm" type="button" data-wfmis="${e.id}">Mistake: ask Jody to delete</button><button class="btn sm" type="button" data-wfok="${e.id}">It's fine</button></span></div>`).join('')}</div>`;
+}
+function delHTML() {
+  const D = toDelete(); if (!D.length) return '';
+  return `<div class="wfclose"><b>🗑 ${D.length === 1 ? 'A dispatch was' : D.length + ' dispatches were'} set up by mistake</b> <span class="small muted">· ended before anyone started. Delete to clear it from the records.</span>${D.map(e => `<div class="row small" style="justify-content:space-between;gap:6px;flex-wrap:wrap;margin:4px 0"><span>${esc(e.name || 'Dispatch')} <span class="muted">· ${esc(new Date(e.startMs || 0).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</span></span><span class="row" style="gap:4px"><button class="btn sm" type="button" data-wfdel="${e.id}">🗑 Delete</button><button class="btn sm" type="button" data-wfkeep="${e.id}">Keep</button></span></div>`).join('')}</div>`;
+}
 function closeHTML() {
   const L = closeouts(); if (!L.length) return '';
   const hrs = ms => Math.round((Date.now() - ms) / 36e5);
@@ -233,7 +245,7 @@ export function workflowHTML() {
     const g = GROUPS.find(x => x[0] === W.tab) || GROUPS[0], items = L.filter(g[2]).sort((a, b) => periodFor(a).due.localeCompare(periodFor(b).due)), s = stats(r, W.done);
     h += `<div class="card wfcard"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">📋 My workflow ${owner ? Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${r === k ? 'primary' : ''}" type="button" data-wfown="${k}">${l}</button>`).join(' ') : `<span class="small muted">· ${esc(ROLES[r])}</span>`}</h3><span class="small">${s.d.length} of ${s.L.length} done${s.over.length ? ` · <b style="color:#b91c1c">${s.over.length} overdue</b>` : ''}</span></div>
       <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${GROUPS.map(([k, l, f]) => { const n = L.filter(f), dn = n.filter(it => isDone(it, W.done)).length; return n.length ? `<button class="btn sm ${W.tab === k ? 'primary' : ''}" type="button" data-wft="${k}">${l} <span class="small">${dn}/${n.length}</span></button>` : ''; }).join('')}</div>${[0, 6].includes(new Date().getDay()) ? '<p class="small muted" style="margin:0 0 4px">Weekend: no daily list today.</p>' : ''}
-      ${r === 'ops' ? closeHTML() + oosHTML() : ''}
+      ${r === 'ops' ? closeHTML() + mistakeHTML() + oosHTML() : ''}${X.canDel && X.canDel() ? delHTML() : ''}
       <ul class="wflist">${listHTML(items, r)}</ul>
       ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
   }
@@ -273,6 +285,10 @@ export function wireWorkflow(p) {
     const go = () => ev({ [e.id]: { by: X.me(), at: Date.now(), missed: e.missed.length } }).then(() => toast('Closed out: ' + e.name));
     if (open.length) X.dialog('Close it out?', `<p>${open.length} site${open.length > 1 ? 's were' : ' was'} not visited and ${open.length > 1 ? 'have' : 'has'} no field ticket:</p><ul>${open.map(m => `<li>${esc(m.name)}</li>`).join('')}</ul><p class="small muted">If any of them were done, make the field ticket first so they get invoiced.</p>`, [{ label: 'Go back' }, { label: 'Close it out anyway', cls: 'primary', run: d => { d.close(); go(); } }]); else go(); });
   $$('[data-wft]', p).forEach(b => b.onclick = () => { W.tab = b.dataset.wft; X.draw(); });
+  $$('[data-wfmis]', p).forEach(b => b.onclick = () => ev({ [b.dataset.wfmis]: { by: X.me(), at: Date.now(), missed: 0, mistake: true } }).then(() => toast('Sent to Jody to delete')));
+  $$('[data-wfok]', p).forEach(b => b.onclick = () => ev({ [b.dataset.wfok]: { by: X.me(), at: Date.now(), missed: 0 } }));
+  $$('[data-wfkeep]', p).forEach(b => b.onclick = () => ev({ [b.dataset.wfkeep]: { ...(W.closed[b.dataset.wfkeep] || {}), kept: true } }));
+  $$('[data-wfdel]', p).forEach(b => { let armed = false; b.onclick = async () => { if (!armed) { armed = true; b.textContent = 'Tap again to delete'; setTimeout(() => { armed = false; b.textContent = '🗑 Delete'; }, 4000); return; } b.disabled = true; try { await X.delEvent(b.dataset.wfdel); toast('Deleted'); X.draw(); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } }; });
   $$('[data-wfc]', p).forEach(c => c.onchange = async () => { const it = L.find(x => x.id === c.dataset.wfc); if (it) { await setDone(it, c.checked); X.draw(); } });
   $$('[data-wfh]', p).forEach(b => b.onclick = () => { W.open[b.dataset.wfh] = !W.open[b.dataset.wfh]; X.draw(); });
   $$('[data-wfg]', p).forEach(b => b.onclick = () => /^https?:/.test(b.dataset.wfg) ? window.open(b.dataset.wfg, '_blank', 'noopener') : X.goTo(b.dataset.wfg));
