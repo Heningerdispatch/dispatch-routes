@@ -294,14 +294,14 @@ function items(from, to) {
   return [...ev, ...(X.calItems ? X.calItems(from, to) : [])].filter(i => SRC[i.src]).sort((a, b) => a.date.localeCompare(b.date) || (a.time || '').localeCompare(b.time || '') || a.src.localeCompare(b.src));
 }
 export function calTab(p) {
-  const base = M.mon || today().slice(0, 7), first = new Date(base + '-01T12:00'), start = addD(base + '-01', -((first.getDay() + 6) % 7));
+  const base = M.mon || today().slice(0, 7), first = new Date(base + '-01T12:00'), start = addD(base + '-01', -first.getDay());   // weeks run Sunday to Saturday
   const days = Array.from({ length: 42 }, (_, i) => addD(start, i)), all = items(days[0], days[41]).filter(i => !M.off[i.src]);
   const by = {}; all.forEach(i => { (by[i.date] = by[i.date] || []).push(i); });
   const t = today(), sel = M.sel || t, selL = by[sel] || [];
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div class="row" style="gap:6px;align-items:center"><button class="btn sm" type="button" id="cmP" aria-label="Previous month">‹</button><h2 style="margin:0;min-width:180px;text-align:center">${esc(first.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' }))}</h2><button class="btn sm" type="button" id="cmN" aria-label="Next month">›</button><button class="btn sm" type="button" id="cmT">Today</button></div>
       <button class="btn sm primary" type="button" id="ceAdd">+ Event</button></div>
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:8px">${Object.entries(SRC).map(([k, [l, c]]) => `<label class="chk small calsrc"><input type="checkbox" data-src="${k}" ${M.off[k] ? '' : 'checked'}> <span class="mddot" style="background:${c}"></span>${esc(l)}</label>`).join('')}</div></div>
-  <div class="card calcard"><div class="calgrid">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<div class="calh">${d}</div>`).join('')}
+  <div class="card calcard"><div class="calgrid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="calh">${d}</div>`).join('')}
     ${days.map(k => { const l = by[k] || []; return `<button type="button" class="calday ${k.slice(0, 7) !== base ? 'other' : ''} ${k === t ? 'today' : ''} ${k === sel ? 'sel' : ''}" data-day="${k}"><span class="caln">${+k.slice(8)}</span>
       ${l.slice(0, 3).map(i => `<span class="calchip" style="background:${SRC[i.src][1]}">${esc(i.title)}</span>`).join('')}${l.length > 3 ? `<span class="small muted">+${l.length - 3} more</span>` : ''}</button>`; }).join('')}</div></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(new Date(sel + 'T12:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }))}</h3><button class="btn sm" type="button" id="ceAddDay">+ Event this day</button></div>

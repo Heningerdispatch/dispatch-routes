@@ -944,3 +944,7 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .wfpdet { padding: 6px 10px 10px 44px; background: var(--soft, #f6f8f7); border-bottom: 1px solid var(--line) }
 @media (max-width: 560px) { .wfpn { min-width: 84px; width: 96px } }
 .wfteam, .wfprow { min-width: 0; max-width: 100% } .wfpdet span { white-space: normal !important; display: inline-block } .wfpdet { overflow-wrap: anywhere }
+
+.wfrib { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px }
+.wfribt { white-space: nowrap } .wfnext { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.wfav.sm { width: 26px; height: 26px; font-size: .68rem }
