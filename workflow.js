@@ -165,11 +165,13 @@ const startOf = done => cfg().start || Object.values(done || {}).reduce((a, v) =
 const late = (it, done) => { const due = periodFor(it).due; return !isDone(it, done) && due < today() && due >= startOf(done); };
 const stats = (r, done) => { const L = listFor(r), d = L.filter(it => isDone(it, done)), over = L.filter(it => late(it, done)); return { L, d, over }; };
 
-// Every dispatch (snow event or quick job) becomes a close-out item on the Operations list until it's closed out: end it, check the
+// Every dispatch (snow event or quick job) becomes a close-out item on the Operations list once it's ended (or still running after
+// 24 h, in red) until it's closed out: end it, check the
 // sites that weren't visited, make a field ticket for any that were done (that's what gets it invoiced), then tap Closed out.
 // A dispatch that was ended before any crew started a site (set up by mistake, then ended) isn't a close-out: it shows as one
 // short line to confirm, and doesn't count against the task. Marked a mistake, it goes to Jody to delete. Deleted ones never show.
-const closeouts = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && !(e.none && !e.active));
+const OPEN_H = 24, openLong = e => !e.active || Date.now() - e.startMs >= OPEN_H * 36e5;
+const closeouts = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && !(e.none && !e.active) && openLong(e));
 const mistakes = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && e.none && !e.active);
 const toDelete = () => (X.allEvents ? X.allEvents() : []).filter(e => (W.closed[e.id] || {}).mistake && !(W.closed[e.id] || {}).kept);
 function mistakeHTML() {
@@ -183,10 +185,10 @@ function delHTML() {
 function closeHTML() {
   const L = closeouts(); if (!L.length) return '';
   const hrs = ms => Math.round((Date.now() - ms) / 36e5);
-  return `<div class="wfclose"><b>🚚 Close out ${L.length === 1 ? 'this dispatch' : `these ${L.length} dispatches`}</b>${L.map(e => `<div class="wfev ${e.active && hrs(e.startMs) >= 14 ? 'late' : ''}">
-    <div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(e.name)}</b> <span class="small muted">${e.quick ? 'quick job' : 'snow event'} · started ${esc(new Date(e.startMs).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</span></div>
-      ${e.active ? `<span class="tag ${hrs(e.startMs) >= 14 ? 'red' : 'amber'}">Still running ${hrs(e.startMs)} h: end it when the crews are done</span>` : '<span class="tag green">Ended</span>'}</div>
-    ${!e.loaded ? '<p class="small muted" style="margin:4px 0">Checking the sites…</p>' : e.missed.length ? `<p class="small" style="margin:4px 0"><b>${e.missed.length} site${e.missed.length > 1 ? 's' : ''} not visited.</b> Still need service? Done but not logged? Make a field ticket so it gets invoiced.</p><ul class="tclist">${e.missed.map(m => `<li class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><span>${esc(m.name)}${(W.closed['_skip_' + e.id] || {})[m.siteId] ? ' <span class="tag">not needed</span>' : ''}</span><span class="row" style="gap:4px"><button class="btn sm" type="button" data-wft2="${e.id}|${m.siteId}">🧾 Field ticket</button>${(W.closed['_skip_' + e.id] || {})[m.siteId] ? '' : `<button class="link small" type="button" data-wfns="${e.id}|${m.siteId}">not needed</button>`}</span></li>`).join('')}</ul>` : '<p class="small" style="margin:4px 0">✓ Every site was visited.</p>'}
+  return `<div class="wfclose"><b>🚚 Close out ${L.length === 1 ? 'this dispatch' : `these ${L.length} dispatches`}</b>${L.map(e => `<div class="wfev ${e.active ? 'late' : ''}">
+    <div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(e.name)}</b> <span class="small muted">${e.quick ? 'quick job' : e.touch ? 'site checks & touch-ups' : 'snow event'} · started ${esc(new Date(e.startMs).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</span></div>
+      ${e.active ? `<span class="tag red">Still running ${hrs(e.startMs)} h: end it when the crews are done</span>` : '<span class="tag green">Ended</span>'}</div>
+    ${!e.loaded ? '<p class="small muted" style="margin:4px 0">Checking the sites…</p>' : e.missed.length ? `<p class="small" style="margin:4px 0"><b>${e.missed.length} site${e.missed.length > 1 ? 's' : ''} not visited.</b> Still need service? Done but not logged? Make a field ticket so it gets invoiced.</p><ul class="tclist">${e.missed.map(m => `<li class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><span>${esc(m.name)}${(W.closed['_skip_' + e.id] || {})[m.siteId] ? ' <span class="tag" style="background:#6b7785">not needed</span>' : ''}</span><span class="row" style="gap:4px"><button class="btn sm" type="button" data-wft2="${e.id}|${m.siteId}">🧾 Field ticket</button>${(W.closed['_skip_' + e.id] || {})[m.siteId] ? `<button class="link small" type="button" data-wfnsu="${e.id}|${m.siteId}">undo</button>` : `<button class="link small" type="button" data-wfns="${e.id}|${m.siteId}">not needed</button>`}</span></li>`).join('')}</ul>` : '<p class="small" style="margin:4px 0">✓ Every site was visited.</p>'}
     <div class="row" style="gap:6px;margin-top:4px">${e.active ? '<button class="btn sm" type="button" data-wfg="dash">Open Dispatch ›</button>' : ''}<button class="btn sm ${e.active ? '' : 'primary'}" type="button" data-wfcl="${e.id}" ${e.active ? 'disabled title="End it first"' : ''}>✓ Closed out</button></div></div>`).join('')}</div>`;
 }
 // Watches start once the people list has loaded (it can arrive after the app starts): mine, and for the owner, everyone with a list.
@@ -280,6 +282,7 @@ export function wireWorkflow(p) {
   $$('[data-wfx]', p).forEach(b => b.onclick = () => { W.exp[b.dataset.wfx] = !W.exp[b.dataset.wfx]; X.draw(); });
   $$('[data-wft2]', p).forEach(b => b.onclick = () => { const [eid, sid] = b.dataset.wft2.split('|'), e = closeouts().find(x => x.id === eid); X.ticket({ siteId: sid, eventId: eid, start: e ? e.startMs : undefined, why: 'Not logged by the crew during ' + (e ? e.name : 'the dispatch') }); });
   const ev = async patch => { try { await X.backend.set('meta/evclose', patch, { merge: true }); } catch (e) { toast(errText(e), 'bad'); } };
+  $$('[data-wfnsu]', p).forEach(b => b.onclick = () => { const [eid, sid] = b.dataset.wfnsu.split('|'), m = { ...(W.closed['_skip_' + eid] || {}) }; delete m[sid]; X.backend.update('meta/evclose', { ['_skip_' + eid]: m }).catch(e => toast(errText(e), 'bad')); });
   $$('[data-wfns]', p).forEach(b => b.onclick = () => { const [eid, sid] = b.dataset.wfns.split('|'); ev({ ['_skip_' + eid]: { ...(W.closed['_skip_' + eid] || {}), [sid]: { by: X.me(), at: Date.now() } } }); });
   $$('[data-wfcl]', p).forEach(b => b.onclick = () => { const e = closeouts().find(x => x.id === b.dataset.wfcl); if (!e || e.active) return; const open = e.missed.filter(m => !(W.closed['_skip_' + e.id] || {})[m.siteId]);
     const go = () => ev({ [e.id]: { by: X.me(), at: Date.now(), missed: e.missed.length } }).then(() => toast('Closed out: ' + e.name));
