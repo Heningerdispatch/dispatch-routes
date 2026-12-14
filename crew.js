@@ -778,8 +778,8 @@ function crewBoard() {
   const evs = S.event ? [S.event] : (S.active || []).filter(e => e.active !== false);
   if (!evs.length) return toast('No snow event running right now');
   let d = document.getElementById('cbDlg');
-  if (!d) { d = document.createElement('dialog'); d.id = 'cbDlg'; d.className = 'cbdlg'; d.innerHTML = '<div class="dh">📍 Where’s everyone</div><div class="db"></div><div class="df"><button type="button" class="btn full" id="cbClose">Close</button></div>'; document.body.appendChild(d);
-    d.querySelector('#cbClose').onclick = () => d.close(); d.addEventListener('close', () => { bwUnsubs.forEach(u => { try { u(); } catch (e) {} }); bwUnsubs = []; }); }
+  if (!d) { d = document.createElement('dialog'); d.id = 'cbDlg'; d.className = 'cbdlg'; d.innerHTML = '<div class="dh">📍 Where’s everyone</div><div style="padding:6px 12px 0"><input id="cbFind" type="search" placeholder="🔍 Find a person, route or site" autocomplete="off"></div><div class="db"></div><div class="df"><button type="button" class="btn full" id="cbClose">Close</button></div>'; document.body.appendChild(d);
+    d.querySelector('#cbClose').onclick = () => d.close(); d.querySelector('#cbFind').oninput = () => crewBoard(); d.addEventListener('close', () => { const f = d.querySelector('#cbFind'); if (f) f.value = ''; bwUnsubs.forEach(u => { try { u(); } catch (e) {} }); bwUnsubs = []; }); }
   if (!S.event && !bwUnsubs.length) evs.forEach(ev => bwUnsubs.push(backend.watchList('visits', [['eventId', '==', ev.id]], vs => { BW[ev.id] = vs; if (crewBoardOpen()) crewBoard(); }, () => {})));
   const first = n => personName(n).split(' ')[0];
   const sname = id => (S.sites[id] || {}).name || 'a site';
@@ -794,15 +794,17 @@ function crewBoard() {
       const st = open ? 0 : doneN && doneN >= stops.length ? 3 : doneN ? 1 : 2;
       return { r, stops, opens, open, last, next, doneN, crew, st, mine: S.route && S.route.id === r.id };
     }).filter(x => x.stops.length || x.open).sort((a, b) => a.st - b.st || (a.r.order || 0) - (b.r.order || 0));
+    const q = ((d.querySelector('#cbFind') || {}).value || '').trim().toLowerCase();
+    const hit = x => !q || [x.r.label, ...x.crew.map(personName), ...x.opens.flatMap(o => [...(o.crew || []), o.startBy].map(personName)), ...x.opens.map(o => sname(o.siteId)), x.next && x.next.site.name].filter(Boolean).some(t => String(t).toLowerCase().includes(q));
     const counts = [rows.filter(x => x.st === 0).length, rows.filter(x => x.st === 1).length, rows.filter(x => x.st === 2).length, rows.filter(x => x.st === 3).length];
     return `<div class="small muted" style="margin:4px 0 8px">${evs.length > 1 ? `<b>${esc(ev.name || 'Snow event')}</b>` : esc(ev.name || 'Snow event')} · updates live · ${counts[0]} on site · ${counts[1]} between sites · ${counts[2]} not started · ${counts[3]} done</div>
-    ${rows.map(x => `<div class="cbrow" style="--c:${esc(x.r.color || '#1d5fa8')}"><div class="cbh"><b>${esc(x.r.label)}</b>${x.mine ? ' <span class="pill">You</span>' : ''}<span class="cbn">${x.doneN}/${x.stops.length}</span></div>
+    ${rows.filter(hit).map(x => `<div class="cbrow" style="--c:${esc(x.r.color || '#1d5fa8')}"><div class="cbh"><b>${esc(x.r.label)}</b>${x.mine ? ' <span class="pill">You</span>' : ''}<span class="cbn">${x.doneN}/${x.stops.length}</span></div>
       <div class="small muted">${x.crew.length ? x.crew.map(id => esc(first(id))).join(', ') : 'No crew set'}${machineOf(ev, x.r) ? ' · 🚜 ' + esc(machineOf(ev, x.r)) : ''}</div>
       <div class="bar"><b style="width:${x.stops.length ? x.doneN / x.stops.length * 100 : 0}%"></b></div>
       ${x.opens.length ? x.opens.map(o => `<div class="cw on">● ${x.opens.length > 1 ? esc((o.crew && o.crew.length ? o.crew : [o.startBy]).map(first).join(' & ')) + ' on' : 'On site:'} <b>${esc(sname(o.siteId))}</b> · ${t12(o.startMs)} (<span data-since="${o.startMs}">${dur(Date.now() - o.startMs)}</span>) <a href="${esc(mapLink(S.sites[o.siteId] || {}))}" target="_blank" rel="noopener">Map ↗</a></div>`).join('')
         : x.st === 3 ? `<div class="cw done">✓ Route done${x.last ? ' · last site ' + t12(x.last.endMs) : ''}</div>`
         : x.last ? `<div class="cw done">✓ Last: ${esc(sname(x.last.siteId))} · finished ${t12(x.last.endMs)} (${dur(Date.now() - x.last.endMs)} ago)</div>` : '<div class="cw none">⏳ Not started yet</div>'}
-      ${x.next && x.st !== 3 ? `<div class="small" style="margin-top:4px">Next: <b>${esc(x.next.site.name)}</b></div>` : ''}</div>`).join('') || '<p class="muted">No routes running in this snow event.</p>'}`; }).join('<hr style="margin:12px 0">');
+      ${x.next && x.st !== 3 ? `<div class="small" style="margin-top:4px">Next: <b>${esc(x.next.site.name)}</b></div>` : ''}</div>`).join('') || (q ? '<p class="muted">No one matches.</p>' : '<p class="muted">No routes running in this snow event.</p>')}`; }).join('<hr style="margin:12px 0">');
   if (!d.open) d.showModal();
 }
 

@@ -920,6 +920,7 @@ function manualTicket(pre = {}) {
   $$('[data-cw]', d).forEach(b => b.onclick = () => { const x = b.dataset.cw; crew = crew.includes(x) ? crew.filter(y => y !== x) : [...crew, x]; b.classList.toggle('on', crew.includes(x)); b.setAttribute('aria-pressed', crew.includes(x)); });
 }
 /* Details & fixes: every stop tonight, with visit fixes, skip / move / client calls, notes and the machine log. */
+let weQ = '';
 // 👥 Where's everyone: every running route at a glance (same view the crews have), live while it's open.
 function whereEveryone() {
   const body = () => { const evs = running(); if (!evs.length) return '<p class="muted">No snow event running.</p>';
@@ -932,16 +933,21 @@ function whereEveryone() {
         const st = opens.length ? 0 : doneN && doneN >= stops.length ? 3 : doneN ? 1 : 2;
         return { r, stops, opens, last, next, doneN, crew, st }; }).filter(x => x.stops.length || x.opens.length).sort((x, y) => x.st - y.st || (x.r.order || 0) - (y.r.order || 0));
       const n = k => rows.filter(x => x.st === k).length;
-      return `<div class="small muted" style="margin:2px 0 8px"><b>${esc(ev.name || 'Snow event')}</b> · ${n(0)} on site · ${n(1)} between sites · ${n(2)} not started · ${n(3)} done</div>
-        <div class="wegrid">${rows.map(x => `<div class="werow" style="--c:${esc(x.r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><b>${esc(x.r.label)}</b><b class="small">${x.doneN}/${x.stops.length}</b></div>
+      // Search: a crew member's name (anyone on the route or on a site now), a route, or a site.
+      const q = weQ.trim().toLowerCase(), hit = x => !q || [x.r.label, x.r.crewLabel, ...x.crew.map(pname), ...x.opens.flatMap(o => [...(o.crew || []), o.startBy].map(pname)), ...x.opens.map(o => sname(o.siteId)), x.next && x.next.site.name].filter(Boolean).some(t => String(t).toLowerCase().includes(q));
+      const shown = rows.filter(hit);
+      return `<div class="small muted" style="margin:2px 0 8px"><b>${esc(ev.name || 'Snow event')}</b> · ${n(0)} on site · ${n(1)} between sites · ${n(2)} not started · ${n(3)} done${q ? ` · <b>${shown.length} match${shown.length === 1 ? '' : 'es'}</b>` : ''}</div>
+        <div class="wegrid">${(shown.length ? shown : []).map(x => `<div class="werow" style="--c:${esc(x.r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><b>${esc(x.r.label)}</b><b class="small">${x.doneN}/${x.stops.length}</b></div>
           <div class="small muted">${x.crew.length ? esc(x.crew.map(first).join(', ')) : esc(x.r.crewLabel || 'No crew signed on')}</div>
           <div class="webar"><i style="width:${x.stops.length ? Math.round(x.doneN / x.stops.length * 100) : 0}%"></i></div>
           ${x.opens.length ? x.opens.map(o => `<div class="small" style="color:#1e7b45"><b>● ${x.opens.length > 1 ? esc((o.crew && o.crew.length ? o.crew : [o.startBy]).map(first).join(' & ')) + ' on ' : 'On site: '}${esc(sname(o.siteId))}</b> · ${esc(t12(o.startMs))} (${esc(dur(Date.now() - o.startMs))}) <a href="${esc(mapLink(S.sites[o.siteId] || {}))}" target="_blank" rel="noopener">map ↗</a></div>`).join('')
             : x.st === 3 ? `<div class="small" style="color:#1e7b45">✓ Route done${x.last ? ' · last site ' + esc(t12(x.last.endMs)) : ''}</div>`
             : x.last ? `<div class="small">Last: <b>${esc(sname(x.last.siteId))}</b> · finished ${esc(t12(x.last.endMs))} (${esc(dur(Date.now() - x.last.endMs))} ago)</div>` : '<div class="small muted">⏳ Not started yet</div>'}
           ${x.next && x.st !== 3 ? `<div class="small">Next: <b>${esc(x.next.site.name)}</b></div>` : ''}</div>`).join('')}</div>`; }).join('<hr>'); };
-  const d = dialog('👥 Where’s everyone', '<div id="weBody"></div>', [{ label: 'Close' }]); d.classList.add('wide');
-  const paint = () => { const el = d.querySelector('#weBody'); if (el && d.open) el.innerHTML = body(); };
+  weQ = '';
+  const d = dialog('👥 Where’s everyone', '<input id="weFind" type="search" placeholder="🔍 Find a person, route or site" autocomplete="off" style="margin-bottom:8px"><div id="weBody"></div>', [{ label: 'Close' }]); d.classList.add('wide');
+  const paint = () => { const el = d.querySelector('#weBody'); if (el && d.open) el.innerHTML = body() || ''; };
+  d.querySelector('#weFind').oninput = e => { weQ = e.target.value; paint(); };
   paint(); const t = setInterval(() => { if (!d.isConnected || !d.open) return clearInterval(t); paint(); }, 15000);
 }
 function routeDetail(rid, eid) {
