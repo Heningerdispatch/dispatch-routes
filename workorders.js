@@ -1225,7 +1225,9 @@ export function rrUrgentHTML() {
   if (!L.length) return '';
   return `<div class="card rrcard rrurgent" role="alert"><b>🚨 ${L.length === 1 ? 'Field repair: a crew needs help' : L.length + ' field repairs: crews need help'}</b>${L.map(w => rrRow(w, true)).join('')}</div>`;
 }
+// Shop repairs (bring it in) on My day: the Shop Foreman only. Everyone else gets only the red field-repair alert.
 export function rrAlertHTML() {
+  if (groupId(mePerson()) !== 'shop') return '';
   const L = rrMine().filter(w => w.where !== 'field');
   if (!L.length) return '';
   return `<div class="card rrcard"><b>🛠️ ${L.length === 1 ? 'New repair request' : L.length + ' new repair requests'}</b>${L.map(w => rrRow(w, true)).join('')}</div>`;
