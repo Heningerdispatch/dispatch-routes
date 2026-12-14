@@ -587,7 +587,7 @@ function dash(p) {
   const long = Object.entries(S.shift).map(([id, t]) => [id, Date.now() - t]).filter(([, ms]) => ms > SHIFT_WARN).sort((a, b) => b[1] - a[1]);
   p.innerHTML = (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
     (long.length && !view ? `<div class="banner warn" style="margin-bottom:10px">⚠ Long shifts: ${long.map(([id, ms]) => `<b>${esc(pname(id))}</b> ${dur(ms)}`).join(' · ')} <span class="small">(${dur(SHIFT_WARN)}+ since their last 6-hour break)</span></div>` : '') +
-    `<div class="card noprint" style="padding:10px 12px"><input id="dashFind" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off"><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
+    `<div class="card noprint" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:center"><input id="dashFind" style="flex:1" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off">${view ? '' : '<button class="btn" type="button" id="whereAll">👥 Where’s everyone</button>'}</div><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
     const rs = evRoutes(ev), vis = visitsOf(ev.id), live = ev.active === true, allNote = (ev.notes || {})['*'];
     const tot = rs.reduce((a, r) => { const st = routeStats(r, vis, ev); a.d += st.done.length; a.t += st.stops.length; a.o += st.open ? 1 : 0; return a; }, { d: 0, t: 0, o: 0 });
     return `<section style="margin-bottom:22px"><div class="row" style="justify-content:space-between;margin:6px 0"><div><h2 style="margin:0">${esc(ev.name || 'Snow event')}${reasonTag(ev)}</h2>${ev.reasonNote ? `<div class="small"><b>Customer said:</b> ${esc(ev.reasonNote)}</div>` : ''}
@@ -599,6 +599,7 @@ function dash(p) {
         return `<h3>${esc(PLANS[pl].label)}</h3><div class="grid">${l.map(r => routeCard(r, ev)).join('')}</div>`; }).join('')}</section>`;
   }).join('');
   const bl = $('#backLive'); if (bl) bl.onclick = () => { S.viewEventId = null; drawNow(); };
+  const wa = $('#whereAll'); if (wa) wa.onclick = () => whereEveryone();
   const wire = () => {
     $$('[data-rd]', p).forEach(b => b.onclick = () => routeDetail(b.dataset.rd, b.dataset.ev));
     $$('[data-hcall]', p).forEach(b => b.onclick = () => callForm(b.dataset.hcall));
@@ -916,6 +917,30 @@ function manualTicket(pre = {}) {
   $$('[data-cw]', d).forEach(b => b.onclick = () => { const x = b.dataset.cw; crew = crew.includes(x) ? crew.filter(y => y !== x) : [...crew, x]; b.classList.toggle('on', crew.includes(x)); b.setAttribute('aria-pressed', crew.includes(x)); });
 }
 /* Details & fixes: every stop tonight, with visit fixes, skip / move / client calls, notes and the machine log. */
+// 👥 Where's everyone: every running route at a glance (same view the crews have), live while it's open.
+function whereEveryone() {
+  const body = () => { const evs = running(); if (!evs.length) return '<p class="muted">No snow event running.</p>';
+    const first = id => pname(id).split(' ')[0], sname = id => (S.sites[id] || {}).name || 'a site';
+    return evs.map(ev => { const vis = visitsOf(ev.id);
+      const rows = evRoutes(ev).map(r => { const stops = evStops(ev, r, S.sites).filter(s => !s.skip), vs = vis.filter(v => v.routeId === r.id && v.status !== 'cancelled');
+        const opens = vs.filter(v => v.status === 'open'), done = vs.filter(v => v.status === 'done'), ds = new Set(done.map(v => v.siteId)), doneN = stops.filter(s => ds.has(s.siteId)).length;
+        const last = done.sort((x, y) => (y.endMs || 0) - (x.endMs || 0))[0], next = stops.find(s => !ds.has(s.siteId) && !opens.some(o => o.siteId === s.siteId));
+        const so = (S.crewsBy[ev.id] || {})[r.id], crew = (opens[0] && opens[0].crew) || (so && so.crew) || (last && last.crew) || [];
+        const st = opens.length ? 0 : doneN && doneN >= stops.length ? 3 : doneN ? 1 : 2;
+        return { r, stops, opens, last, next, doneN, crew, st }; }).filter(x => x.stops.length || x.opens.length).sort((x, y) => x.st - y.st || (x.r.order || 0) - (y.r.order || 0));
+      const n = k => rows.filter(x => x.st === k).length;
+      return `<div class="small muted" style="margin:2px 0 8px"><b>${esc(ev.name || 'Snow event')}</b> · ${n(0)} on site · ${n(1)} between sites · ${n(2)} not started · ${n(3)} done</div>
+        <div class="wegrid">${rows.map(x => `<div class="werow" style="--c:${esc(x.r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><b>${esc(x.r.label)}</b><b class="small">${x.doneN}/${x.stops.length}</b></div>
+          <div class="small muted">${x.crew.length ? esc(x.crew.map(first).join(', ')) : esc(x.r.crewLabel || 'No crew signed on')}</div>
+          <div class="webar"><i style="width:${x.stops.length ? Math.round(x.doneN / x.stops.length * 100) : 0}%"></i></div>
+          ${x.opens.length ? x.opens.map(o => `<div class="small" style="color:#1e7b45"><b>● ${x.opens.length > 1 ? esc((o.crew && o.crew.length ? o.crew : [o.startBy]).map(first).join(' & ')) + ' on ' : 'On site: '}${esc(sname(o.siteId))}</b> · ${esc(t12(o.startMs))} (${esc(dur(Date.now() - o.startMs))}) <a href="${esc(mapLink(S.sites[o.siteId] || {}))}" target="_blank" rel="noopener">map ↗</a></div>`).join('')
+            : x.st === 3 ? `<div class="small" style="color:#1e7b45">✓ Route done${x.last ? ' · last site ' + esc(t12(x.last.endMs)) : ''}</div>`
+            : x.last ? `<div class="small">Last: <b>${esc(sname(x.last.siteId))}</b> · finished ${esc(t12(x.last.endMs))} (${esc(dur(Date.now() - x.last.endMs))} ago)</div>` : '<div class="small muted">⏳ Not started yet</div>'}
+          ${x.next && x.st !== 3 ? `<div class="small">Next: <b>${esc(x.next.site.name)}</b></div>` : ''}</div>`).join('')}</div>`; }).join('<hr>'); };
+  const d = dialog('👥 Where’s everyone', '<div id="weBody"></div>', [{ label: 'Close' }]); d.classList.add('wide');
+  const paint = () => { const el = d.querySelector('#weBody'); if (el && d.open) el.innerHTML = body(); };
+  paint(); const t = setInterval(() => { if (!d.isConnected || !d.open) return clearInterval(t); paint(); }, 15000);
+}
 function routeDetail(rid, eid) {
   const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
   const st = routeStats(r, visitsOf(eid), ev), live = ev.active === true, note = (ev.notes || {})[rid], ml = (ev.machines || {})[rid];

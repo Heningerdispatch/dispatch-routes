@@ -1173,7 +1173,7 @@ export const woToClose = () => canClose() ? W.wos.filter(w => w.status === 'done
    A crew's repair request is already a work order (WO-###, source "Repair request"), so the report carries that number and
    prints straight onto the work order. "Got it" hides it from that person's My day only; it stays on the Fleet & Shop card until
    the work order moves past New. */
-const rrNew = () => (W.wos || []).filter(w => w.src === 'report' && w.status === 'new');
+const rrNew = () => (W.wos || []).filter(w => w.src === 'report' && w.status === 'new').sort((a, b) => (b.at || 0) - (a.at || 0));   // newest first
 const rrAge = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) + ' d ago'; };
 const rrRow = (w, myDay) => { const a = assetById(w.assetId);
   return `<div class="rrrow"><div class="rrtx"><b>${esc(w.no)}</b> · Unit <b>${esc(w.unit || '')}</b>${a ? ` <span class="muted">${esc(assetLabel(a))}</span>` : ''} ${w.where === 'field' ? '<span class="tag red" style="margin:0">🚧 Field repair</span>' : '<span class="tag amber" style="margin:0">🏭 Shop repair</span>'}${w.astat ? ` <span class="small muted">· ${esc(w.astat)}</span>` : ''}

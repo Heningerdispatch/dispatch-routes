@@ -971,3 +971,6 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 
 .rrcard { border-left: 5px solid #c26a00; border-radius: 0 12px 12px 0 } .rrrow { display: flex; gap: 10px; align-items: center; justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 8px 0 }
 .rrrow:first-of-type { border-top: 0 } .rrtx { flex: 1 1 280px; min-width: 0 }
+
+.wegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px } .werow { border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 0 8px 8px 0; padding: 8px 10px }
+.webar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--line) 70%, transparent); overflow: hidden; margin: 5px 0 } .webar i { display: block; height: 100%; background: var(--c) }
