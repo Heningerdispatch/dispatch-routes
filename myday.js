@@ -231,10 +231,10 @@ export function myDayTab(p) {
   ${noticesHTML()}
   ${forecastHTML()}
   ${disp}
-  ${X.alerts ? X.alerts() : ''}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Needs you</h3><button class="link small" type="button" id="pnEdit">✎ Shortcuts</button></div>${flags.length ? `<div class="sdtiles" style="margin-top:10px">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:10px 0 0">Nothing waiting on you right now. 👍</p>'}
     ${(() => { const ps = pins.map(k => tabs.find(x => x[0] === k)).filter(Boolean); return ps.length ? `<div class="sdtiles" style="margin-top:10px">${ps.map(([k, l]) => `<button type="button" class="sdtile pin" data-go="${esc(k)}"><b>${pinIcon(k)}</b><span>${esc(l)}</span></button>`).join('')}</div>` : ''; })()}</div>
+  ${X.alerts ? X.alerts() : ''}
   ${(() => { const nw = M.inbox.filter(a => !a.done && !a.seenAt); return nw.length ? `<div class="banner warn mdnew">${nw.map(a => `<div class="row" style="gap:8px;justify-content:space-between;flex-wrap:nowrap"><div>📌 <b>New task from ${esc(X.pname(a.by).split(' ')[0])}:</b> ${esc(a.t)}${a.due ? ` <span class="small">· by ${esc(dLong(a.due))}</span>` : ''}${a.note ? `<div class="small">${esc(a.note)}</div>` : ''}</div><button class="btn sm primary" type="button" data-seen="${a.id}">Got it</button></div>`).join('')}</div>` : ''; })()}
   ${(() => {
     // One Tasks card (tabs: Mine / Assigned to others) beside a compact agenda grouped by day.
