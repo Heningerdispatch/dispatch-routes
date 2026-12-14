@@ -170,8 +170,8 @@ const stats = (r, done) => { const L = listFor(r), d = L.filter(it => isDone(it,
 // A dispatch that was ended before any crew started a site (set up by mistake, then ended) isn't a close-out: it shows as one
 // short line to confirm, and doesn't count against the task. Marked a mistake, it goes to Jody to delete. Deleted ones never show.
 const OPEN_H = 24, openLong = e => !e.active || Date.now() - e.startMs >= OPEN_H * 36e5;
-const closeouts = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && !(e.none && !e.active) && openLong(e));
-const mistakes = () => (X.events ? X.events() : []).filter(e => !W.closed[e.id] && e.none && !e.active);
+const closeouts = () => (X.events ? X.events(id => !!W.closed[id]) : []).filter(e => !W.closed[e.id] && !(e.none && !e.active) && openLong(e));
+const mistakes = () => (X.events ? X.events(id => !!W.closed[id]) : []).filter(e => !W.closed[e.id] && e.none && !e.active);
 const toDelete = () => (X.allEvents ? X.allEvents() : []).filter(e => (W.closed[e.id] || {}).mistake && !(W.closed[e.id] || {}).kept);
 function mistakeHTML() {
   const M = mistakes(); if (!M.length) return '';
@@ -188,7 +188,7 @@ function closeHTML() {
     <div class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><div><b>${esc(e.name)}</b> <span class="small muted">${e.quick ? 'quick job' : e.touch ? 'site checks & touch-ups' : 'snow event'} · started ${esc(new Date(e.startMs).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</span></div>
       ${e.active ? `<span class="tag red">Still running ${hrs(e.startMs)} h: end it when the crews are done</span>` : '<span class="tag green">Ended</span>'}</div>
     ${!e.loaded ? '<p class="small muted" style="margin:4px 0">Checking the sites…</p>' : e.missed.length ? `<p class="small" style="margin:4px 0"><b>${e.missed.length} site${e.missed.length > 1 ? 's' : ''} not visited.</b> Still need service? Done but not logged? Make a field ticket so it gets invoiced.</p><ul class="tclist">${e.missed.map(m => `<li class="row" style="justify-content:space-between;gap:6px;flex-wrap:wrap"><span>${esc(m.name)}${(W.closed['_skip_' + e.id] || {})[m.siteId] ? ' <span class="tag" style="background:#6b7785">not needed</span>' : ''}</span><span class="row" style="gap:4px"><button class="btn sm" type="button" data-wft2="${e.id}|${m.siteId}">🧾 Field ticket</button>${(W.closed['_skip_' + e.id] || {})[m.siteId] ? `<button class="link small" type="button" data-wfnsu="${e.id}|${m.siteId}">undo</button>` : `<button class="link small" type="button" data-wfns="${e.id}|${m.siteId}">not needed</button>`}</span></li>`).join('')}</ul>` : '<p class="small" style="margin:4px 0">✓ Every site was visited.</p>'}
-    <div class="row" style="gap:6px;margin-top:4px">${e.active ? '<button class="btn sm" type="button" data-wfg="dash">Open Dispatch ›</button>' : ''}<button class="btn sm ${e.active ? '' : 'primary'}" type="button" data-wfcl="${e.id}" ${e.active ? 'disabled title="End it first"' : ''}>✓ Closed out</button></div></div>`).join('')}</div>`;
+    <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${e.active ? '<button class="btn sm" type="button" data-wfg="dash">Open Dispatch ›</button>' : `<button class="btn sm" type="button" data-wfview="${e.id}">🗺 View routes</button><button class="btn sm" type="button" data-wfrep="${e.id}">📊 Report</button>`}<button class="btn sm ${e.active ? '' : 'primary'}" type="button" data-wfcl="${e.id}" ${e.active ? 'disabled title="End it first"' : ''}>✓ Closed out</button></div></div>`).join('')}</div>`;
 }
 // Watches start once the people list has loaded (it can arrive after the app starts): mine, and for the owner, everyone with a list.
 function ensureWatch() {
@@ -309,6 +309,8 @@ export function wireWorkflow(p) {
   $$('[data-wfrole]', p).forEach(s => s.onchange = () => { W.own = s.value; s.blur(); X.draw(); });
   { const m = $('#wfMore', p); if (m) m.onclick = () => { W.allLater = !W.allLater; X.draw(); }; }
   $$('details.wfdone', p).forEach(dd => dd.ontoggle = () => { W.doneOpen = dd.open; });
+  $$('[data-wfview]', p).forEach(b => b.onclick = () => X.viewEvent && X.viewEvent(b.dataset.wfview));
+  $$('[data-wfrep]', p).forEach(b => b.onclick = () => X.reportEvent && X.reportEvent(b.dataset.wfrep));
   $$('[data-wfmis]', p).forEach(b => b.onclick = () => ev({ [b.dataset.wfmis]: { by: X.me(), at: Date.now(), missed: 0, mistake: true } }).then(() => toast('Sent to Jody to delete')));
   $$('[data-wfok]', p).forEach(b => b.onclick = () => ev({ [b.dataset.wfok]: { by: X.me(), at: Date.now(), missed: 0 } }));
   $$('[data-wfkeep]', p).forEach(b => b.onclick = () => ev({ [b.dataset.wfkeep]: { ...(W.closed[b.dataset.wfkeep] || {}), kept: true } }));

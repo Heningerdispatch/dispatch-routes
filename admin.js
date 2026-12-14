@@ -3786,11 +3786,15 @@ function wfCtx() {
     fuel: () => { const v = fuelAvgOf(lastMk()); return v != null ? { done: true } : { done: false, txt: 'not entered' }; },
     ccup: () => { const a = lastStmtAt(), d = new Date(); d.setDate(1); d.setHours(0, 0, 0, 0); return a >= d.getTime() ? { done: true } : { done: false, txt: 'none uploaded this month' }; } };
   // Dispatches to close out: everything still running, and anything started in the last 3 days. Missed = stops with no completed visit.
-  const events = () => S.events.filter(e => e.active === true || (e.startMs || 0) > Date.now() - 3 * 864e5).sort((a, b) => (b.startMs || 0) - (a.startMs || 0)).map(e => {
+  // Back to the start of the workflows (Thu Dec 10, 2026); closed-out ones are skipped before their visits are loaded.
+  const WF_FROM = new Date(2026, 11, 10).getTime();
+  const events = (skip = () => false) => S.events.filter(e => !skip(e.id) && (e.active === true || (e.startMs || 0) >= Math.min(WF_FROM, Date.now() - 3 * 864e5))).sort((a, b) => (b.startMs || 0) - (a.startMs || 0)).map(e => {
     ensureVisits(e.id); const loaded = !!S.visitsBy[e.id], done = new Set(visitsOf(e.id).filter(v => v.status === 'done').map(v => v.siteId)), seen = new Set(), missed = [];
     if (loaded) (e.routes || []).forEach(rid => { const r = routeById(rid); if (!r) return; evStops(e, r, S.sites).filter(st => !st.skip && st.siteId && !done.has(st.siteId) && !seen.has(st.siteId)).forEach(st => { seen.add(st.siteId); missed.push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site' }); }); });
     return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, touch: !!e.touch, loaded, missed, none: loaded && !visitsOf(e.id).length, by: e.startedBy || '' }; });
   return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), seesTeam: () => ['office', 'ops'].includes(groupId(meP() || {})), period: ms => periodOf(ms, payAnchor()), events, ticket: pre => manualTicket(pre), canDel: () => canDeleteEvents(), canAddOwn: () => (meP() || {}).role === 'admin', delEvent: id => deleteEvent(id), allEvents: () => S.events,
+    viewEvent: id => { S.viewEventId = id; ensureVisits(id); S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); window.scrollTo(0, 0); drawNowForce(); },
+    reportEvent: id => { S.repEventId = id; ensureVisits(id); S.tab = 'reports'; lsSet('dr-admin-tab', 'reports'); window.scrollTo(0, 0); drawNowForce(); },
     hint: k => H[k] ? H[k]() : null,
     goTo: g => { const [t, v, f] = g.split(':'); if (t === 'contracts' && v) setContractsView(v, f); S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     screens: () => [['my', 'My day'], ['dash', 'Dispatch: live dashboard'], ['events', 'Dispatch: events & field tickets'], ['time', 'Time Clock'], ['wo', 'Work orders'], ['fdash', 'Fleet dashboard'], ['msgs', 'Messages'], ['cal', 'Calendar'], ['po', 'Purchase orders'], ['pocode', 'PO coding review'], ['pobills', 'Bills'], ['poacct', 'Credit cards'],
