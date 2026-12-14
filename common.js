@@ -244,6 +244,7 @@ export function appSwitch(el, kind) {
   if (!el || el.classList.contains('hdseg')) return el;
   const d = document.createElement('div'); d.id = el.id; d.className = 'hdseg'; d.hidden = el.hidden; d.setAttribute('role', 'group'); d.setAttribute('aria-label', 'Switch app');
   d.innerHTML = kind === 'office' ? '<span class="on" aria-current="page">Office</span><a href="index.html">Crew</a>' : '<a href="admin.html">Office</a><span class="on" aria-current="page">Crew</span>';
+  d.querySelectorAll('a').forEach(a => a.addEventListener('click', () => { try { if (/index\.html/.test(a.getAttribute('href'))) sessionStorage.setItem('hl-crew', '1'); else sessionStorage.removeItem('hl-crew'); } catch (e) {} }));
   el.replaceWith(d); return d;
 }
 // Name with an initials circle (initials only on phones).
