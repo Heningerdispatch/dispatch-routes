@@ -238,6 +238,8 @@ export function reportForm(unit) {
       const a = assetByUnit($('#rpU').value), desc = $('#rpD').value.trim(), st = $('#rpS').value, where = ($('#rpW [aria-pressed="true"]') || {}).dataset?.rw;
       if (!a) return toast('Pick the unit', 'bad'); if (!where) return toast('Pick Field repair or Shop repair', 'bad'); if (!desc) return toast('Say what’s wrong', 'bad');
       if (where === 'field' && !loc && locBusy) return toast('Still finding your location: one moment', 'bad');
+      if (where === 'field' && !loc) { box.hidden = false; box.innerHTML = '📍 Finding where you are…'; locBusy = true; loc = await getGeo(); locBusy = false; showLoc();
+        if (!loc) return toast('A field repair needs your location. Turn on location for the app, then tap Send again.', 'bad'); }
       const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn);
       try {
         const photos = $('#rpP').files.length ? await photosFrom($('#rpP'), a.unit, 3) : [];
@@ -251,7 +253,7 @@ export function reportForm(unit) {
         const ios = /iphone|ipad|mac/i.test(navigator.userAgent), href = ios ? `sms:/open?addresses=${phones.join(',')}&body=${encodeURIComponent(msg)}` : `sms:${phones.join(',')}?body=${encodeURIComponent(msg)}`;
         dlg(`${wo.no} sent`, `<p>It’s in the shop’s work orders${to.length ? ` and on ${esc(to.map(p => p.name.split(' ')[0]).join(', '))}’s My day` : ''}.</p><p><b>Text ${esc(to.filter(p => p.phone).map(p => p.name.split(' ')[0]).join(', '))} now?</b> It opens your messages with the details${where === 'field' && loc ? ' and the map pin' : ''} filled in.</p>
           ${to.some(p => !p.phone) ? `<p class="small muted">No phone number on file for ${esc(to.filter(p => !p.phone).map(p => p.name.split(' ')[0]).join(', '))}.</p>` : ''}<a class="btn primary full" href="${esc(href)}" id="rpTxt">📱 Text them</a>`,
-          [{ label: 'Done', run: () => equipBack() }]);
+          [{ label: 'Done', run: () => equipBack() }, ...(where === 'field' ? [{ label: '📍 Send my location again', run: () => sendPin(wo) }] : [])]);
         $('#rpTxt').addEventListener('click', () => setTimeout(() => equipBack(), 800));
       } catch (e) { toast(errText(e), 'bad'); }
     } }]);
@@ -259,10 +261,29 @@ export function reportForm(unit) {
   const box = $('#rpLoc');
   $$('[data-rw]').forEach(b => b.onclick = async () => { $$('[data-rw]').forEach(x => x.setAttribute('aria-pressed', x === b)); const field = b.dataset.rw === 'field'; box.hidden = !field;
     if (field && !loc && !locBusy) { locBusy = true; box.innerHTML = '📍 Finding where you are…'; loc = await getGeo(); locBusy = false;
-      box.innerHTML = loc ? `📍 Location saved${loc.acc ? ` (within ${loc.acc} m)` : ''} · <a href="${esc(mapUrl(loc))}" target="_blank" rel="noopener">check on the map</a>` : '<span style="color:#b8323a">Couldn’t get your location. Turn on location for the app, or say where you are in “What’s wrong?”.</span>'; } });
+      showLoc(); } });
+  function showLoc() { box.innerHTML = loc ? `📍 Location saved${loc.acc ? ` (within ${loc.acc} m)` : ''} · <a href="${esc(mapUrl(loc))}" target="_blank" rel="noopener">check on the map</a>` : '<span style="color:#b8323a"><b>Your location is needed for a field repair.</b> Turn on location for the app (Settings → the browser or HL → Location → Allow), then tap <b>Send request</b> again.</span>'; }
 }
 
 /* ---------- Create ---------- */
+// Send (or re-send) where a field repair is: saves the pin on the work order, then offers to text it to the people it was sent to.
+export async function sendPin(wo) {
+  toast('📍 Finding where you are…'); const loc = await getGeo();
+  if (!loc) return toast('Couldn’t get your location. Turn on location for the app and try again.', 'bad');
+  const cur = W.wos.find(x => x.id === wo.id) || wo;
+  try { await CX.backend.update('wos/' + wo.id, { loc, locAt: Date.now(), log: [...(cur.log || []), { by: me(), at: Date.now(), what: 'Location sent' + (loc.acc ? ` (within ${loc.acc} m)` : '') }] }); } catch (e) { return toast(errText(e), 'bad'); }
+  const to = CX.people().filter(p => (cur.notify || []).includes(p.id)), phones = to.map(p => String(p.phone || '').replace(/[^0-9+]/g, '')).filter(Boolean);
+  const msg = `📍 ${wo.no} · Unit ${wo.unit} is here: ${mapUrl(loc)}\n– ${pn(me())}`;
+  const ios = /iphone|ipad|mac/i.test(navigator.userAgent), href = ios ? `sms:/open?addresses=${phones.join(',')}&body=${encodeURIComponent(msg)}` : `sms:${phones.join(',')}?body=${encodeURIComponent(msg)}`;
+  dlg('📍 Location sent', `<p>It’s on ${esc(wo.no)} now${to.length ? `, so ${esc(to.map(p => p.name.split(' ')[0]).join(', '))} can see it` : ''}. <a href="${esc(mapUrl(loc))}" target="_blank" rel="noopener">Check it on the map</a>${loc.acc ? ` (within ${loc.acc} m)` : ''}.</p>
+    ${phones.length ? `<a class="btn primary full" href="${esc(href)}">📱 Text the pin to ${esc(to.filter(p => p.phone).map(p => p.name.split(' ')[0]).join(', '))}</a>` : ''}`, [{ label: 'Done', run: () => CX.app === 'crew' ? equipBack() : openWO(wo.id) }]);
+}
+// Crew Home: a field repair I sent that's still open, so I can send (or re-send) where I am any time, e.g. if I forgot.
+export function myPinHTML() {
+  const L = (W.wos || []).filter(w => w.src === 'report' && w.where === 'field' && w.by === me() && isOpen(w) && w.status !== 'done');
+  return L.map(w => `<div class="banner ${w.loc ? 'info' : 'warn'} small" style="display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>🚧 <b>${esc(w.no)}</b> · Unit ${esc(w.unit)}: field repair ${w.loc ? 'sent with your location' : '<b>has no location yet</b>'}</span><button class="btn sm ${w.loc ? '' : 'primary'}" type="button" data-mypin="${w.id}">📍 ${w.loc ? 'Send my location again' : 'Send my location'}</button></div>`).join('');
+}
+export function wireMyPin(el) { $$('[data-mypin]', el).forEach(b => b.onclick = () => { const w = W.wos.find(x => x.id === b.dataset.mypin); if (w) sendPin(w); }); }
 async function createWO(d) {
   const seq = await CX.backend.get('meta/woSeq'), n = ((seq && seq.n) || 1000) + 1; await CX.backend.set('meta/woSeq', { n });
   const id = CX.backend.newId(), now = Date.now(), { photos = [], ...rest } = d;
@@ -451,6 +472,7 @@ export function openWO(id) {
     <details><summary class="small">History</summary>${(w.log || []).slice().reverse().map(l => `<div class="small">${esc(day(l.at))} ${esc(t12(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('')}</details>`;
   const btns = [];
   if (CX.app === 'crew') btns.push({ label: '‹ List', run: () => crewList() });
+  if (w.src === 'report' && w.where === 'field' && open && (w.by === me() || CX.app === 'crew')) btns.push({ label: w.loc ? '📍 Send my location again' : '📍 Send my location', cls: w.loc ? '' : 'primary', run: () => sendPin(w) });
   if (w.src === 'report') btns.push({ label: '🖨 Repair request report', run: () => printRepairRequest(w) });
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
