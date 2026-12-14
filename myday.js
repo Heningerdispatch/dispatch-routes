@@ -221,7 +221,7 @@ export function myDayTab(p) {
   { const dn = mine().done || {}, old = (mine().tasks || []).filter(t => t.freq === 'once' && dn[t.id] === 'once');
     if (M.mine && old.length && !M.filedOld) { M.filedOld = true; saveMine({ tasks: mine().tasks.filter(t => !old.includes(t)), archive: [...old.map(t => ({ ...t, doneAt: dn[t.id + '_at'] ? new Date(dn[t.id + '_at'] + 'T12:00').getTime() : Date.now() })), ...(mine().archive || [])].slice(0, 150) }); return; } }
   const me = X.person() || {}, hr = new Date().getHours(), first = (me.name || '').split(' ')[0];
-  const flags = X.flags().filter(f => f.go !== 'my'), td = todays(), week = items(today(), addD(today(), 7)).filter(i => !M.off[i.src]), pins = mine().pins || [], tabs = X.tabs();
+  const flags = X.flags().filter(f => f.go !== 'my'), td = todays(), week = items(today(), addD(today(), 7)).filter(i => !M.off[i.src]), pins = mine().pinsSet || (mine().pins || []).length ? (mine().pins || []) : X.defaultPins(), tabs = X.tabs();
   const left = td.filter(x => !x.done).length, disp = X.dispatch ? X.dispatch() : '';
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
   ${noticesHTML()}
@@ -230,7 +230,7 @@ export function myDayTab(p) {
   ${X.alerts ? X.alerts() : ''}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Needs you</h3><button class="link small" type="button" id="pnEdit">✎ Shortcuts</button></div>${flags.length ? `<div class="sdtiles" style="margin-top:10px">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:10px 0 0">Nothing waiting on you right now. 👍</p>'}
-    ${(() => { const ps = (pins.length ? pins : X.defaultPins()).map(k => tabs.find(x => x[0] === k)).filter(Boolean); return ps.length ? `<div class="sdtiles" style="margin-top:10px">${ps.map(([k, l]) => `<button type="button" class="sdtile pin" data-go="${esc(k)}"><b>${pinIcon(k)}</b><span>${esc(l)}</span></button>`).join('')}</div>` : ''; })()}</div>
+    ${(() => { const ps = pins.map(k => tabs.find(x => x[0] === k)).filter(Boolean); return ps.length ? `<div class="sdtiles" style="margin-top:10px">${ps.map(([k, l]) => `<button type="button" class="sdtile pin" data-go="${esc(k)}"><b>${pinIcon(k)}</b><span>${esc(l)}</span></button>`).join('')}</div>` : ''; })()}</div>
   ${X.workflow ? X.workflow() : ''}
   ${(() => { const nw = M.inbox.filter(a => !a.done && !a.seenAt); return nw.length ? `<div class="banner warn mdnew">${nw.map(a => `<div class="row" style="gap:8px;justify-content:space-between;flex-wrap:nowrap"><div>📌 <b>New task from ${esc(X.pname(a.by).split(' ')[0])}:</b> ${esc(a.t)}${a.due ? ` <span class="small">· by ${esc(dLong(a.due))}</span>` : ''}${a.note ? `<div class="small">${esc(a.note)}</div>` : ''}</div><button class="btn sm primary" type="button" data-seen="${a.id}">Got it</button></div>`).join('')}</div>` : ''; })()}
   <div class="mdgrid md3"><div class="mdcol"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">My tasks</h3><button class="btn sm" type="button" id="tkAdd">+ Task</button></div>
@@ -280,9 +280,12 @@ export function myDayTab(p) {
     if (c.checked && x0 && x0.t.freq === 'once') { const li = c.closest('li'); if (li) li.classList.add('filing');
       setTimeout(() => saveMine({ tasks: mine().tasks.filter(t => t.id !== x0.t.id), archive: [{ ...x0.t, doneAt: Date.now() }, ...(mine().archive || [])].slice(0, 150) }), 450); toast('✅ Done: filed under Completed'); return; }
     const x = x0, dn = { ...(mine().done || {}) }; if (c.checked) { dn[x.t.id] = x.p; dn[x.t.id + '_at'] = today(); } else { delete dn[x.t.id]; delete dn[x.t.id + '_at']; } saveMine({ done: dn }); });
-  $('#pnEdit', p).onclick = () => { const cur = pins.length ? pins : X.defaultPins();
-    X.dialog('Shortcuts on My day', `<div class="sfopts">${tabs.map(([k, l]) => `<label class="chk"><input type="checkbox" data-pn="${esc(k)}" ${cur.includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`,
-      [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { saveMine({ pins: $$('[data-pn]').filter(c => c.checked).map(c => c.dataset.pn) }); dd.close(); } }]); };
+  // Each tick saves straight away (tiles appear or go as you tick); Done just closes. Unticking everything leaves no shortcuts.
+  $('#pnEdit', p).onclick = () => { const cur = pins;
+    const d = X.dialog('Shortcuts on My day', `<p class="small muted" style="margin-top:0">Tick the screens you want as tiles on My day. Changes save as you tick.</p><div class="sfopts">${tabs.map(([k, l]) => `<label class="chk"><input type="checkbox" data-pn="${esc(k)}" ${cur.includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div>`,
+      [{ label: 'Done', cls: 'primary', run: dd => { dd.close(); X.draw(); } }]);
+    const box = d && d.querySelectorAll ? d : document;
+    box.querySelectorAll('[data-pn]').forEach(c => c.onchange = () => { const sel = [...box.querySelectorAll('[data-pn]')].filter(x => x.checked).map(x => x.dataset.pn); M.mine = { ...mine(), pins: sel, pinsSet: true }; X.backend.set('mytasks/' + X.me(), M.mine).catch(e => toast(errText(e), 'bad')); }); };
 }
 
 /* ---------- Calendar ---------- */

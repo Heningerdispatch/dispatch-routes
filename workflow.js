@@ -255,7 +255,7 @@ export function workflowHTML() {
       <div class="wfhd">Due today</div><ul class="wflist">${now.length ? listHTML(now, r) : `<li class="small" style="color:#1e7b45;padding:6px 0">${L.length ? 'All caught up for today ✓' : 'Nothing in this list.'}</li>`}</ul>
       ${later.length ? `<div class="wfhd">Coming up</div><ul class="wflist wflater">${(W.allLater ? later : later.slice(0, LMAX)).map(itemHTML).join('')}</ul>${later.length > LMAX ? `<button class="link small" type="button" id="wfMore">${W.allLater ? 'Show less' : `+ ${later.length - LMAX} more · show all`}</button>` : ''}` : ''}
       ${done.length ? `<details class="wfdone" ${W.doneOpen ? 'open' : ''}><summary class="small muted">✓ ${done.length} done</summary><ul class="wflist">${done.sort(byDue).map(itemHTML).join('')}</ul></details>` : ''}
-      ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
+      ${owner ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfEdit">Edit the lists</button></p>' : !X.compact && X.canAddOwn && X.canAddOwn() ? '<p class="small" style="margin:6px 0 0"><button class="link small" type="button" id="wfMine">+ Add to my list</button></p>' : ''}${X.compact ? '<p style="margin:6px 0 0"><button class="btn sm" type="button" data-wfopen="0">Close ▴</button></p>' : ''}</div>`;
   }
   if (owner || (X.seesTeam && X.seesTeam())) {
     const team = Object.keys(ROLES).filter(rr => owner || ['office', 'ops'].includes(rr)).flatMap(rr => peopleIn(rr).map(p => ({ p, rr, s: stats(rr, p.id === X.me() ? W.done : (W.team[p.id] || {})) })));
@@ -304,6 +304,7 @@ export function wireWorkflow(p) {
   $$('[data-wfc]', p).forEach(c => c.onchange = async () => { const it = L.find(x => x.id === c.dataset.wfc); if (it) { await setDone(it, c.checked); X.draw(); } });
   $$('[data-wfh]', p).forEach(b => b.onclick = () => { W.open[b.dataset.wfh] = !W.open[b.dataset.wfh]; X.draw(); });
   $$('[data-wfg]', p).forEach(b => b.onclick = () => /^https?:/.test(b.dataset.wfg) ? window.open(b.dataset.wfg, '_blank', 'noopener') : X.goTo(b.dataset.wfg));
+  { const b = $('#wfMine', p); if (b) b.onclick = () => editLists(myRole(), true); }
   ['#wfEdit', '#wfEdit2'].forEach(s => { const b = $(s, p); if (b) b.onclick = () => editLists('ops'); });
   const w = $('#wfWho', p); if (w) w.onclick = whoForm;
 }
@@ -314,26 +315,28 @@ function whoForm() {
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => { const who = { cfo: [], owner: [], office: [], ops: [], shop: [], safety: [], none: [] }; $$('[data-wfw]').forEach(s => (who[s.value || 'none']).push(s.dataset.wfw));
       try { await X.backend.set('meta/workflow', { who, ...(cfg().start ? {} : { start: today() }) }, { merge: true }); d.close(); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
-function editLists(r) {
-  const c = cfg(), L = (c.roles[r] || []).map(x => ({ ...x }));
+// mine = an office person adding to their own list: they can add, change and remove only the items they added; the rest is read-only.
+function editLists(r, mine = false) {
+  const c = cfg(), L = (c.roles[r] || []).map(x => ({ ...x })), me = X.me(), canEd = it => !mine || it.by === me;
+  const pn = id => { const p = X.people().find(x => x.id === id); return p ? (p.name || '').split(' ')[0] : id; };
   const goOpts = X.screens ? X.screens() : [];
-  const row = (it, i) => `<div class="wfedit"><div class="row" style="gap:6px;flex-wrap:wrap"><input data-we="${i}|t" value="${esc(it.t)}" style="flex:1 1 240px" aria-label="Task"><input data-we="${i}|sec" value="${esc(it.sec || '')}" placeholder="Section" style="width:150px" aria-label="Section" list="wfSecs">
+  const row = (it, i) => !canEd(it) ? `<div class="wfedit" style="opacity:.75"><span class="small">🔒 ${esc(it.t)}</span> <span class="small muted">· ${esc(FREQ[it.freq] || '')}${it.sec ? ' · ' + esc(it.sec) : ''}</span></div>` : `<div class="wfedit">${it.by && !mine ? `<div class="small muted" style="margin-bottom:2px">Added by ${esc(pn(it.by))}</div>` : ''}<div class="row" style="gap:6px;flex-wrap:wrap"><input data-we="${i}|t" value="${esc(it.t)}" style="flex:1 1 240px" aria-label="Task"><input data-we="${i}|sec" value="${esc(it.sec || '')}" placeholder="Section" style="width:150px" aria-label="Section" list="wfSecs">
       <select data-we="${i}|freq" style="width:auto">${Object.entries(FREQ).map(([k, l]) => `<option value="${k}" ${it.freq === k ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <select data-we="${i}|day" style="width:auto" aria-label="Day">${it.freq === 'weekly' ? DOW.slice(1).map((d, j) => `<option value="${j + 1}" ${+it.day === j + 1 ? 'selected' : ''}>${d}</option>`).join('') : it.freq === 'monthly' ? [['first', 'First business day'], ['last', 'Last business day'], ...Array.from({ length: 28 }, (_, j) => [String(j + 1), 'Day ' + (j + 1)])].map(([v, l]) => `<option value="${v}" ${String(it.day) === v ? 'selected' : ''}>${l}</option>`).join('') : it.freq === 'quarterly' ? Array.from({ length: 28 }, (_, j) => `<option value="${j + 1}" ${+it.day === j + 1 ? 'selected' : ''}>Day ${j + 1} after the quarter</option>`).join('') : '<option value="">–</option>'}</select>
       <select data-we="${i}|go" style="width:auto;max-width:180px" aria-label="Screen"><option value="">No screen</option>${goOpts.map(([k, l]) => `<option value="${esc(k)}" ${it.go === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <button class="link small" type="button" data-wx="${i}">✕</button></div><textarea data-we="${i}|how" rows="2" placeholder="How to do it (for training)">${esc(it.how || '')}</textarea></div>`;
-  const body = () => `<div class="row" style="gap:6px;margin-bottom:8px">${Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${k === r ? 'primary' : ''}" type="button" data-wr="${k}">${l}</button>`).join('')}</div>
-    <label class="chk"><input type="checkbox" id="wfAuto" ${c.auto ? 'checked' : ''}> Tick items off by themselves when the app can see they’re done (leave off while they’re learning)</label>
+  const body = () => `${mine ? '<p class="small muted" style="margin-top:0">Add anything that’s missing from your list. You can change or remove what you add; 🔒 items were set up by Jody. Jody sees who added what.</p>' : `<div class="row" style="gap:6px;margin-bottom:8px">${Object.entries(ROLES).map(([k, l]) => `<button class="btn sm ${k === r ? 'primary' : ''}" type="button" data-wr="${k}">${l}</button>`).join('')}</div>
+    <label class="chk"><input type="checkbox" id="wfAuto" ${c.auto ? 'checked' : ''}> Tick items off by themselves when the app can see they’re done (leave off while they’re learning)</label>`}
     <datalist id="wfSecs">${[...new Set(L.map(x => x.sec).filter(Boolean))].map(x => `<option>${esc(x)}</option>`).join('')}</datalist><div id="wfL">${L.map(row).join('')}</div><button class="btn sm" type="button" id="wfAdd">+ Task</button>`;
   const read = () => $$('[data-we]').forEach(x => { const [i, k] = x.dataset.we.split('|'); L[+i][k] = k === 'day' && /^\d+$/.test(x.value) ? +x.value : x.value; });
   const wire = () => {
     $$('[data-wr]').forEach(b => b.onclick = () => { read(); save(false).then(() => editLists(b.dataset.wr)); });
     $$('[data-wx]').forEach(b => b.onclick = () => { read(); L.splice(+b.dataset.wx, 1); $('#dlgB').innerHTML = body(); wire(); });
     $$('[data-we$="|freq"]').forEach(s => s.onchange = () => { read(); const i = +s.dataset.we.split('|')[0]; L[i].day = L[i].freq === 'weekly' ? 1 : L[i].freq === 'monthly' ? 'first' : L[i].freq === 'quarterly' ? 20 : null; $('#dlgB').innerHTML = body(); wire(); });
-    $('#wfAdd').onclick = () => { read(); L.push({ id: 'u' + Math.random().toString(36).slice(2, 8), t: '', freq: 'daily', day: null, go: '', how: '' }); $('#dlgB').innerHTML = body(); wire(); };
+    $('#wfAdd').onclick = () => { read(); L.push({ id: 'u' + Math.random().toString(36).slice(2, 8), t: '', freq: 'daily', day: null, go: '', how: '', ...(mine ? { by: me } : {}) }); $('#dlgB').innerHTML = body(); wire(); };
   };
-  const save = async close => { read(); const roles = { ...c.roles, [r]: L.filter(x => x.t.trim()) }; try { await X.backend.set('meta/workflow', { roles, auto: $('#wfAuto').checked }, { merge: true }); W.cfg = { ...(W.cfg || {}), roles, auto: $('#wfAuto').checked }; if (close) toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } };
-  X.dialog(`Workflow: ${ROLES[r]}`, body(), [{ label: 'Back to the starting list', two: 'Tap again: your changes to this list go', run: async d => { const roles = { ...c.roles }; delete roles[r]; try { await X.backend.set('meta/workflow', { roles: { ...WF_DEFAULT, ...Object.fromEntries(Object.entries(roles).filter(([k]) => k !== r)) } }, { merge: true }); d.close(); toast('Back to the starting list'); } catch (e) { toast(errText(e), 'bad'); } } },
+  const save = async close => { read(); const auto = $('#wfAuto') ? $('#wfAuto').checked : c.auto, roles = { ...cfg().roles, [r]: L.filter(x => x.t.trim()) }; try { await X.backend.set('meta/workflow', { roles, auto }, { merge: true }); W.cfg = { ...(W.cfg || {}), roles, auto }; if (close) toast('Saved'); } catch (e) { toast(errText(e), 'bad'); } };
+  X.dialog(mine ? 'Add to my workflow' : `Workflow: ${ROLES[r]}`, body(), [...(mine ? [] : [{ label: 'Back to the starting list', two: 'Tap again: your changes to this list go', run: async d => { const roles = { ...c.roles }; delete roles[r]; try { await X.backend.set('meta/workflow', { roles: { ...WF_DEFAULT, ...Object.fromEntries(Object.entries(roles).filter(([k]) => k !== r)) } }, { merge: true }); d.close(); toast('Back to the starting list'); } catch (e) { toast(errText(e), 'bad'); } } }]),
     { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => { await save(true); d.close(); X.draw(); } }]);
   wire();
 }
