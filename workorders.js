@@ -1216,7 +1216,7 @@ const rrAge = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 
 const rrRow = (w, myDay) => { const a = assetById(w.assetId);
   return `<div class="rrrow"><div class="rrtx"><b>${esc(w.no)}</b> · Unit <b>${esc(w.unit || '')}</b>${a ? ` <span class="muted">${esc(assetLabel(a))}</span>` : ''} ${w.where === 'field' ? '<span class="tag red" style="margin:0">🚧 Field repair</span>' : '<span class="tag amber" style="margin:0">🏭 Shop repair</span>'}${w.astat ? ` <span class="small muted">· ${esc(w.astat)}</span>` : ''}
     <div class="small">${esc((w.desc || w.title || '').split('\n')[0].slice(0, 140))}</div><div class="small muted">from ${esc(pn(w.by))} · ${esc(rrAge(w.at))}${w.nPhotos ? ` · 📷 ${w.nPhotos}` : ''}${w.where === 'field' && w.loc ? ` · <a href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">map ↗</a>` : ''}</div></div>
-    <span class="row" style="gap:4px;flex-wrap:wrap"><button class="btn sm" type="button" data-rrp="${w.id}">🖨 Report</button><button class="btn sm primary" type="button" data-rro="${w.id}">Open ›</button>${myDay ? `<button class="btn sm" type="button" data-rrk="${w.id}">Got it</button>` : ''}</span></div>`; };
+    <span class="row" style="gap:4px;flex-wrap:wrap">${w.where === 'field' ? (w.loc ? `<a class="btn sm" href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener" style="background:#b91c1c;color:#fff;border-color:#b91c1c">📍 Pin</a>` : '<span class="btn sm" style="opacity:.6;cursor:default" title="The crew hasn’t sent a location yet">📍 No pin yet</span>') : ''}<button class="btn sm" type="button" data-rrp="${w.id}">🖨 Report</button><button class="btn sm primary" type="button" data-rro="${w.id}">Open ›</button>${myDay ? `<button class="btn sm" type="button" data-rrk="${w.id}">Got it</button>` : ''}</span></div>`; };
 // Field repairs (fix it where it is: a crew waiting with a down unit) are an urgent alert at the top of My day, between Notices and
 // the forecast; shop repairs stay in the alerts under the tiles.
 const rrMine = () => rrNew().filter(w => !(w.seenBy || {})[me()] && (canShop() || (w.notify || []).includes(me())));
@@ -1242,12 +1242,23 @@ export function wireRR(p) {
   $$('[data-rrk]', p).forEach(b => b.onclick = async () => { const w = W.wos.find(x => x.id === b.dataset.rrk); if (!w) return; b.disabled = true;
     try { await CX.backend.update('wos/' + w.id, { seenBy: { ...(w.seenBy || {}), [me()]: Date.now() } }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
 }
+// A small map picture for the printout: OpenStreetMap tiles around the pin, drawn onto a canvas with a red pin in the middle.
+async function staticMap(loc, z = 16, W2 = 600, H2 = 380) {
+  const n = 2 ** z, xf = (loc.lon + 180) / 360 * n, lat = loc.lat * Math.PI / 180, yf = (1 - Math.log(Math.tan(lat) + 1 / Math.cos(lat)) / Math.PI) / 2 * n;
+  const cx = xf * 256, cy = yf * 256, x0 = cx - W2 / 2, y0 = cy - H2 / 2, cv = document.createElement('canvas'); cv.width = W2; cv.height = H2; const g = cv.getContext('2d');
+  g.fillStyle = '#e8ecef'; g.fillRect(0, 0, W2, H2);
+  const tiles = []; for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + W2) / 256); tx++) for (let ty = Math.floor(y0 / 256); ty <= Math.floor((y0 + H2) / 256); ty++) tiles.push([tx, ty]);
+  await Promise.all(tiles.map(([tx, ty]) => new Promise(res => { const im = new Image(); im.crossOrigin = 'anonymous'; im.onload = () => { g.drawImage(im, tx * 256 - x0, ty * 256 - y0); res(); }; im.onerror = res; im.src = `https://tile.openstreetmap.org/${z}/${tx}/${ty}.png`; setTimeout(res, 6000); })));
+  const px = W2 / 2, py = H2 / 2; g.fillStyle = '#b91c1c'; g.strokeStyle = '#fff'; g.lineWidth = 3; g.beginPath(); g.arc(px, py - 18, 11, Math.PI, 0); g.lineTo(px, py); g.closePath(); g.fill(); g.stroke(); g.fillStyle = '#fff'; g.beginPath(); g.arc(px, py - 18, 4, 0, 2 * Math.PI); g.fill();
+  g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(W2 - 150, H2 - 16, 150, 16); g.fillStyle = '#333'; g.font = '10px sans-serif'; g.fillText('© OpenStreetMap contributors', W2 - 146, H2 - 5);
+  return cv.toDataURL('image/jpeg', .85);
+}
 // The report: one page per request, photos included, with room for the shop to write on and the work order number on top.
 export async function printRepairRequest(w) {
   const win = docWin(`${w.no} repair request`); if (win) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
   const ps = w.nPhotos ? await Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))) : [];
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', when = new Date(w.at).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const imgs = ps.filter(p => p && p.img);
+  const imgs = ps.filter(p => p && p.img), mapImg = w.where === 'field' && w.loc ? await staticMap(w.loc).catch(() => '') : '';
   const html = head(`Repair request · ${w.no}`, `${w.where === 'field' ? 'Field repair (fix it where it is)' : 'Shop repair (bring it in)'} · attach to work order ${w.no}`)
     + `<div class="sumbar"><div><span>Unit</span><b>${esc(w.unit || '')}</b><div class="muted">${esc(a ? assetLabel(a) : '')}</div></div>
       <div><span>Work order</span><b>${esc(w.no)}</b></div>
@@ -1256,10 +1267,11 @@ export async function printRepairRequest(w) {
     <div class="info"><div><span>Reported by</span>${esc(pn(w.by))}</div><div><span>When</span>${esc(when)}</div><div><span>Sent to</span>${esc((w.notify || []).map(id => pn(id).split(' ')[0]).join(', ') || 'the shop')}</div>
       <div><span>Serial / VIN</span>${esc(a && a.vin || '–')}</div><div><span>${truck ? 'Odometer' : 'Hours'}</span>${esc(a ? String((truck ? (a.odo ?? a.meter) : (a.hours ?? a.meter)) ?? '–') : '–')}</div>
       <div><span>Location</span>${w.where === 'field' && w.loc ? `${esc(w.loc.lat.toFixed(5))}, ${esc(w.loc.lon.toFixed(5))}` : w.where === 'shop' ? 'Shop' : '–'}</div></div>
+    ${w.where === 'field' ? `<h2>Location (GPS)</h2>${w.loc ? `<div class="rrloc">${mapImg ? `<img src="${mapImg}" alt="Map">` : ''}<div><b>${esc(w.loc.lat.toFixed(6))}, ${esc(w.loc.lon.toFixed(6))}</b>${w.loc.acc ? `<div class="muted">within ${esc(w.loc.acc)} m</div>` : ''}${w.locAt ? `<div class="muted">pin sent ${esc(new Date(w.locAt).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</div>` : `<div class="muted">pin sent with the request</div>`}<div style="margin-top:4px"><a href="${esc(mapUrl(w.loc))}">${esc(mapUrl(w.loc))}</a></div></div></div>` : '<p class="muted">No location was sent with this request.</p>'}` : ''}
     <h2>What’s wrong</h2><p class="pre" style="margin:4px 0;font-size:12px">${esc(w.desc || w.title || '')}</p>
     ${imgs.length ? `<h2>Photos (${imgs.length})</h2><div class="rrph">${imgs.map((p, i) => `<figure><img src="${p.img}" alt="Photo ${i + 1}"><figcaption>Photo ${i + 1}</figcaption></figure>`).join('')}</div>` : '<h2>Photos</h2><p class="muted">No photos were sent with this request.</p>'}
     <h2>Shop notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
     + formTable([['Received by', ''], ['Date', ''], ['Assigned to', ''], ['Back in service', '']])
-    + `<style>.rrph{display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, imgs.length))},1fr);gap:8px;margin:6px 0}.rrph figure{margin:0;border:1px solid #c9d3cb;border-radius:4px;padding:4px;break-inside:avoid}.rrph img{width:100%;max-height:${imgs.length > 1 ? 230 : 380}px;object-fit:contain;display:block}.rrph figcaption{font-size:10px;color:#5b6a77;text-align:center;margin-top:2px}</style>`;
+    + `<style>.rrloc{display:flex;gap:12px;align-items:flex-start;margin:6px 0;font-size:12px}.rrloc img{width:300px;height:190px;object-fit:cover;border:1px solid #c9d3cb;border-radius:4px}.rrloc a{color:#1d5fa8;word-break:break-all}.rrph{display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, imgs.length))},1fr);gap:8px;margin:6px 0}.rrph figure{margin:0;border:1px solid #c9d3cb;border-radius:4px;padding:4px;break-inside:avoid}.rrph img{width:100%;max-height:${imgs.length > 1 ? 230 : 380}px;object-fit:contain;display:block}.rrph figcaption{font-size:10px;color:#5b6a77;text-align:center;margin-top:2px}</style>`;
   printDoc(`${w.no} repair request`, `<section class="pg">${html}</section>`, { win });
 }
