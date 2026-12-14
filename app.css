@@ -948,3 +948,17 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .wfrib { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 10px 14px }
 .wfribt { white-space: nowrap } .wfnext { flex: 1 1 160px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
 .wfav.sm { width: 26px; height: 26px; font-size: .68rem }
+
+.mdgrid.md2 { grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) } @media (max-width: 760px) { .mdgrid.md2 { grid-template-columns: 1fr } }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden }
+.seg button { border: 0; background: none; font: inherit; font-size: .82rem; padding: 4px 10px; cursor: pointer; color: var(--fg) } .seg button.on { background: color-mix(in srgb, var(--line) 60%, transparent); font-weight: 700 }
+.tkmore { border: 0; background: none; color: var(--muted); cursor: pointer; padding: 2px 4px; font-size: .9rem } .tkmore:hover { color: var(--fg) }
+.mdtasks li.tksub { font-weight: 700; font-size: .82rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px }
+.tkfoot { margin-top: 8px } .tkfoot summary { cursor: pointer }
+.tkg { display: block !important; padding: 0 !important } .tkgh { display: flex; align-items: center; gap: 10px; width: 100%; background: none; border: 0; font: inherit; color: inherit; text-align: left; cursor: pointer; padding: 8px 0 }
+.tkgt { flex: 1; min-width: 0; font-weight: 600 } .tkgc { min-width: 74px; text-align: right } .tkavs { display: inline-flex }
+.tkav { width: 24px; height: 24px; border-radius: 50%; font-size: .66rem; font-weight: 800; display: inline-flex; align-items: center; justify-content: center; border: 2px solid var(--panel); margin-left: -6px; background: color-mix(in srgb, #c96a12 18%, var(--panel)); color: #a3540c; flex: none }
+.tkavs .tkav:first-child, .tkgd .tkav { margin-left: 0 } .tkav.s { background: color-mix(in srgb, var(--line) 70%, var(--panel)); color: var(--muted) } .tkav.b { background: color-mix(in srgb, #1d5fa8 16%, var(--panel)); color: #1d5fa8 } .tkav.g { background: color-mix(in srgb, #1e7b45 16%, var(--panel)); color: #1e7b45 }
+.tkgd { padding: 0 0 8px 6px }
+.calday-h { font-size: .78rem; font-weight: 700; color: var(--muted); margin: 10px 0 0 }
+.calday-h + .mdcal { margin-top: 2px }
