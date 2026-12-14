@@ -233,7 +233,7 @@ function recodeAll() { A.stmts.filter(s => s.status !== 'exported').forEach(s =>
 function fromPO(l, po) { const a = po.acct; if (!a || l.gstEd) return; if (Math.abs((+a.amt || 0) - Math.abs(+l.amt || 0)) < 0.01) { l.gst = (l.amt < 0 ? -1 : 1) * (+a.gst || 0); l.gstEd = true; } }
 // A coded split PO: its GL lines scaled to an amount (card line or bill), net of GST, last line takes the rounding.
 const splitSpl = (po, total, gst) => { const L = po.acct.lines, base = L.reduce((a, x) => a + (+x.amt || 0), 0) || 1, net = r2(Math.abs(total) - Math.abs(gst)); let run = 0;
-  return L.map((x, i) => { const a = i === L.length - 1 ? r2(net - run) : r2(net * (+x.amt || 0) / base); run = r2(run + a); return { gl: x.gl, amt: a, memo: x.desc }; }); };
+  return L.map((x, i) => { const a = i === L.length - 1 ? r2(net - run) : r2(net * (+x.amt || 0) / base); run = r2(run + a); return { gl: x.gl, amt: a, memo: x.desc, job: x.jobCode }; }); };
 const splitPO = l => { const po = l.poId && allPOs().find(x => x.id === l.poId); return po && po.acct && po.acct.lines && po.acct.lines.length > 1 ? po : null; };
 let saveT = null;
 function saveStmt(s, now) { clearTimeout(saveT); const go = async () => { try { const { id, ...rest } = s; await X.backend.set('acct/' + s.id, rest); } catch (e) { toast(errText(e), 'bad'); } finally { A.typing = false; } }; if (now) go(); else saveT = setTimeout(go, 600); }
@@ -351,7 +351,7 @@ function billsView(B) {
     let t = HEAD;
     sel.forEach(p => { const amt = billAmt(p), gst = billGst(p), net = r2(amt - gst), dt = qd(ymd(p.recv ? p.recv.at : p.at)), memo = [p.no, p.jobCode, poDesc(p)].filter(Boolean).join(' · ').slice(0, 200);
       t += `TRNS\t\tBILL\t${dt}\t${tsv(A.set.apAcct || 'Accounts Payable')}\t${tsv(p.vendor)}\t\t${(-amt).toFixed(2)}\t${tsv((p.recv && p.recv.inv) || p.no)}\t${tsv(memo)}\n`;
-      if (p.acct && p.acct.lines && p.acct.lines.length > 1) splitSpl(p, amt, gst).forEach(x => { t += `SPL\t\tBILL\t${dt}\t${tsv(x.gl)}\t\t${tsv(A.set.classJob && p.jobCode ? p.jobCode : '')}\t${x.amt.toFixed(2)}\t\t${tsv([p.no, x.memo].join(' · '))}\n`; });
+      if (p.acct && p.acct.lines && p.acct.lines.length > 1) splitSpl(p, amt, gst).forEach(x => { t += `SPL\t\tBILL\t${dt}\t${tsv(x.gl)}\t\t${tsv(A.set.classJob && (x.job || p.jobCode) ? (x.job || p.jobCode) : '')}\t${x.amt.toFixed(2)}\t\t${tsv([p.no, x.memo].join(' · '))}\n`; });
       else t += `SPL\t\tBILL\t${dt}\t${tsv(glOf(p))}\t\t${tsv(A.set.classJob && p.jobCode ? p.jobCode : '')}\t${net.toFixed(2)}\t\t${tsv(memo)}\n`;
       if (gst && gstA) t += `SPL\t\tBILL\t${dt}\t${tsv(gstA)}\t\t\t${gst.toFixed(2)}\t\tGST\n`;
       t += 'ENDTRNS\n'; });
@@ -460,7 +460,7 @@ export function codeTab(p) {
   const ok = async po => { const split = isSplit(po), L = split ? partsOf(po) : null, gl = split ? (L[0] || {}).gl : glOf(po), cat = split ? po.cat : catOf(po), job = jobOf(po), site = job ? sites.find(x => x.jobCode === job) : null;
     if (split) { if (L.some(x => !x.gl)) { toast(`${po.no}: pick a GL account for every line`, 'bad'); return false; } const d = r2(L.reduce((a, x) => a + (+x.amt || 0), 0) - amtOf(po)); if (Math.abs(d) > 0.004) { toast(`${po.no}: the lines must add up to the final amount`, 'bad'); return false; } }
     else if (!gl) { toast(`${po.no}: pick a GL account`, 'bad'); return false; }
-    const upd = { acct: { gl, gst: r2(gstOf2(po)), amt: r2(amtOf(po)), by: X.me(), at: Date.now(), ...(split ? { lines: L.map(x => ({ desc: x.desc, cat: x.cat, gl: x.gl, amt: r2(x.amt) })) } : {}) }, back: null };
+    const upd = { acct: { gl, gst: r2(gstOf2(po)), amt: r2(amtOf(po)), by: X.me(), at: Date.now(), ...(split ? { lines: L.map((x, i) => ({ desc: x.desc, cat: x.cat, gl: x.gl, amt: r2(x.amt), jobCode: (po.parts[i] || {}).jobCode || '' })) } : {}) }, back: null };
     if (split) upd.parts = po.parts.map((x, i) => ({ ...x, cat: L[i].cat }));
     if (cat !== po.cat) upd.cat = cat;
     if (job !== (po.jobCode || '')) Object.assign(upd, { jobCode: job, job: site ? site.name : (job ? job : po.job || ''), siteId: site ? site.id : po.siteId || null });

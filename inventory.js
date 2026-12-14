@@ -138,7 +138,7 @@ function itemForm(x, after, pre) {
       <div><label class="f" for="ifV">Usual vendor</label><input id="ifV" value="${esc(x.vendor || '')}"></div>
       <div><label class="f" for="ifB">Brand <span class="small muted">(optional)</span></label><input id="ifB" value="${esc(x.brand || '')}"></div>
       <div><label class="f" for="ifK2">Comes in packs of <span class="small muted">(e.g. a drum = 208, a box = 100)</span></label><input id="ifK2" type="number" inputmode="decimal" min="0" step="any" value="${esc(x.pack ?? '')}" placeholder="1"></div></div>
-    <label class="f" for="ifCodes">Barcodes and supplier SKUs <span class="small muted">(one per line)</span></label><textarea id="ifCodes" rows="2" placeholder="Scan or type: 0 12345 67890 5, NAPA 1515">${esc((x.codes || []).join('\n'))}</textarea>
+    <label class="f" for="ifCodes">Amazon ASIN, barcodes and supplier SKUs <span class="small muted">(one per line)</span></label><textarea id="ifCodes" rows="2" placeholder="e.g. B08XYZ1234 (Amazon), NAPA 1515">${esc((x.codes || []).join('\n'))}</textarea>
     <button class="btn sm" type="button" id="ifScan">📷 Scan a barcode into this item</button>
     ${isNew ? `<div class="two"><div><label class="f" for="ifQ">On hand now <span class="small muted" data-uq></span></label><input id="ifQ" type="number" inputmode="decimal" min="0" step="any" placeholder="0"></div><div><label class="f" for="ifK">Cost <span data-up>each</span></label><input id="ifK" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"></div></div>` : ''}`,
     [{ label: 'Cancel', run: d => { d.close(); if (after) after(null); } }, ...(isNew || !(I.ctx.canDelete && I.ctx.canDelete()) ? [] : [{ label: 'Remove item', cls: 'danger', two: 'Tap again to remove it from the list', run: async d => { await I.ctx.backend.update('inv/' + x.id, { active: false }); toast('Removed'); d.close(); } }]),
@@ -271,9 +271,11 @@ function countForm() {
 // each one holds (1 drum × 208 L, 2 boxes × 100 screws). Cost per unit = the line's share of the receipt before GST ÷ what went on the shelf.
 // Lines left on "Used now" stay charged to the PO's unit / job, as before.
 export function poToStock(po, back) {
-  const lines = (po.lines && po.lines.length ? po.lines : [{ desc: po.desc || po.vendor || '', qty: 1, price: po.amt || 0 }]).map(l => ({ ...l }));
+  const all = (po.lines && po.lines.length ? po.lines : [{ desc: po.desc || po.vendor || '', qty: 1, price: po.amt || 0 }]).map(l => ({ ...l }));
+  // Split POs mark which lines are going into inventory: only those show here (job and shop lines are used now).
+  const lines = all.some(l => l.stock != null) ? all.filter(l => l.stock) : all;
   const done = I.tx.filter(t => t.poId === po.id && t.kind === 'in');
-  const lineTot0 = l => (+l.qty || 1) * (+l.price || 0), sum0 = lines.reduce((a, l) => a + lineTot0(l), 0);
+  const lineTot0 = l => (+l.qty || 1) * (+l.price || 0), sum0 = all.reduce((a, l) => a + lineTot0(l), 0);
   // The receipt's final amount (with GST) brought back to before GST, shared over the lines like the PO was.
   const g = po.gstMode || (po.gst === false ? 'none' : 'in'), recvPre = po.recv && po.recv.amount != null ? (g === 'none' ? +po.recv.amount : +po.recv.amount / 1.05) : null;
   const lineTot = l => recvPre != null && sum0 ? lineTot0(l) * recvPre / sum0 : lineTot0(l);
@@ -283,6 +285,7 @@ export function poToStock(po, back) {
     ${lines.map((l, i) => `<div class="card rcline" style="padding:12px;margin:8px 0"><b>${esc(l.desc || 'Line ' + (i + 1))}</b> <span class="small muted">${money(lineTot(l))} before GST</span>
       <div class="row" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><select data-pl="${i}" style="flex:1"><option value="">Used now (not for stock)</option><option value="__new">＋ New item: ${esc((l.desc || '').slice(0, 40))}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select>
         <button class="btn" type="button" data-ps="${i}" aria-label="Scan the barcode">📷</button></div>
+      <div style="margin-top:6px"><label class="f" style="margin-top:0">Amazon ASIN or part # <span class="small muted">(optional: matches it next time)</span></label><input data-pa="${i}" placeholder="e.g. B08XYZ1234" autocomplete="off" style="text-transform:uppercase"></div>
       <div data-pw="${i}" hidden><div class="two" style="margin-top:8px"><div><label class="f">How many came</label><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty || 1)}"></div>
         <div><label class="f">Each one holds <span class="small muted" data-pu2="${i}"></span></label><input data-ph="${i}" type="number" inputmode="decimal" min="0" step="any" value="1"></div></div>
         <div data-puw="${i}" hidden style="margin-top:6px"><label class="f">New item counted in</label>${uomSel('pu' + i, UOM_DEF[guessCat(l.desc)] || 'each')}</div>
@@ -306,8 +309,10 @@ export function poToStock(po, back) {
   const sel = i => { const v = $(`[data-pl="${i}"]`, d).value, it = I.items.find(x => x.id === v);
     $(`[data-pw="${i}"]`, d).hidden = !v; $(`[data-puw="${i}"]`, d).hidden = v !== '__new'; if (it && +it.pack > 1) $(`[data-ph="${i}"]`, d).value = it.pack; pc(i); };
   $$('[data-pl]', d).forEach(x => x.onchange = () => sel(+x.dataset.pl));
+  $$('[data-pa]', d).forEach(x => x.onchange = () => { const k = +x.dataset.pa, c = x.value.trim().toUpperCase(); if (!c) { delete codes[k]; return pc(k); } codes[k] = c; const it = findByCode(c); if (it) { $(`[data-pl="${k}"]`, d).value = it.id; toast(`Found: ${it.name}`); } else if (!$(`[data-pl="${k}"]`, d).value) $(`[data-pl="${k}"]`, d).value = '__new'; sel(k); });
   $$('[data-pq],[data-ph]', d).forEach(x => x.oninput = () => pc(+(x.dataset.pq ?? x.dataset.ph)));
   lines.forEach((_, i) => { const u = $('#pu' + i, d); if (u) u.addEventListener('change', () => pc(i)); });
+  if (lines.some(l => l.stock)) lines.forEach((l, k) => { const it = invItems().find(x => x.name.toLowerCase() === String(l.desc || '').trim().toLowerCase()); $(`[data-pl="${k}"]`, d).value = it ? it.id : '__new'; sel(k); });
   $$('[data-ps]', d).forEach(b => b.onclick = async () => { const i = +b.dataset.ps, c = await scanCode('Scan: ' + (lines[i].desc || 'this line')); if (!c) return;
     const it = findByCode(c); codes[i] = c; $(`[data-pl="${i}"]`, d).value = it ? it.id : '__new'; sel(i); toast(it ? `Found: ${it.name}` : 'New code: it’ll be saved on the new item'); });
 }

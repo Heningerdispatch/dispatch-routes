@@ -30,6 +30,9 @@ const canCheck = () => !!groupOf(W.gcfg, mePerson()).office;
 const SHOP_RATE = 25;
 // Who checks, signs and closes a finished work order: the Shop Foreman (and the office / owner).
 const canClose = () => isOwner(mePerson()) || canCheck() || groupId(mePerson()) === 'shop';
+// Crew doing shop work (Mechanic group or a person's shop switch) fill in everything on a work order, but finishing it,
+// changing the unit's status, cancelling, closing and reopening stay with the Shop Foreman (and the office / owner).
+const isFore = () => canClose();
 // The work order's total: shop hours × the shop rate (kept on the work order when it's closed), plus parts from stock and parts on POs.
 const money2 = n => '$' + (Math.round((+n || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function woCost(w) {
@@ -419,7 +422,7 @@ export function openWO(id) {
   const parts = pos.filter(p => ['approved', 'received', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0);
   const techs = CX.people().filter(p => p.active !== false && groupOf(W.gcfg, p).assets);
   const ck = w.check, tpl = ck && MAINT[ck.tpl], rated = ck ? Object.keys(ck.r || {}).length : 0, total = tpl ? tpl.sections.reduce((s, [, it]) => s + it.length, 0) : 0;
-  const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(w.no)} · ${esc(w.unit)}</b><div class="small muted">${esc(a ? assetLabel(a) : '')}${a && a.desc ? ' · ' + esc(a.desc) : ''}</div></div>
+  const body = `${w.ready && open && w.status !== 'done' ? `<div class="banner ${isFore() ? 'warn' : 'info'} small" style="margin-bottom:8px">🔧 <b>${isFore() ? 'Ready for you to finish' : 'Sent to the Shop Foreman to finish'}</b>: work recorded by ${esc(pn(w.ready.by))} ${esc(new Date(w.ready.at).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}${w.work && w.work.astat ? ` · suggests <b>${esc(w.work.astat)}</b>` : ''}</div>` : ''}<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(w.no)} · ${esc(w.unit)}</b><div class="small muted">${esc(a ? assetLabel(a) : '')}${a && a.desc ? ' · ' + esc(a.desc) : ''}</div></div>
       <div>${tag(WO_ST[w.status] || [w.status, 'grey'])}${tag(PRI[w.pri] || ['', 'grey'])}</div></div>
     <p style="margin:8px 0 2px"><b>${esc(w.title || '')}</b></p>${w.desc && w.desc !== w.title ? `<p style="margin:2px 0;white-space:pre-wrap">${esc(w.desc)}</p>` : ''}
     ${w.where ? `<p style="margin:4px 0">${w.where === 'field' ? '<span class="tag red">🚧 Field repair</span>' : '<span class="tag blue">🏭 Shop repair</span>'}${w.loc ? ` <a class="btn sm" href="${esc(mapUrl(w.loc))}" target="_blank" rel="noopener">📍 Where it is</a>` : ''}${(w.notify || []).length ? ` <span class="small muted">Sent to ${esc(w.notify.map(id => pn(id).split(' ')[0]).join(', '))}</span>` : ''}</p>` : ''}
@@ -428,7 +431,7 @@ export function openWO(id) {
     ${w.nPhotos ? `<div class="wophotos" id="woPh">${Array.from({ length: w.nPhotos }, () => '<span class="small muted">Loading photo…</span>').join('')}</div>` : ''}
     ${(w.files || []).length ? `<div class="wofiles">${w.files.map((f, i) => `<span class="wofile"><button type="button" class="btn sm" data-wof="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button>${canDelAtt() ? `<button type="button" class="btn sm danger" data-wofx="${i}" aria-label="Delete ${esc(f.name)}">🗑 Delete</button>` : ''}</span>`).join('')}</div>` : ''}
     ${canShop() || CX.app !== 'crew' ? `<label class="btn sm" style="cursor:pointer;margin-top:6px">📎 Add photos of the work or a PDF<input type="file" id="woAtt" accept="image/*,application/pdf,.pdf" multiple hidden></label> <span class="small muted" id="woAttMsg"></span><div class="small muted">Photos of the work only. Receipts and invoices go on the purchase order.</div>` : ''}
-    ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done'].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
+    ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done', ...(isFore() ? [] : ['cancelled'])].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="woA">Assigned to</label><select id="woA"><option value="">–</option>${techs.map(p => `<option value="${p.id}" ${p.id === w.tech ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div><label class="f" for="woPr">Priority</label><select id="woPr">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === w.pri ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="woDue">Target date</label><input id="woDue" type="date" value="${esc(w.due || '')}"></div></div>` : `<p class="small">${w.tech ? 'Assigned to ' + esc(pn(w.tech)) : 'Not assigned yet'}${w.due ? ' · target ' + esc(day(ymdMs(w.due))) : ''}</p>`}
@@ -437,7 +440,7 @@ export function openWO(id) {
     <h3>Checklist</h3>${ck ? `<p>${esc(tpl.name)}: <b>${rated} of ${total}</b> rated${rated ? ' · ' + RATINGS.map(([k]) => `${k} ${Object.values(ck.r).filter(v => v === k).length}`).join(' · ') : ''}</p>` : '<p class="small muted">No checklist on this work order.</p>'}
     <div class="row" style="gap:6px;flex-wrap:wrap">${ck && shop && open ? '<button class="btn sm primary" id="woCk" type="button">Fill out checklist</button>' : ''}${w.inspId ? `<button class="btn sm" type="button" data-insp="${esc(w.inspId)}">🔍 From ${esc(w.inspNo || 'maintenance inspection')}</button>` : ''}</div>
     <h3>Parts (purchase orders)</h3>${pos.length ? pos.map(p => `<div class="small"><button class="link" data-po="${p.id}" type="button">${esc(p.no)}</button> ${esc(p.vendor)} · $${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)} · ${esc(p.status)}${canClose() || canShop() && open ? ` · <button class="link small" type="button" data-pox="${p.id}">take off this WO</button>` : ''}</div>`).join('') + `<p class="small">Parts total: <b>$${parts.toFixed(2)}</b></p>` : '<p class="small muted">None.</p>'}
-    ${shop && open && groupOf(W.gcfg, mePerson()).po ? '<button class="btn sm" id="woPo" type="button">+ Order parts (PO)</button>' : ''}
+    ${''}
     ${woPartsHTML(w, shop && open)}
     ${shopTimeHTML(w, shop)}
     ${w.work ? `<div class="card" style="padding:10px;margin-top:10px"><b>Record of work</b> · ${esc(pn(w.work.by))} ${esc(day(w.work.at))}<div class="small">Tech hours ${esc(w.work.tech ?? '')}${w.work.meter != null ? ` · ${esc(w.work.meter)} ${a && a.cat === 'Trucks' ? 'km' : 'hrs'}` : ''} · back in service as <b>${esc(w.work.astat || '')}</b></div>
@@ -453,11 +456,11 @@ export function openWO(id) {
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
   // Mechanics (shop switch or Mechanic group) work on work orders but don't cancel them: the Shop Foreman and office do.
-  const mechOnly = (mePerson() || {}).extra && mePerson().extra.shop && !(W.gcfg.find(g => g.id === groupId(mePerson())) || {}).assets || groupId(mePerson()) === 'mech';
-  if (shop && open && w.status !== 'done' && !mechOnly) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
-  if (shop && open) btns.push({ label: w.status === 'done' ? 'Change record of work' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
+  if (shop && open && w.status !== 'done' && isFore()) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
+  if (shop && open && isFore()) btns.push({ label: w.status === 'done' ? 'Change record of work' : w.ready ? 'Check work & finish' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
+  else if (shop && open && w.status !== 'done') btns.push({ label: w.work ? '✎ Change recorded work' : 'Record work', cls: 'primary', run: () => finishForm(w, true) });
   if (w.status === 'done' && canClose()) btns.push({ label: '✓ Check & close', cls: 'primary', run: () => closeForm(w) });
-  if (w.status === 'closed' && shop) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null }, 'Reopened') });
+  if (w.status === 'closed' && shop && isFore()) btns.push({ label: 'Reopen', run: () => upd(w, { status: 'progress', checked: null }, 'Reopened') });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Work order ${w.no}`, body, btns); W.view = () => openWO(id);
   if ($('#woRate', d)) $('#woRate', d).onclick = () => rateForm(() => openWO(id));
@@ -529,26 +532,27 @@ function checklistForm(id) {
 }
 
 /* ---------- Record of work and finish ---------- */
-function finishForm(w) {
+function finishForm(w, mech = false) {
+  const pw = w.work || {};
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', left = (w.repairs || []).filter(r => !r.done);
   const other = W.wos.filter(x => x.id !== w.id && x.assetId === w.assetId && isOpen(x) && x.status !== 'done'), downOther = other.filter(x => x.astat === 'Non Operational' || x.pri === 'urgent');
   const defSt = downOther.length ? (a && a.status) || 'Non Operational' : other.length && a && a.status === 'Operating with Defects' ? 'Operating with Defects' : 'Operational';
   dlg(`Record work: ${w.no}`, `${other.length ? `<div class="banner warn small">Unit ${esc(w.unit)} still has ${other.length} other open work order${other.length > 1 ? 's' : ''}: ${other.map(x => `<b>${esc(x.no)}</b> ${esc(x.title || '')}`).join('; ')}. Only mark it Operational if it’s really safe to use.</div>` : ''}${left.length ? `<div class="banner warn small">${left.length} repair${left.length > 1 ? 's' : ''} not ticked off: ${esc(left.map(r => r.t).join(', '))}</div>` : ''}
-    <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0" value="${(h => h ? (Math.round(h * 4) / 4) : '')(woHrs(w.id))}"></div>
-      <div><label class="f" for="fwM">${truck ? 'Odometer (km)' : 'Hours'} now</label><input id="fwM" type="number" inputmode="decimal" step="any" value="${esc((truck ? a.odo : a && a.hours) ?? '')}"></div></div>
-    <label class="f" for="fwN">What was done</label><textarea id="fwN" rows="3"></textarea>
+    <div class="two"><div><label class="f" for="fwT">Tech hours</label><input id="fwT" type="number" inputmode="decimal" step="0.25" min="0" value="${pw.tech != null ? pw.tech : (h => h ? (Math.round(h * 4) / 4) : '')(woHrs(w.id))}"></div>
+      <div><label class="f" for="fwM">${truck ? 'Odometer (km)' : 'Hours'} now</label><input id="fwM" type="number" inputmode="decimal" step="any" value="${esc(pw.meter ?? (truck ? a.odo : a && a.hours) ?? '')}"></div></div>
+    <label class="f" for="fwN">What was done</label><textarea id="fwN" rows="3">${esc(pw.notes || '')}</textarea>
     <label class="f">Photos of the work (up to 5)</label><div class="small muted">Photos of the work only. Receipts and invoices go on the purchase order.</div><input id="fwP" type="file" accept="image/*" capture="environment" multiple>
-    <label class="f" for="fwS">Back in service as</label><select id="fwS">${ASTAT.map(s => `<option ${s === defSt ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-    <h3>Next service due</h3><div class="two"><div><label class="f" for="fwD">Date</label><input id="fwD" type="date"></div><div><label class="f" for="fwH">${truck ? 'At km' : 'At hours'}</label><input id="fwH" type="number" inputmode="decimal" step="any"></div></div>
-    <p class="small muted">The unit’s status changes right away when you save, so Operations can see it’s back. Its ${truck ? 'odometer' : 'hours'} and next service update too. The office then checks the work order and closes it.</p>`,
-    [{ label: 'Back', run: () => openWO(w.id) }, { label: 'Save & mark done', cls: 'primary', run: async () => {
+    <label class="f" for="fwS">${mech ? 'Should it go back in service as' : 'Back in service as'}</label><select id="fwS">${ASTAT.map(s => `<option ${s === (pw.astat || defSt) ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+    <h3>Next service due</h3><div class="two"><div><label class="f" for="fwD">Date</label><input id="fwD" type="date" value="${esc(pw.nextDate || '')}"></div><div><label class="f" for="fwH">${truck ? 'At km' : 'At hours'}</label><input id="fwH" type="number" inputmode="decimal" step="any" value="${esc(pw[truck ? 'nextKm' : 'nextHrs'] ?? '')}"></div></div>
+    ${mech ? '<p class="small muted">Saving keeps your work on the work order. The Shop Foreman finishes it: he sets the unit’s status and marks it done, then it’s checked and closed. Tap <b>Send to the Shop Foreman</b> when you’re done working on it.</p>' : `<p class="small muted">The unit’s status changes right away when you save, so Operations can see it’s back. Its ${truck ? 'odometer' : 'hours'} and next service update too. The office then checks the work order and closes it.</p>`}`,
+    [{ label: 'Back', run: () => openWO(w.id) }, ...(mech ? [{ label: 'Save', run: () => mechSave(w, false) }, { label: 'Save & send to the Shop Foreman', cls: 'primary', run: () => mechSave(w, true) }] : []), ...(mech ? [] : [{ label: 'Save & mark done', cls: 'primary', run: async () => {
       const tech = $('#fwT').value, m = $('#fwM').value, notes = $('#fwN').value.trim(), astat = $('#fwS').value, nd = $('#fwD').value, nh = $('#fwH').value;
       if (!notes) return toast('Say what was done', 'bad');
       try {
         const photos = $('#fwP').files.length ? await photosFrom($('#fwP'), w.no, 5) : [];
         for (let i = 0; i < photos.length; i++) await CX.backend.set(`wophotos/${w.id}~${(w.nPhotos || 0) + i + 1}`, { img: photos[i], by: me(), at: Date.now() });
         const work = { by: me(), at: Date.now(), tech: tech === '' ? null : +tech, meter: m === '' ? null : +m, notes, astat, nextDate: nd, [truck ? 'nextKm' : 'nextHrs']: nh === '' ? null : +nh };
-        await upd(w, { status: 'done', work, nPhotos: (w.nPhotos || 0) + photos.length }, 'Work recorded, marked done');
+        await upd(w, { status: 'done', work, ready: null, nPhotos: (w.nPhotos || 0) + photos.length }, 'Work recorded, marked done');
         if (a) {
           const ch = { status: astat }; if (m !== '') ch[truck ? 'odo' : 'hours'] = +m;
           if (nd) ch.svcNext = nd; if (nh !== '') ch[truck ? 'svcNextKm' : 'svcNextHrs'] = +nh; if (w.kind === 'scheduled' || nd || nh !== '') ch.svcDate = ymd(new Date());
@@ -556,7 +560,19 @@ function finishForm(w) {
         }
         openWO(w.id);
       } catch (e) { toast(errText(e), 'bad'); }
-    } }]);
+    } }])]);
+  // Mechanic's save: the same fields go on the work order (status In progress), nothing changes on the unit.
+  async function mechSave(w, send) {
+    const tech = $('#fwT').value, m = $('#fwM').value, notes = $('#fwN').value.trim(), astat = $('#fwS').value, nd = $('#fwD').value, nh = $('#fwH').value;
+    if (!notes) return toast('Say what was done', 'bad');
+    try {
+      const photos = $('#fwP').files.length ? await photosFrom($('#fwP'), w.no, 5) : [];
+      for (let i = 0; i < photos.length; i++) await CX.backend.set(`wophotos/${w.id}~${(w.nPhotos || 0) + i + 1}`, { img: photos[i], by: me(), at: Date.now() });
+      const work = { by: me(), at: Date.now(), tech: tech === '' ? null : +tech, meter: m === '' ? null : +m, notes, astat, nextDate: nd, [truck ? 'nextKm' : 'nextHrs']: nh === '' ? null : +nh };
+      await upd(w, { status: w.status === 'new' ? 'progress' : w.status, work, nPhotos: (w.nPhotos || 0) + photos.length, ...(send ? { ready: { by: me(), at: Date.now() } } : {}) }, send ? 'Work recorded, sent to the Shop Foreman to finish' : 'Work recorded (not finished)');
+      toast(send ? 'Sent to the Shop Foreman' : 'Saved'); openWO(w.id);
+    } catch (e) { toast(errText(e), 'bad'); }
+  }
 }
 
 /* ---------- Printing ---------- */

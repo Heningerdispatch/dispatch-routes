@@ -145,47 +145,49 @@ function poForm(po, pre) {
   const amt0 = po.amt != null ? po.amt : (po.lines || []).length ? Math.round(poTotals(po).total * 100) / 100 : '', mode0 = po.gstMode || (po.lines && po.gst === false ? 'none' : 'in');
   const sites = Object.values(CX.sites() || {}).filter(s => s.active !== false && !s.archived && s.name).sort((a, b) => (a.jobCode || 'zzz').localeCompare(b.jobCode || 'zzz') || a.name.localeCompare(b.name));
   let mode1 = po.parts && po.parts.length > 1 ? 'split' : 'one';
-  let parts = po.parts && po.parts.length > 1 ? po.parts.map(x => ({ ...x })) : [{ desc: '', cat: po.cat || '', amt: '' }, { desc: '', cat: '', amt: '' }];
+  // Every line goes to one place: a job site, inventory (stock) or the shop / general. Not to a unit or work order: parts for a unit are bought into inventory and taken out on the work order.
+  const toOf = x => x.to || (x.stock ? 'stock' : x.siteId || (po.forStock ? 'stock' : po.siteId || 'shop'));
+  let parts = po.parts && po.parts.length > 1 ? po.parts.map(x => ({ ...x, qty: x.qty || 1, to: toOf(x) })) : [{ desc: '', qty: 1, cat: po.cat || '', amt: '', to: po.forStock ? 'stock' : po.siteId || 'shop' }, { desc: '', qty: 1, cat: '', amt: '', to: 'shop' }];
+  const toOpts = v => `<option value="shop" ${v === 'shop' ? 'selected' : ''}>Shop / general</option><option value="stock" ${v === 'stock' ? 'selected' : ''}>📦 Into inventory</option><optgroup label="Job site">${sites.map(s => `<option value="${s.id}" ${v === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}</optgroup>`;
   const vend = X.vendors.map(v => v.name), vIn = po.vendor && !vend.some(v => v.toLowerCase() === po.vendor.toLowerCase());
   const siteOf = po.siteId ? sites.find(s => s.id === po.siteId) : sites.find(s => s.name === po.job);
-  const jobSel = siteOf ? siteOf.id : po.job === 'Shop / overhead' ? '__shop' : po.job ? '__other' : '';
+  const jobSel = po.forStock && !siteOf ? '__stock' : siteOf ? siteOf.id : po.job === 'Shop / overhead' ? '__shop' : po.job ? '__other' : '';
   const imgs = [];
   const d = dlg(isNew ? 'New purchase order' : `Change ${po.no}`, `
     <label class="f" for="pfVs">Vendor</label><select id="pfVs"><option value="">Pick a vendor…</option>${vend.map(v => `<option ${!vIn && po.vendor && v.toLowerCase() === po.vendor.toLowerCase() ? 'selected' : ''}>${esc(v)}</option>`).join('')}<option value="__new" ${vIn ? 'selected' : ''}>＋ New vendor (type it)</option></select>
     <input id="pfV" value="${esc(vIn ? po.vendor : '')}" placeholder="Type the vendor name, e.g. Brandt, Princess Auto" autocomplete="off" ${vIn ? '' : 'hidden'} style="margin-top:6px">
-    <div class="seg2" id="pfMode" style="margin:12px 0 2px"><button type="button" data-pm="one" aria-pressed="${mode1 === 'one'}">One total</button><button type="button" data-pm="split" aria-pressed="${mode1 === 'split'}">Split by category</button></div>
-    <div class="small muted" style="margin-bottom:2px">Split when one invoice has things coded differently, e.g. small tools and parts from Princess Auto.</div>
+    <div class="seg2" id="pfMode" style="margin:12px 0 2px"><button type="button" data-pm="one" aria-pressed="${mode1 === 'one'}">One total</button><button type="button" data-pm="split" aria-pressed="${mode1 === 'split'}">Split into lines</button></div>
+    <div class="small muted" style="margin-bottom:2px">Split when one order has things going to different places or coded differently, e.g. 10 things from Amazon: some for a job, some into inventory, some for the shop.</div>
     <div id="pfOneA" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfD">What it’s for</label><input id="pfD" value="${esc(po.parts && po.parts.length > 1 ? '' : poDesc(po))}" placeholder="e.g. 20 yards of mulch, filters and oil, sod for the front lawn">
       <label class="f" for="pfA">Total amount ($)</label><input id="pfA" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(mode1 === 'one' ? amt0 : '')}" placeholder="0.00"></div>
-    <div id="pfSpl" ${mode1 === 'split' ? '' : 'hidden'}><label class="f">Lines (what, category, amount)</label><div id="pfSL"></div><button class="btn sm" type="button" id="pfSAdd">+ Add line</button></div>
+    <div id="pfSpl" ${mode1 === 'split' ? '' : 'hidden'}><label class="f">Lines (what, how many, category, amount, where it goes)</label><div id="pfSL"></div><button class="btn sm" type="button" id="pfSAdd">+ Add line</button></div>
     <label class="f" for="pfGm">GST</label><select id="pfGm">${GST_MODES.map(([v, l]) => `<option value="${v}" ${mode0 === v ? 'selected' : ''}>${l}</option>`).join('')}</select><div class="small muted" id="pfGmS" ${mode1 === 'split' ? '' : 'hidden'}>Applies to every line: type each line the same way (all with GST, or all before GST).</div>
     <div class="pototal" id="pfT"></div>
-    <label class="f" for="pfJs">Job site (optional)</label><select id="pfJs"><option value="">None</option><option value="__shop" ${jobSel === '__shop' ? 'selected' : ''}>Shop / overhead</option>
+    <div id="pfOneJ" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfJs">Where it goes</label><select id="pfJs"><option value="">Pick where it goes…</option><option value="__shop" ${jobSel === '__shop' ? 'selected' : ''}>Shop / general</option>${invReady() ? `<option value="__stock" ${jobSel === '__stock' ? 'selected' : ''}>📦 Into inventory</option>` : ''}
       ${sites.map(s => `<option value="${s.id}" ${jobSel === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}<option value="__other" ${jobSel === '__other' ? 'selected' : ''}>Something else (type it)</option></select>
-    <input id="pfJ" value="${esc(jobSel === '__other' ? po.job : '')}" placeholder="Job or site name" ${jobSel === '__other' ? '' : 'hidden'} style="margin-top:6px"><div class="small" id="pfJc"></div>
-    <label class="f">Unit / asset <span class="small muted">(optional: tap a category, or search)</span></label>${unitPick('pfU', po.unit)}
+    <input id="pfJ" value="${esc(jobSel === '__other' ? po.job : '')}" placeholder="Job or site name" ${jobSel === '__other' ? '' : 'hidden'} style="margin-top:6px"><div class="small" id="pfJc"></div></div>
+    ${po.unit || po.woNo ? `<div class="small muted" style="margin-top:6px">From before: ${esc([po.unit ? 'unit ' + po.unit : '', po.woNo || ''].filter(Boolean).join(' · '))}</div>` : ''}
     <div id="pfOneC" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfC">Category</label><select id="pfC">${catOpts(po.cat, 'Pick a category…')}</select><div class="small muted" id="pfCm"></div></div>
     <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
-    ${invReady() ? `<label class="f">Anything going on the shelf (parts inventory)?</label><div class="seg2" id="pfS"><button type="button" data-rs="no" aria-pressed="${!po.forStock}">No, used now</button><button type="button" data-rs="yes" aria-pressed="${!!po.forStock}">Yes, into stock</button></div>` : ''}<div class="small muted" id="pfSm" ${po.forStock ? '' : 'hidden'}>When it comes in, tap <b>Received</b> and the stock screen opens to put it on the shelf.</div>
+    <div class="small muted" id="pfSm">Anything going 📦 into inventory: when it comes in, tap <b>Received</b> and the stock screen opens to put it on the shelf (you can add the Amazon ASIN there). Parts for a unit come out of inventory on its work order.</div>
     <label class="f" for="pfN">Notes (optional)</label><textarea id="pfN" rows="2" placeholder="Quote #, pickup or delivery, who it’s for">${esc(po.notes || '')}</textarea>
     <p class="small muted" id="pfMsg"></p>`,
     [{ label: 'Cancel', run: d => isNew ? (CX.app === 'crew' ? crewPOs() : d.close()) : openPO(po.id) }, { label: isNew ? 'Submit' : 'Save', cls: 'primary', run: () => save() }]);
-  d.classList.add('podlg'); wirePick('pfU');
-  $$('#pfS [data-rs]', d).forEach(b => b.onclick = () => { $$('#pfS [data-rs]', d).forEach(x => x.setAttribute('aria-pressed', String(x === b))); $('#pfSm', d).hidden = b.dataset.rs !== 'yes'; });
+  d.classList.add('podlg');
   const toggle = (sel, inp) => { $(sel).onchange = () => { const o = $(sel).value === '__new' || $(sel).value === '__other'; $(inp).hidden = !o; if (o) $(inp).focus(); showJ(); }; };
   const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
-  const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop') ? 'Pick the job site above so this goes to the right job.' : ''; };
+  const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop' || j === '__stock') ? 'Pick the job site above so this goes to the right job.' : ''; };
   toggle('#pfVs', '#pfV'); toggle('#pfJs', '#pfJ'); showJ(); showC();
-  $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && j !== '__shop' && !JOB_CATS.includes(c.value)) c.value = seasonMat(); showC(); });
+  $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && !['__shop', '__stock', '__other'].includes(j) && !JOB_CATS.includes(c.value)) c.value = seasonMat(); showC(); });
   $('#pfC').onchange = showC;
-  const spRow = (x, i) => `<div class="spline" data-sp="${i}"><input data-sf="desc" value="${esc(x.desc || '')}" placeholder="What, e.g. drill bits" aria-label="What"><select data-sf="cat" aria-label="Category">${catOpts(x.cat, 'Category…')}</select><input data-sf="amt" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(x.amt ?? '')}" placeholder="$" aria-label="Amount"><button class="btn sm" type="button" data-spx="${i}" aria-label="Remove line">✕</button></div>`;
-  const grab = () => { parts = $$('#pfSL .spline', d).map(r => ({ desc: $('[data-sf=desc]', r).value.trim(), cat: $('[data-sf=cat]', r).value, amt: $('[data-sf=amt]', r).value === '' ? '' : Math.round(+$('[data-sf=amt]', r).value * 100) / 100 })); };
+  const spRow = (x, i) => `<div class="spline spline2" data-sp="${i}"><input data-sf="desc" value="${esc(x.desc || '')}" placeholder="What, e.g. wiper blades 22in" aria-label="What"><input data-sf="qty" type="number" inputmode="decimal" step="any" min="0" value="${esc(x.qty ?? 1)}" aria-label="How many" title="How many"><select data-sf="cat" aria-label="Category">${catOpts(x.cat, 'Category…')}</select><input data-sf="amt" type="number" inputmode="decimal" step="0.01" min="0" value="${esc(x.amt ?? '')}" placeholder="$ line total" aria-label="Amount for the line"><select data-sf="to" aria-label="Where it goes">${toOpts(x.to || 'shop')}</select><button class="btn sm" type="button" data-spx="${i}" aria-label="Remove line">✕</button></div>`;
+  const grab = () => { parts = $$('#pfSL .spline', d).map(r => ({ desc: $('[data-sf=desc]', r).value.trim(), qty: +$('[data-sf=qty]', r).value || 1, cat: $('[data-sf=cat]', r).value, amt: $('[data-sf=amt]', r).value === '' ? '' : Math.round(+$('[data-sf=amt]', r).value * 100) / 100, to: $('[data-sf=to]', r).value })); };
   const drawSp = () => { $('#pfSL').innerHTML = parts.map(spRow).join(''); $$('#pfSL input, #pfSL select', d).forEach(i => i.addEventListener(i.tagName === 'SELECT' ? 'change' : 'input', () => { grab(); calc(); }));
     $$('[data-spx]', d).forEach(b => b.onclick = () => { grab(); if (parts.length > 1) parts.splice(+b.dataset.spx, 1); drawSp(); calc(); }); };
-  $('#pfSAdd').onclick = () => { grab(); parts.push({ desc: '', cat: '', amt: '' }); drawSp(); $$('#pfSL [data-sf=desc]', d).pop().focus(); };
+  $('#pfSAdd').onclick = () => { grab(); const lt = parts[parts.length - 1] || {}; parts.push({ desc: '', qty: 1, cat: lt.cat || '', amt: '', to: lt.to || 'shop' }); drawSp(); $$('#pfSL [data-sf=desc]', d).pop().focus(); };
   $$('[data-pm]', d).forEach(b => b.onclick = () => { if (mode1 === 'split') grab(); mode1 = b.dataset.pm; $$('[data-pm]', d).forEach(x => x.setAttribute('aria-pressed', x.dataset.pm === mode1));
-    $('#pfOneA').hidden = $('#pfOneC').hidden = mode1 !== 'one'; $('#pfSpl').hidden = $('#pfGmS').hidden = mode1 !== 'split';
-    if (mode1 === 'split' && !parts.some(x => x.desc || x.amt) && $('#pfD').value) { parts[0] = { desc: $('#pfD').value.trim(), cat: $('#pfC').value, amt: $('#pfA').value === '' ? '' : +$('#pfA').value }; drawSp(); }
+    $('#pfOneA').hidden = $('#pfOneC').hidden = $('#pfOneJ').hidden = mode1 !== 'one'; $('#pfSpl').hidden = $('#pfGmS').hidden = mode1 !== 'split';
+    if (mode1 === 'split' && !parts.some(x => x.desc || x.amt) && $('#pfD').value) { parts[0] = { desc: $('#pfD').value.trim(), qty: 1, cat: $('#pfC').value, amt: $('#pfA').value === '' ? '' : +$('#pfA').value, to: ({ __shop: 'shop', __stock: 'stock' })[$('#pfJs').value] || (sites.some(s => s.id === $('#pfJs').value) ? $('#pfJs').value : 'shop') }; drawSp(); }
     calc(); });
   drawSp();
   const live2 = () => parts.filter(x => x.desc || x.amt);
@@ -202,13 +204,16 @@ function poForm(po, pre) {
     let desc2 = desc, cat = $('#pfC').value, sp = null;
     if (mode1 === 'split') { grab(); sp = live2(); if (!sp.length) return toast('Add the lines', 'bad');
       if (sp.some(x => !x.desc || !x.cat || !(+x.amt > 0))) return toast('Each line needs what it is, a category and an amount', 'bad');
+      if (sp.some(x => !x.to)) return toast('Pick where each line goes', 'bad');
       desc2 = sp.map(x => x.desc).join('; '); cat = [...sp].sort((a, b) => b.amt - a.amt)[0].cat;
-    } else { if (!cat) return toast('Pick a category', 'bad'); if (!desc) return toast('Say what it’s for', 'bad'); }
+    } else { if (!cat) return toast('Pick a category', 'bad'); if (!desc) return toast('Say what it’s for', 'bad'); if (!$('#pfJs').value) return toast('Pick where it goes', 'bad'); }
     if (!(amt > 0)) return toast('Enter the total amount', 'bad');
-    const t0 = poTotals({ amt, gstMode }), lines = sp ? sp.map(x => ({ desc: x.desc, qty: 1, price: Math.round(poTotals({ amt: x.amt, gstMode }).sub * 100) / 100 })) : [{ desc, qty: 1, price: Math.round(t0.sub * 100) / 100 }];   // kept so older screens and exports still read it
-    const js = $('#pfJs').value, site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : '';
-    const ua = assetByUnit($('#pfU').value);
-    const data = { vendor, cat, unit: ua ? ua.unit : '', assetId: ua ? ua.id : null, desc: desc2, amt, gstMode, parts: sp && sp.length > 1 ? sp.map(x => ({ desc: x.desc, cat: x.cat, amt: +x.amt })) : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: gstMode !== 'none', notes: $('#pfN').value.trim(), urgent: false, forStock: !!($('#pfS [data-rs="yes"]') && $('#pfS [data-rs="yes"]').getAttribute('aria-pressed') === 'true'),
+    const t0 = poTotals({ amt, gstMode }), lines = sp ? sp.map(x => ({ desc: x.desc, qty: x.qty || 1, price: Math.round(poTotals({ amt: x.amt, gstMode }).sub / (x.qty || 1) * 10000) / 10000, stock: x.to === 'stock' })) : [{ desc, qty: 1, price: Math.round(t0.sub * 100) / 100 }];   // kept so older screens and exports still read it
+    // One total: where it goes is picked above. Split: each line has its own place; the PO shows the job when every job line is the same site.
+    const same = sp && sp.every(x => x.to === sp[0].to), js = sp ? (same ? ({ stock: '__stock', shop: '__shop' })[sp[0].to] || sp[0].to : '') : $('#pfJs').value;
+    const site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : sp && !same ? 'Split: see the lines' : '';
+    const partOut = x => { const s = sites.find(y => y.id === x.to); return { desc: x.desc, qty: x.qty || 1, cat: x.cat, amt: +x.amt, to: x.to, stock: x.to === 'stock', siteId: s ? s.id : null, job: s ? s.name : x.to === 'stock' ? 'Inventory' : 'Shop / overhead', jobCode: s ? s.jobCode || '' : '' }; };
+    const data = { vendor, cat, unit: po.unit || '', assetId: po.assetId || null, desc: desc2, amt, gstMode, parts: sp && sp.length > 1 ? sp.map(partOut) : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: gstMode !== 'none', notes: $('#pfN').value.trim(), urgent: false, forStock: sp ? sp.some(x => x.to === 'stock') : js === '__stock',
       ...(pv => { const [k, id] = pv.split(':'), c = poCards().find(x => x.id === id); return k === 'card' ? { pay: 'card', card: id || '', cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : '' } : { pay: 'account', card: '', cardName: '' }; })($('#pfPay').value) };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     const btns = $$('#poDlg .df button'); btns.forEach(b => b.disabled = true);
@@ -245,7 +250,7 @@ export function openPO(id) {
     ${po.back && po.status === 'received' ? `<div class="banner warn" style="margin-top:8px">↩ <b>Accounting sent this back:</b> ${esc(po.back.note)}<div class="small">Fix it (add the receipt with 📷, or Change), then tap <b>Fixed</b>.</div></div>` : ''}
     ${po.acct && ['coded', 'closed'].includes(po.status) ? `<div class="small muted" style="margin-top:6px">Coded by ${esc(pn(po.acct.by))} ${esc(day(po.acct.at))}: <b>${esc(po.acct.gl)}</b> · ${money(po.acct.amt)} · GST ${money(po.acct.gst)}</div>` : ''}
     ${po.status === 'pending' ? `<div class="banner warn" style="margin-top:8px">Waiting for approval. Needs someone with a limit of ${money(t.total)} or more.</div>` : ''}
-    ${po.parts && po.parts.length > 1 ? `<table class="t" style="margin-top:8px"><thead><tr><th>What</th><th colspan="2">Category</th><th style="text-align:right">Amount</th></tr></thead><tbody>${po.parts.map(x => `<tr><td>${esc(x.desc)}</td><td colspan="2">${esc(x.cat)}</td><td style="text-align:right">${money(x.amt)}</td></tr>`).join('')}` : po.amt != null ? `<p style="margin:10px 0 0"><b>For:</b> ${esc(poDesc(po))}</p><table class="t" style="margin-top:4px"><tbody>` : `<table class="t" style="margin-top:8px"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each</th><th style="text-align:right">Amount</th></tr></thead><tbody>
+    ${po.parts && po.parts.length > 1 ? `<table class="t" style="margin-top:8px"><thead><tr><th>What</th><th>Category</th><th>Goes to</th><th style="text-align:right">Amount</th></tr></thead><tbody>${po.parts.map(x => `<tr><td>${esc(x.desc)}${x.qty > 1 ? ` <span class="muted">× ${esc(x.qty)}</span>` : ''}</td><td>${esc(x.cat)}</td><td>${x.to ? (x.to === 'stock' ? '📦 Inventory' : x.to === 'shop' ? 'Shop / general' : esc((x.jobCode ? x.jobCode + ' · ' : '') + (x.job || ''))) : '<span class="muted">–</span>'}</td><td style="text-align:right">${money(x.amt)}</td></tr>`).join('')}` : po.amt != null ? `<p style="margin:10px 0 0"><b>For:</b> ${esc(poDesc(po))}</p><table class="t" style="margin-top:4px"><tbody>` : `<table class="t" style="margin-top:8px"><thead><tr><th>Item</th><th style="text-align:right">Qty</th><th style="text-align:right">Each</th><th style="text-align:right">Amount</th></tr></thead><tbody>
       ${(po.lines || []).map(l => `<tr><td>${esc(l.desc)}</td><td style="text-align:right">${esc(l.qty)}</td><td style="text-align:right">${money(l.price)}</td><td style="text-align:right">${money(l.qty * l.price)}</td></tr>`).join('')}`}
       <tr><td colspan="3" style="text-align:right">${po.amt != null ? 'Before GST' : 'Subtotal'}</td><td style="text-align:right">${money(t.sub)}</td></tr><tr><td colspan="3" style="text-align:right">GST${po.amt != null ? ` <span class="small muted">(${esc((GST_MODES.find(x => x[0] === (po.gstMode || 'in')) || [])[1] || '')})</span>` : ''}</td><td style="text-align:right">${money(t.tax)}</td></tr>
       <tr><td colspan="3" style="text-align:right"><b>Total</b></td><td style="text-align:right"><b>${money(t.total)}</b></td></tr></tbody></table>
@@ -398,7 +403,7 @@ function pdRange() {
 const live = p => !['cancelled', 'rejected'].includes(p.status);
 const hasPh = p => !!(p.photo || p.nPh);
 const FLAGS = [
-  ['alloc', 'Not allocated to a job site or shop', p => live(p) && !p.job && !p.unit],
+  ['alloc', 'Not allocated to a job site or shop', p => live(p) && !p.job && !p.unit && !p.forStock && !(p.parts && p.parts.length && p.parts.every(x => x.to))],
   ['jobcat', 'Job category but no job site', p => live(p) && JOB_CATS.includes(p.cat) && (!p.job || p.job === SHOP)],
   ['code', 'Job site without a job code', p => live(p) && p.job && p.job !== SHOP && !p.jobCode],
   ['other', 'Category “Other”', p => live(p) && (p.cat || 'Other') === 'Other'],
@@ -409,7 +414,7 @@ const FLAGS = [
 const STEPS = [['pending', 'Waiting for approval', 'amber'], ['oldApp', 'Approved over 7 days, not received', 'red'], ['approved', 'Approved, not received yet', 'blue'], ['received', 'Received, waiting for coding review', 'amber'], ['coded', 'Coded, not in QuickBooks yet', 'blue']];
 const stepOf = (k, p) => k === 'oldApp' ? p.status === 'approved' && Date.now() - p.at > 7 * DAY : p.status === k;
 function groupSum(rows, key) { const o = {}, add = (k, a) => { k = k || '(none)'; o[k] = o[k] || { n: 0, amt: 0 }; o[k].n++; o[k].amt += a; };
-  rows.forEach(p => { if (key === catKey && p.parts && p.parts.length > 1) { const tot = p.parts.reduce((a, x) => a + (+x.amt || 0), 0) || 1; p.parts.forEach(x => add(x.cat, finalAmt(p) * (+x.amt || 0) / tot)); } else add(key(p), finalAmt(p)); }); return Object.entries(o).sort((a, b) => b[1].amt - a[1].amt); }
+  rows.forEach(p => { if ((key === catKey || (key === jobTxt && p.parts && p.parts.some(x => x.to))) && p.parts && p.parts.length > 1) { const tot = p.parts.reduce((a, x) => a + (+x.amt || 0), 0) || 1; p.parts.forEach(x => add(key === catKey ? x.cat : (x.jobCode ? x.jobCode + ' · ' : '') + (x.job || ''), finalAmt(p) * (+x.amt || 0) / tot)); } else add(key(p), finalAmt(p)); }); return Object.entries(o).sort((a, b) => b[1].amt - a[1].amt); }
 const unitTxt = p => p.unit ? p.unit + (assetByUnit(p.unit) ? ' · ' + assetLabel(assetByUnit(p.unit)) : '') : '';
 const jobTxt = p => p.job ? (p.jobCode ? p.jobCode + ' · ' : '') + p.job : '';
 const catKey = p => p.cat;   // split POs share their amount across their categories
