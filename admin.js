@@ -551,7 +551,10 @@ function svcInfo(siteId, eid, kind, vis = S.monthVis, oc = false) {   // vis: th
   const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
   for (const v of vis) {
     if (v.siteId !== siteId || v.status !== 'done' || !evById(v.eventId)) continue;
-    const r = S.routes.find(x => x.id === v.routeId); if (!kindsOf(r, oc).includes(kind)) continue;
+    const r = S.routes.find(x => x.id === v.routeId), ev0 = evById(v.eventId);
+    // Site checks (follow-behind, or site checks & touch-ups on any route) count as a sanding service only when the crew said they sanded.
+    const ks = ev0.touch || (r && r.plan === 'checks') ? [...kindsOf(r, oc).filter(k => k !== 'sanding'), ...(v.sanded ? ['sanding'] : [])] : kindsOf(r, oc);
+    if (!ks.includes(kind)) continue;
     const e = evs[v.eventId] = evs[v.eventId] || { t: Infinity, full: false };
     e.t = Math.min(e.t, v.startMs || 0); if (kind !== 'plow' || r.plan !== 'drivelanes') e.full = true;
   }
@@ -1027,16 +1030,25 @@ const dropAdd = (m, siteId) => { m.add = (m.add || []).filter(a => a.siteId !== 
 const dropSkip = (m, siteId) => { if (m.skip) delete m.skip[siteId]; };
 function skipForm(rid, eid, siteId) {
   const s = S.sites[siteId] || {}, again = () => routeDetail(rid, eid);
+  // The same site on other routes that are out right now (this event or another running one), not done yet and not already skipped:
+  // offered too (ticked), so skipping it on the day crew route doesn't leave it on the sanding route by mistake.
+  const done = (e, r) => visitsOf(e.id).some(v => v.routeId === r.id && v.siteId === siteId && v.status === 'done');
+  const others = running().flatMap(e => evRoutes(e).filter(r => !(e.id === eid && r.id === rid)).filter(r => evStops(e, r, S.sites).some(st => st.siteId === siteId && !st.skip) && !done(e, r)).map(r => ({ e, r })));
   dialog(`Skip ${s.name} tonight`, `<label class="f" for="skW">Why</label><select id="skW"><option>Site closed</option><option>Client cancelled</option><option>Not needed: not enough snow</option><option>Blocked / can’t get in</option><option value="">Other (type below)</option></select>
     <input id="skT" placeholder="Details (optional)" style="margin-top:6px">
+    ${others.length ? `<label class="f">It’s on ${others.length === 1 ? 'another route' : others.length + ' other routes'} that ${others.length === 1 ? 'is' : 'are'} out now. Skip it there too?</label>
+      <div class="checks"><label class="chk"><input type="checkbox" checked disabled> ${esc((S.routes.find(x => x.id === rid) || {}).label || 'This route')} <span class="small muted">(this one)</span></label>${others.map(({ e, r }, i) => `<label class="chk"><input type="checkbox" data-sko="${i}" checked> ${esc(r.label)} <span class="small muted">· ${esc(e.name || 'Dispatch')}</span></label>`).join('')}</div>
+      <p class="small" style="margin:4px 0"><button class="link small" type="button" id="skAll">All routes</button> · <button class="link small" type="button" id="skOne">Only this route</button></p>` : ''}
     <p class="small muted">The crew sees it greyed out with the reason and it drops out of their count. The report shows it as skipped, not missed. The route itself doesn’t change.</p>`,
     [{ label: 'Cancel', run: again }, { label: 'Skip it', cls: 'primary', run: async () => {
       const why = [$('#skW').value, $('#skT').value.trim()].filter(Boolean).join(': ') || 'Skipped';
-      const ev = evById(eid), r = S.routes.find(x => x.id === rid), own = (r.stops || []).some(x => x.siteId === siteId);
-      // A site only added tonight just comes off again; a regular stop is marked skipped.
-      const mods = modsData(eid, { [rid]: m => { if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); } }, ev.mods);
-      try { await backend.update('events/' + eid, { mods }); toast(own ? 'Skipped for tonight' : 'Taken off for tonight'); again(); } catch (e) { toast(errText(e), 'bad'); }
+      const picks = [{ e: evById(eid), r: S.routes.find(x => x.id === rid) }, ...others.filter((_, i) => { const c = $(`[data-sko="${i}"]`); return c && c.checked; })];
+      // One update per event, with every route's skip in it. A site only added tonight just comes off again; a regular stop is marked skipped.
+      const byEv = {}; picks.forEach(p => { (byEv[p.e.id] = byEv[p.e.id] || []).push(p.r); });
+      const ops = Object.entries(byEv).map(([id, rs]) => ({ op: 'update', path: 'events/' + id, data: { mods: modsData(id, Object.fromEntries(rs.map(r => [r.id, m => { if ((r.stops || []).some(x => x.siteId === siteId)) { m.skip = m.skip || {}; m.skip[siteId] = { why, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); }]))) } }));
+      try { await backend.batch(ops); toast(picks.length > 1 ? `Skipped on ${picks.length} routes for tonight` : 'Skipped for tonight'); again(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  const all = $('#skAll'), one = $('#skOne'); if (all) all.onclick = () => $$('[data-sko]').forEach(c => { c.checked = true; }); if (one) one.onclick = () => $$('[data-sko]').forEach(c => { c.checked = false; });
 }
 async function unskip(rid, eid, siteId) {
   const ev = evById(eid), sk = (((ev.mods || {})[rid] || {}).skip || {})[siteId] || {};
@@ -1081,6 +1093,7 @@ function visitLine(v, site) {
   if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) fl.push('<span class="flag amber">under 5 min</span>');
   const d = metres(site, v.startGeo); if (d != null && d > FAR_M) fl.push(`<span class="flag amber">started ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from site</span>`);
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
+  if (v.sanded === true) fl.push('<span class="flag green">🚛 sanded</span>'); else if (v.sanded === false) fl.push('<span class="flag">not sanded</span>');
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
     ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
 }

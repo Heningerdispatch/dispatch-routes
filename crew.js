@@ -159,7 +159,7 @@ function watchVisits() {
     S.visits = vs; S.visitsMeta = m; netBadge(); if (crewBoardOpen()) crewBoard();
     // Only redraw when this crew's own route changed, so a half-done two-tap isn't reset by other crews' updates.
     const rid = (lsGet(PICK, null) || {}).routeId;
-    const sig = JSON.stringify(vs.filter(v => v.routeId === rid).map(v => [v.id, v.status, v.addrTicks, v.nfMs, v.endMs, v.flha && v.flha.at]).sort());
+    const sig = JSON.stringify(vs.filter(v => v.routeId === rid).map(v => [v.id, v.status, v.addrTicks, v.nfMs, v.endMs, v.flha && v.flha.at, v.sanded]).sort());
     if (sig === lastSig && S.route) return;
     lastSig = sig; render();
   });
@@ -881,6 +881,7 @@ function noteHTML(site) {
 // back to "to do" (with the earlier visit shown), so the next shift gets Start site, the FLHA and photos again.
 const FRESH_H = 10, fresh = v => !v.endMs || v.endMs >= Date.now() - FRESH_H * 36e5;
 const doneWhen = ms => `${new Date(ms).toDateString() === new Date().toDateString() ? 'today' : new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' })} ${t12(ms)}`;
+const sandsHere = siteId => (S.routes || []).some(r => r.plan === 'sanding' && !r.archived && !r.temp && (r.stops || []).some(x => x.siteId === siteId));
 function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
   const site = s.site, adr = addrList(site.addresses), multi = adr.length > 1;
   // Skipped or moved by the office tonight (and not already visited): greyed out, no buttons.
@@ -907,12 +908,16 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
     const left = multi ? adr.filter((a, i) => !ticks[i]).length : 0, nf = !!mine.nfMs;
     const needPh = Math.max(0, PHOTO_MIN - photoCount(mine)), md = meltDraft(mine.id);
     const fOk = checks || flhaDone(mine.flha);   // follow-behind checks: no FLHA, they're only confirming the site was visited
+    // Site checks (follow-behind or site checks & touch-ups) at a lot that gets sanding: the crew says whether they sanded it this time
+    // (counts as a sanding service when they did). Asked before Complete so it's never forgotten.
+    const isCheck = checks || !!(S.event && S.event.touch), sandSite = isCheck && sandsHere(s.siteId), needSand = sandSite && mine.sanded == null;
     const block = !fOk ? (flhaOk(mine.flha) ? 'Everyone signs the FLHA' : 'Fill out the FLHA first') : left ? `Tick ${left === adr.length ? 'all ' + left : left + ' more'} address${left > 1 ? 'es' : ''}` : needPh ? `Add ${needPh === PHOTO_MIN ? needPh + ' photos' : needPh === 1 ? '1 more photo' : needPh + ' more photos'}` : '';
     act = `<div class="onsince">On site since ${t12(mine.startMs)} · <span data-since="${mine.startMs}">${dur(Date.now() - mine.startMs)}</span></div>
       ${checks ? '' : flhaBlock(mine)}
       ${photosHTML(mine, true)}
-      ${checks ? '' : `<div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>`}
-      <div class="acts"><button type="button" class="btn ${block ? '' : 'go'} full" data-complete ${block ? 'disabled' : ''}>${block || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
+      <div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>
+      ${sandSite ? `<div class="sandq"><b>🚛 This lot gets sanding.</b> Did you sand it this time?<div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, sanded</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, not needed</button></div></div>` : ''}
+      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full" data-complete ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Say if you sanded the lot' : '') || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
@@ -957,6 +962,7 @@ function wireStops(stops, vOf, open) {
     if (nf) { const go = () => save(backend.update(path, { nfMs: mine.nfMs ? null : Date.now() })); nf.onclick = go; nf.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } }; }
     const cb = li.querySelector('[data-complete]');
     const mb = li.querySelector('[data-meltbox]'); if (mb) wireMelt(mb);
+    li.querySelectorAll('[data-sand]').forEach(b => b.onclick = () => save(backend.update(path, { sanded: b.dataset.sand === '1' })));
     if (cb && !cb.disabled) twoTap(cb, 'Tap again to lock', async () => {
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
       const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};

@@ -981,3 +981,5 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .rrurgent { border: 2px solid #b91c1c; border-left-width: 6px; background: color-mix(in srgb, #b91c1c 8%, var(--panel)) } .rrurgent > b { color: #b91c1c; font-size: 1.05rem }
 
 .docopen { margin-left: auto; background: #fff; color: #1f2a36; border-radius: 8px; padding: 8px 10px; font-weight: 700; font-size: .9rem; text-decoration: none; white-space: nowrap } .fileview { overflow: auto; -webkit-overflow-scrolling: touch; flex: 1 }
+
+.sandq { margin: 8px 0; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, #9a6a12 12%, var(--panel)); border-left: 4px solid #9a6a12 }
