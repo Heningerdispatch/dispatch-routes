@@ -979,3 +979,5 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 @media (max-width: 640px) { .spline2 { grid-template-columns: 1fr 56px 84px auto !important } .spline2 [data-sf=cat], .spline2 [data-sf=to] { grid-column: 1 / -1 } }
 
 .rrurgent { border: 2px solid #b91c1c; border-left-width: 6px; background: color-mix(in srgb, #b91c1c 8%, var(--panel)) } .rrurgent > b { color: #b91c1c; font-size: 1.05rem }
+
+.docopen { margin-left: auto; background: #fff; color: #1f2a36; border-radius: 8px; padding: 8px 10px; font-weight: 700; font-size: .9rem; text-decoration: none; white-space: nowrap } .fileview { overflow: auto; -webkit-overflow-scrolling: touch; flex: 1 }

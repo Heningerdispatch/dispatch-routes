@@ -641,3 +641,29 @@ export function busyWrap(be) {
   }
   return be;
 }
+
+/* ---------- Files (receipts, invoices, PDFs, photos) on a phone ----------
+   window.open on a phone leaves you in a bare page with no way back (none at all in the installed app). On phones a file opens
+   inside the app instead: ‹ Back, the picture or the PDF's pages, and Open / Save for the phone's own viewer. A computer still gets a new tab. */
+let pdfLibP = null;
+const pdfLib = () => pdfLibP || (pdfLibP = new Promise((res, rej) => { if (window.pdfjsLib) return res(window.pdfjsLib); const s = document.createElement('script'); s.src = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; res(window.pdfjsLib); }; s.onerror = () => { pdfLibP = null; rej(new Error('Couldn’t load the PDF viewer. Are you online?')); }; document.head.appendChild(s); }));
+export async function openFile(url, title = 'File') {
+  if (!phoneDocs()) return window.open(url, '_blank') || toast('Allow pop-ups to open the file', 'bad');
+  const ov = document.createElement('div'); ov.className = 'docov';
+  ov.innerHTML = `<div class="docbar"><button type="button" data-fx>‹ Back</button><b class="docttl">${esc(title)}</b><a class="docopen" href="${esc(url)}" target="_blank" rel="noopener" download="${esc(title)}">Open / Save</a></div><div class="docwrap fileview"><p style="padding:20px">Opening…</p></div>`;
+  document.body.appendChild(ov); const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
+  let shut = false; const close = () => { if (shut) return; shut = true; ov.remove(); document.body.style.overflow = ovf; window.removeEventListener('popstate', close); };
+  try { history.pushState({ fileov: 1 }, ''); window.addEventListener('popstate', close); } catch (e) {}
+  ov.querySelector('[data-fx]').onclick = () => { try { history.back(); } catch (e) {} setTimeout(close, 300); };
+  const box = ov.querySelector('.fileview');
+  try {
+    const blob = await (await fetch(url)).blob(), type = blob.type || '';
+    if (/^image\//.test(type)) { box.innerHTML = `<img src="${esc(url)}" alt="" style="width:100%;display:block">`; return; }
+    if (!/pdf/.test(type)) { box.innerHTML = `<p style="padding:20px">This file can’t be shown here. Tap <b>Open / Save</b> above.</p>`; return; }
+    const lib = await pdfLib(), pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; box.innerHTML = '';
+    for (let n = 1; n <= pdf.numPages && !shut; n++) { const pg = await pdf.getPage(n), vw = pg.getViewport({ scale: 1 }), sc = Math.min(3, (box.clientWidth || 360) * (window.devicePixelRatio || 1) / vw.width), v = pg.getViewport({ scale: sc });
+      const cv = document.createElement('canvas'); cv.width = v.width; cv.height = v.height; cv.style.cssText = 'width:100%;display:block;border-bottom:6px solid #e5e9ed';
+      box.appendChild(cv); await pg.render({ canvasContext: cv.getContext('2d'), viewport: v }).promise; }
+  } catch (e) { box.innerHTML = `<p style="padding:20px">Couldn’t show it here (${esc(errText(e))}). Tap <b>Open / Save</b> above.</p>`; }
+}

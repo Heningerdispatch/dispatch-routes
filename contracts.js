@@ -3,7 +3,7 @@
 // included or extra, snowfall trigger, limit (per month or season) and extra rate. Plus fuel surcharge, holdback and invoice details.
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras and fuel (holdback is a note only: billed at 100%).
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
-import { $, $$, esc, day, toast, errText, twoTap, slug, docWin } from './common.js';
+import { $, $$, esc, day, toast, errText, twoTap, slug, docWin, openFile } from './common.js';
 import { estView } from './estimates.js';
 import { custView, startClients } from './clients.js';
 import { putFile, fileURL, delFile } from './filestore.js';
@@ -716,7 +716,7 @@ async function importTracker(file) {
 export const CI = { contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES, SEASONS, seasonOf: c => seasonOf(c), openDoc: (f, b) => openDoc(f, b),
   openContract: id => { const c = C.list.find(x => x.id === id); if (c) editContract(c); }, openJob: id => { const o = O.list.find(x => x.id === id); if (o) editOneOff(o); } };
 
-export async function openDoc(f, btn) { if (!f) return; if (btn) btn.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } if (btn) btn.disabled = false; }
+export async function openDoc(f, btn) { if (!f) return; if (btn) btn.disabled = true; try { const u = await fileURL(CX.backend, f.id); openFile(u, f.name || 'File'); } catch (e) { toast(errText(e), 'bad'); } if (btn) btn.disabled = false; }
 /* ---------- Tidy contract names: PO numbers, "new PO each time", holdbacks and other remarks typed into the name go to the PO field / notes ---------- */
 function tidyOf(c) {
   let name = String(c.name || ''), po = c.po || '', notes = [], hold = c.holdback || 0;

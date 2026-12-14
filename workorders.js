@@ -1,7 +1,7 @@
 // Shop: pre-use inspections, repair reports and work orders.
 // A work order starts from a crew report, a failed pre-use item, scheduled maintenance (service due) or the office/shop.
 // It carries: what's wrong, repairs to do, an optional maintenance checklist (A–D), parts (POs), the record of work, the work order total (shop hours × shop rate + parts), and the Shop Foreman's signed check & close.
-import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote, YARD } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto, getGeo, retainNote, YARD, docWin, openFile } from './common.js';
 import { groupsCfg, groupOf, groupId, isOwner } from './groups.js';
 import { assetList, assetByUnit, assetLabel, newAssets, setupMissing, markSetup, assetAdded } from './assets.js';
 import { MAINT, maintFor, PREUSE, preuseFor, RATINGS } from './checklists.js';
@@ -501,7 +501,7 @@ export function openWO(id) {
   $$('[data-wofx]', d).forEach(b => twoTap(b, 'Tap again to delete', async () => { const files = [...(w.files || [])], f = files[+b.dataset.wofx]; if (!f) return;
     try { await delFile(CX.backend, f.id, f.parts).catch(() => {}); files.splice(+b.dataset.wofx, 1); await upd(w, { files }, `Deleted file ${f.name}`, true); toast('File deleted'); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
   // Attachments: photos of the work go with the work order's photos; PDFs (manuals, quotes) are kept as private files. Receipts/invoices belong on the PO.
-  $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); window.open(u, '_blank') || toast('Allow pop-ups to open the file', 'bad'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });
+  $$('[data-wof]', d).forEach(b => b.onclick = async () => { const f = (w.files || [])[+b.dataset.wof]; if (!f) return; b.disabled = true; try { const u = await fileURL(CX.backend, f.id); openFile(u, f.name || 'File'); } catch (e) { toast(errText(e), 'bad'); } b.disabled = false; });
   const att = $('#woAtt', d); if (att) att.onchange = async () => {
     const fs = [...att.files]; att.value = ''; if (!fs.length) return; const msg = $('#woAttMsg', d);
     const imgs = fs.filter(f => /^image\//.test(f.type)), docs = fs.filter(f => !/^image\//.test(f.type));
@@ -1242,7 +1242,7 @@ export function wireRR(p) {
 }
 // The report: one page per request, photos included, with room for the shop to write on and the work order number on top.
 export async function printRepairRequest(w) {
-  const win = window.open('', '_blank'); if (win) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
+  const win = docWin(`${w.no} repair request`); if (win) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
   const ps = w.nPhotos ? await Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))) : [];
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', when = new Date(w.at).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
   const imgs = ps.filter(p => p && p.img);

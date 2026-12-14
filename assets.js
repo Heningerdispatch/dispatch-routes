@@ -1,7 +1,7 @@
 // Fixed assets: trucks, trailers, heavy equipment, mowers, sweepers, attachments and small equipment.
 // Office: the Assets tab (register, status, hours/km, service and registration dates, linked POs). Imports Nektar's AssetsList CSV exports.
 // Crew app: the asset list feeds the unit picker on purchase orders (and work orders, next).
-import { $, $$, esc, day, toast, errText, slug, twoTap, docWin } from './common.js';
+import { $, $$, esc, day, toast, errText, slug, twoTap, docWin, openFile } from './common.js';
 import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { putFile, getFileBlob, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
@@ -310,7 +310,7 @@ function docsCard(a, ed) {
 function wireDocs(d, a, ed) {
   if (a.photoId) fileData(a.photoId).then(src => { const el = $('#asPhoto', d); if (el) el.innerHTML = `<img src="${src}" alt="${esc(a.unit)}">`; }).catch(() => { const el = $('#asPhoto', d); if (el) el.innerHTML = '<span class="small muted">Couldn’t load the photo</span>'; });
   $$('[data-dview]', d).forEach(b => b.onclick = async () => { const [f, l] = DOCK[b.dataset.dview];
-    try { b.disabled = true; const blob = await getFileBlob(CX.backend, a[f]); const url = URL.createObjectURL(blob); window.open(url, '_blank') || toast('Allow pop-ups to view it', 'bad'); } catch (e) { toast(errText(e), 'bad'); } finally { b.disabled = false; void l; } });
+    try { b.disabled = true; const blob = await getFileBlob(CX.backend, a[f]); const url = URL.createObjectURL(blob); openFile(url, (a[f] && a[f].name) || 'File'); } catch (e) { toast(errText(e), 'bad'); } finally { b.disabled = false; void l; } });
   $$('[data-dup]', d).forEach(inp => inp.onchange = async () => { const k = inp.dataset.dup, [f, l] = DOCK[k], file = inp.files[0]; if (!file) return;
     try { toast('Uploading…'); let up = file;
       if (/^image\//.test(file.type)) up = await shrink(file, k === 'photo' ? 1200 : 1800);
