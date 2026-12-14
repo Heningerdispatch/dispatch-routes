@@ -3810,7 +3810,7 @@ function myFlags() {
   if (modOk('assets')) { add(allWOs().filter(w => w.status === 'new' && w.src === 'report' && (w.notify || []).includes(S.me) && w.where === 'field').length, 'Field repair requests sent to you', 'wo', 'red'); add(allWOs().filter(w => w.status === 'new' && w.src === 'report' && (w.notify || []).includes(S.me) && w.where !== 'field').length, 'Repair requests sent to you', 'wo', 'amber');
     add(allWOs().filter(w => w.status === 'new').length, 'New work orders', 'wo', 'amber');
     add(woToClose(), 'Work orders to check & close', 'wo', 'amber');
-    add(assetList().filter(a => a.active !== false && /non operational/i.test(a.status || '')).length, 'Units out of service', 'fdash', 'red'); }
+    if (isOwner(meP()) || ['ops', 'shop'].includes(groupId(meP() || {}))) add(assetList().filter(a => a.active !== false && /non operational/i.test(a.status || '')).length, 'Units out of service', 'fdash', 'red'); }
   if (modOk('sforms')) { add(safetyAlerts(), 'Safety items overdue or due', 'sdash', 'red'); const dc = ctlAlerts(), jh = jhscAlerts(); add(dc.over, 'Safety documents overdue for review', 'sctl', 'red'); add(jh.meetDue ? 1 : 0, 'H&S committee meeting due', 'jhsc', 'amber'); add(jh.over, 'H&S committee actions overdue', 'jhsc', 'red'); add(jh.resp, 'H&S recommendations waiting on an answer', 'jhsc', 'amber'); }
   return out;
 }

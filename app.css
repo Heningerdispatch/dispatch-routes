@@ -928,3 +928,5 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .wfho{display:block;font-size:.78rem;color:#1d4ed8;margin-top:2px;font-weight:500}
 
 .incnew{border-left:4px solid #b91c1c}.incrow{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;border-top:1px solid var(--line);padding:8px 0}@media (max-width:600px){.incrow{flex-direction:column}}
+
+.sdtile.pin { border-left-color: #2c6aa0 } .sdtile.pin b { font-size: 1.4rem }

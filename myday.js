@@ -5,6 +5,9 @@
 // Calendar: office events (calev/{id} = { title, date, end, time, notes, kind, by, at }) plus items pulled from the modules
 //   (time off and sick days, stat holidays, safety due dates, audits, expiring tickets and papers, service due, new hires' first days).
 import { $, $$, esc, toast, errText } from './common.js';
+// Shortcut tiles on My day: an icon in place of the number.
+const PIN_ICONS = [[/^(dash|events|routes|sites|disp)/, '🗺️'], [/^time/, '⏱️'], [/^(wo|fdash|fleet|assets|minsp)/, '🔧'], [/^po/, '🧾'], [/^msgs/, '💬'], [/^cal/, '📅'], [/^(contracts|sales|oneoff|jobs)/, '💲'], [/^(s|flha|jhsc)/, '🦺'], [/^rep/, '📈'], [/^(people|admin|users)/, '⚙️']];
+const pinIcon = k => (PIN_ICONS.find(([re]) => re.test(k)) || [, '↗'])[1];
 import { forecastHTML, wireForecast } from './forecast.js';
 
 let X = null;
@@ -226,7 +229,8 @@ export function myDayTab(p) {
   ${disp}
   ${X.alerts ? X.alerts() : ''}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
-  <div class="card"><h3 style="margin-top:0">Needs you</h3>${flags.length ? `<div class="sdtiles">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:0">Nothing waiting on you right now. 👍</p>'}</div>
+  <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Needs you</h3><button class="link small" type="button" id="pnEdit">✎ Shortcuts</button></div>${flags.length ? `<div class="sdtiles" style="margin-top:10px">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:10px 0 0">Nothing waiting on you right now. 👍</p>'}
+    ${(() => { const ps = (pins.length ? pins : X.defaultPins()).map(k => tabs.find(x => x[0] === k)).filter(Boolean); return ps.length ? `<div class="sdtiles" style="margin-top:10px">${ps.map(([k, l]) => `<button type="button" class="sdtile pin" data-go="${esc(k)}"><b>${pinIcon(k)}</b><span>${esc(l)}</span></button>`).join('')}</div>` : ''; })()}</div>
   ${X.workflow ? X.workflow() : ''}
   ${(() => { const nw = M.inbox.filter(a => !a.done && !a.seenAt); return nw.length ? `<div class="banner warn mdnew">${nw.map(a => `<div class="row" style="gap:8px;justify-content:space-between;flex-wrap:nowrap"><div>📌 <b>New task from ${esc(X.pname(a.by).split(' ')[0])}:</b> ${esc(a.t)}${a.due ? ` <span class="small">· by ${esc(dLong(a.due))}</span>` : ''}${a.note ? `<div class="small">${esc(a.note)}</div>` : ''}</div><button class="btn sm primary" type="button" data-seen="${a.id}">Got it</button></div>`).join('')}</div>` : ''; })()}
   <div class="mdgrid md3"><div class="mdcol"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">My tasks</h3><button class="btn sm" type="button" id="tkAdd">+ Task</button></div>
@@ -253,8 +257,7 @@ export function myDayTab(p) {
           ${fin.length ? `<details><summary class="small">✅ Done (${fin.length})</summary><ul class="tclist">${fin.map(gRow).join('')}</ul></details>` : ''}`; })() : ''}</div>
     </div><div class="mdcol"><div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Today & this week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
       ${week.length ? `<ul class="mdcal">${week.slice(0, 14).map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span class="small" style="min-width:86px">${i.date === today() ? '<b>Today</b>' : esc(dLong(i.date))}${i.time ? ' ' + esc(i.time) : ''}</span><span>${esc(i.title)}</span></li>`).join('')}</ul>` : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div></div>${notebookHTML()}
-  <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Shortcuts</h3><button class="link small" type="button" id="pnEdit">Change</button></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${(pins.length ? pins : X.defaultPins()).map(k => { const t = tabs.find(x => x[0] === k); return t ? `<button class="btn" type="button" data-go="${esc(k)}">${esc(t[1])}</button>` : ''; }).join('')}</div></div>`;
+`;
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   if (X.wireAlerts) X.wireAlerts(p);
   if (X.wireWorkflow) X.wireWorkflow(p);
