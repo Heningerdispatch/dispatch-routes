@@ -460,7 +460,8 @@ const qtr = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); 
 const meltAmt = (amt, unit) => unit === 'bins' ? `${qtr(amt)} bin${amt > 1 ? 's' : ''} (${qtr(amt * 3)} bag${amt * 3 > 1 ? 's' : ''})` : `${qtr(amt)} bag${amt > 1 ? 's' : ''}`;
 function meltHTML(vid) {
   const md = meltDraft(vid), amt = md.unit === 'bags' && md.amt != null ? +md.amt : null;
-  return `<label>Ice melt applied <span class="muted small">(by hand or spreader, in bags)</span></label>
+  return `<div class="meltrib"><span>🧂 Ice melt</span>${amt ? `<b>${esc(meltAmt(amt, 'bags'))} used</b>` : '<em>none yet</em>'}</div>
+    <label>Ice melt applied <span class="muted small">(by hand or spreader, in bags)</span></label>
     <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, 'Full']].map(([v, l]) => `<button type="button" data-mv="${v}" class="${amt === v ? 'on' : ''}">${l} bag</button>`).join('')}</div>
     <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, 'bags')) : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
     ${amt ? '<button type="button" class="link small" data-mclr>Clear (no ice melt)</button>' : ''}`;
@@ -918,8 +919,8 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
       ${checks ? '' : flhaBlock(mine)}
       ${photosHTML(mine, true)}
       <div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>
-      ${sandSite ? `<div class="sandq"><b>🚛 This lot gets sanding.</b> Did you sand it this time?<div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, sanded</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, not needed</button></div></div>` : ''}
-      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full" data-complete ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Say if you sanded the lot' : '') || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
+      ${sandSite ? `<div class="sandq"><b>🚛 Did this lot need sanding?</b> <span class="small muted">If it did, did you sand it?</span><div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, I sanded it</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, it didn’t need it</button></div></div>` : ''}
+      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full" data-complete ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did this lot need sanding?' : '') || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');

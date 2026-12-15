@@ -1,6 +1,6 @@
 // Time clock and timesheets. Payroll is shift start to finish (not site times): paid from clock-in to clock-out, travel and breaks included.
 // Crew app: a Clock in / Clock out bar (GPS + time checked). Office app: the Time tab (pay periods, overtime, banked time, leave, approval, QuickBooks export).
-import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp, docWin } from './common.js';
+import { $, $$, esc, t12, day, toast, errText, getGeo, metres, YARD, parseLatLon, twoTap , timeHelp, docWin, abDay } from './common.js';
 import { askPerson, askThread, openMsg } from './messages.js';
 
 /* ---------- Settings and dates ---------- */
@@ -14,7 +14,17 @@ export const otTxt = () => OTR.rule === 'week44' ? 'over 8 hrs a day or 44 a wee
 const HR = 3600e3, DAY = 864e5;
 const pad = n => String(n).padStart(2, '0');
 const ymd = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-export const dayKey = ms => ymd(new Date(ms));
+export const dayKey = ms => abDay(ms);
+// A phone whose clock is set wrong (by hand, or a dead battery) would save the wrong time. Each punch also carries the server's time:
+// when the save went through straight away (online) and the two differ by more than 2 minutes, the server's time is used and the
+// punch is flagged "phone clock was off" for the office. Offline saves are left alone (their server time is when they synced, not when they punched).
+const srvMs = x => !x ? null : typeof x === 'number' ? x : x.toMillis ? x.toMillis() : x.seconds != null ? x.seconds * 1000 + Math.round((x.nanoseconds || 0) / 1e6) : null;
+export async function clockCheck(id, k, t0) {
+  try { if (Date.now() - t0 > 20000) return; const p = await CX.backend.get('punches/' + id); if (!p) return;
+    const s = srvMs(p[k + 'Srv']), ph = p[k + 'Ms']; if (!s || !ph) return; const off = ph - s;
+    if (Math.abs(off) > 2 * 60e3) await CX.backend.update('punches/' + id, { [k + 'Ms']: s, [k + 'PhoneOff']: off, [k + 'PhoneMs']: ph });
+  } catch (e) {}
+}   // the day in Alberta Time, whatever the phone's time zone
 const atMid = s => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
 const dLabel = k => day(atMid(k).getTime());
@@ -100,6 +110,7 @@ export function calcSheet(person, P, punches, leave, ts, H = null) {
     if (counted(p)) { const h = hoursOf(p); d.hrs += h; if (h > 12) flags.push(`${dLabel(d.k)}: ${h2(h)} hr shift (over 12)`); }
     if (p.status === 'open' && Date.now() - p.inMs > 14 * HR) flags.push(`${dLabel(d.k)}: no clock-out`);
     if (pending(p)) flags.push(`${dLabel(d.k)}: ${outPending(p) ? 'clock-out' : 'clock-in'} waiting for an OK`);
+    if (p.inPhoneOff || p.outPhoneOff) flags.push(`${dLabel(d.k)}: phone clock was off by ${Math.round(Math.abs(p.inPhoneOff || p.outPhoneOff) / 60e3)} min (server time used)`);
   }
   const lv = leave.filter(l => l.personId === pid && days[l.day]);
   lv.forEach(l => days[l.day].leave.push(l));
@@ -443,7 +454,7 @@ async function clockIn() {
   if (why.includes('early')) base.reqStart = later.ms;
   const write = (req, sf, face, ref) => {
     const id = CX.backend.newId(), rec = { ...base, req, selfie: !!sf, ...(face ? { face } : {}) };
-    CX.backend.set('punches/' + id, rec).catch(e => { C.punches = C.punches.filter(p => p.id !== id); drawClock(); saveFailed('clock-in', e); });
+    const t0 = Date.now(); CX.backend.set('punches/' + id, rec).then(() => clockCheck(id, 'in', t0)).catch(e => { C.punches = C.punches.filter(p => p.id !== id); drawClock(); saveFailed('clock-in', e); });
     if (sf) CX.backend.set('selfies/' + id, { personId: CX.me(), data: sf, at: now }).catch(() => {});
     if (ref) { ref.punchId = id; CX.backend.set('faces/' + CX.me(), ref).then(() => { C.face = ref; }).catch(() => {}); }
     notePhone(CX.me());
@@ -487,7 +498,7 @@ async function clockOut() {
   const data = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed' };
   const save = outReq => {
     const d2 = { ...data, outReq, outDev: devId() }; notePhone(CX.me());
-    CX.backend.update('punches/' + o.id, d2).catch(e => { C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); });
+    const t0 = Date.now(); CX.backend.update('punches/' + o.id, d2).then(() => clockCheck(o.id, 'out', t0)).catch(e => { C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); });
     C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock(); try { window.dispatchEvent(new Event('hlclockout')); } catch (e) {}
     toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
   };

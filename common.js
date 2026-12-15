@@ -23,7 +23,21 @@ export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 export const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const slug = s => String(s).toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'x';
-export function t12(ms) { if (!ms) return ''; const d = new Date(ms); let h = d.getHours(); const m = d.getMinutes(), ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; return `${h}:${String(m).padStart(2, '0')} ${ap}`; }
+/* ---------- Alberta Time everywhere ----------
+   Alberta stopped changing clocks on Nov 1, 2026: Alberta Time is UTC-6 all year. Phones that haven't had the update still think
+   Calgary is UTC-7 in winter and show every time an hour early. So every date and time the apps show is fixed at UTC-6, using
+   Saskatchewan's zone (UTC-6 all year, known to every phone), whatever the phone or computer is set to. */
+export const TZ = 'America/Regina';
+// The calendar day (YYYY-MM-DD) of a moment in Alberta Time: used for timesheet days, so a late-night punch lands on the right day.
+const YMDF = (() => { try { return new Intl.DateTimeFormat('en-CA', { timeZone: TZ, year: 'numeric', month: '2-digit', day: '2-digit' }); } catch (e) { return null; } })();
+export const abDay = ms => { const d = new Date(ms); if (YMDF) return YMDF.format(d); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+if (typeof Date !== 'undefined' && !Date.prototype.__hlTZ) {
+  Date.prototype.__hlTZ = true;
+  for (const f of ['toLocaleString', 'toLocaleDateString', 'toLocaleTimeString']) { const orig = Date.prototype[f];
+    Date.prototype[f] = function (loc, opt) { return orig.call(this, loc, opt && opt.timeZone ? opt : { ...(opt || {}), timeZone: TZ }); }; }
+}
+const T12F = (() => { try { return new Intl.DateTimeFormat('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit', hour12: true }); } catch (e) { return null; } })();
+export function t12(ms) { if (!ms) return ''; if (T12F) return T12F.format(new Date(ms)).replace(/\u202f|\s/g, ' '); const d = new Date(ms); let h = d.getHours(); const m = d.getMinutes(), ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; return `${h}:${String(m).padStart(2, '0')} ${ap}`; }
 export const day = ms => ms ? new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
 export const dayTime = ms => ms ? `${day(ms)} ${t12(ms)}` : '';
 export function dur(ms) { if (ms == null || ms < 0) return ''; const m = Math.round(ms / 60000); if (m < 60) return `${m} min`; const h = Math.floor(m / 60); return `${h} h ${String(m % 60).padStart(2, '0')} min`; }
