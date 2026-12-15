@@ -1004,3 +1004,10 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .poitem.myrr { display: flex; gap: 12px; align-items: flex-start; text-align: left }
 .myrrno { flex: none; font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; border: 2px dashed #b8323a; color: #b8323a; border-radius: 8px; padding: 8px 10px; background: var(--panel); min-width: 92px; text-align: center }
 .myrrb { flex: 1; min-width: 0 }
+
+/* Notice: pick who it goes to */
+.ntppl { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 2px 10px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin-bottom: 8px }
+.ntppl .chk { margin: 4px 0 }
+.ntwho { display: flex; gap: 6px; margin-bottom: 8px }
+.ntwho button { flex: 1; padding: 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font-weight: 700; font-size: 1rem; cursor: pointer }
+.ntwho button[aria-pressed="true"] { background: #1d5fa8; border-color: #1d5fa8; color: #fff }

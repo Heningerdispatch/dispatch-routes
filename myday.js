@@ -17,31 +17,40 @@ const M = { mine: null, ev: [], mon: null, off: {}, sel: '', inbox: [], given: [
    meta/notices = { list: [{ id, t, body, urgent, until, by, at }] }   meta/nseen_{personId} = { ids: { noticeId: ms } } (each person taps "Got it") */
 // A notice past its "showing until" date stays for anyone who hasn't tapped "I've read it" yet (up to 60 days), so nobody misses it.
 const expired = n => !!n.until && n.until < today();
-const liveNotes = () => M.notes.filter(n => !expired(n) || (!M.nseen[n.id] && n.by !== (X && X.me()) && n.at > Date.now() - 60 * 864e5)).sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || b.at - a.at);
+// A notice goes to everyone, or only to the people picked (n.to). The sender always sees it.
+const forMe = n => !(n.to && n.to.length) || n.by === (X && X.me()) || n.to.includes(X && X.me());
+const toLine = n => n.to && n.to.length ? `To ${n.to.map(id => X.pname(id).split(' ')[0]).join(', ')}` : 'To everyone in the office app';
+const liveNotes = () => M.notes.filter(forMe).filter(n => !expired(n) || (!M.nseen[n.id] && n.by !== (X && X.me()) && n.at > Date.now() - 60 * 864e5)).sort((a, b) => (b.urgent ? 1 : 0) - (a.urgent ? 1 : 0) || b.at - a.at);
 export const newNoticeCount = () => liveNotes().filter(n => !M.nseen[n.id] && n.by !== (X && X.me())).length;
 function noticeForm(n) {
-  X.dialog(n ? 'Edit notice' : '📢 Create Notice', `<p class="small muted" style="margin-top:0">Shows at the top of everyone’s My day until they tap “Got it”. You’ll see who has read it.</p>
+  const ppl = (X.officePeople ? X.officePeople() : []).filter(p => p.id !== X.me()), picked = new Set((n && n.to) || []), some = picked.size > 0;
+  const dd0 = X.dialog(n ? 'Edit notice' : '📢 Create Notice', `<p class="small muted" style="margin-top:0">For people with the office app only: crews don’t see notices (use Messages for crews). Shows at the top of their My day until they tap “I’ve read it”. You’ll see who has read it.</p>
+    <div class="ntwho" role="group"><button type="button" data-ntw="all" aria-pressed="${!some}">👥 Everyone in the office app</button><button type="button" data-ntw="pick" aria-pressed="${some}">☑️ Choose people</button></div>
+    <div id="ntPpl" class="ntppl" ${some ? '' : 'hidden'}>${ppl.map(p => `<label class="chk"><input type="checkbox" data-ntp="${p.id}" ${picked.has(p.id) ? 'checked' : ''} style="width:auto"> ${esc(p.name)}</label>`).join('')}</div>
     <label>Headline<input id="ntT" value="${esc((n && n.t) || '')}" placeholder="e.g. Office closed Friday Dec 26"></label>
     <label>Message<textarea id="ntB" rows="5" placeholder="What everyone needs to know">${esc((n && n.body) || '')}</textarea></label>
     <div class="two"><label>Show until (optional)<input type="date" id="ntU" value="${esc((n && n.until) || '')}"></label>
       <label class="chk" style="align-self:end"><input type="checkbox" id="ntR" ${n && n.urgent ? 'checked' : ''} style="width:auto"> 🔴 Important (shown in red, at the top)</label></div>`,
     [...(n ? [{ label: 'Remove', cls: 'danger', two: 'Tap again to remove it for everyone', run: async dd => { await saveNotes(M.notes.filter(x => x.id !== n.id)); dd.close(); } }] : []), { label: 'Cancel' },
-     { label: n ? 'Save' : 'Post to everyone', cls: 'primary', run: async dd => { const t = $('#ntT').value.trim(), body = $('#ntB').value.trim(); if (!t && !body) return toast('Write the notice first', 'bad');
-       const r = { id: (n && n.id) || nid() + nid(), t, body, urgent: $('#ntR').checked, until: $('#ntU').value, by: (n && n.by) || X.me(), at: (n && n.at) || Date.now(), ...(n ? { edited: Date.now() } : {}) };
-       if (await saveNotes(n ? M.notes.map(x => x.id === n.id ? r : x) : [r, ...M.notes].slice(0, 30))) { toast(n ? 'Notice updated' : '📢 Posted to everyone'); dd.close(); } } }]);
+     { label: n ? 'Save' : 'Post notice', cls: 'primary', run: async dd => { const t = $('#ntT').value.trim(), body = $('#ntB').value.trim(); if (!t && !body) return toast('Write the notice first', 'bad');
+       const pick = $('[data-ntw="pick"]').getAttribute('aria-pressed') === 'true', to = pick ? $$('[data-ntp]').filter(c => c.checked).map(c => c.dataset.ntp) : [];
+       if (pick && !to.length) return toast('Pick at least one person, or choose Everyone in the office app', 'bad');
+       const r = { id: (n && n.id) || nid() + nid(), t, body, to, urgent: $('#ntR').checked, until: $('#ntU').value, by: (n && n.by) || X.me(), at: (n && n.at) || Date.now(), ...(n ? { edited: Date.now() } : {}) };
+       if (await saveNotes(n ? M.notes.map(x => x.id === n.id ? r : x) : [r, ...M.notes].slice(0, 30))) { toast(n ? 'Notice updated' : `📢 Posted to ${to.length ? to.map(id => X.pname(id).split(' ')[0]).join(', ') : 'everyone in the office app'}`); dd.close(); } } }]);
+  $$('[data-ntw]', dd0).forEach(b => b.onclick = () => { $$('[data-ntw]', dd0).forEach(x => x.setAttribute('aria-pressed', x === b)); $('#ntPpl', dd0).hidden = b.dataset.ntw !== 'pick'; });
 }
 async function saveNotes(list) { try { await X.backend.set('meta/notices', { list }); return true; } catch (e) { toast(errText(e), 'bad'); return false; } }
 async function noticeSeen(id) { const ids = { ...M.nseen, [id]: Date.now() }; M.nseen = ids; X.draw(); try { await X.backend.set('meta/nseen_' + X.me(), { ids }); } catch (e) { toast(errText(e), 'bad'); } }
 // Every notice, newest first: when it was posted, until when it showed, and whether you read it. Senders and the owner can see who read each one.
 function noticeHistory() {
-  const me = X.me(), L = [...M.notes].sort((a, b) => b.at - a.at), when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  const me = X.me(), L = M.notes.filter(n => forMe(n) || X.isOwner()).sort((a, b) => b.at - a.at), when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
   let q = '';
   const d = X.dialog('🗂 Notice history', '<input id="nhQ" type="search" placeholder="Search notices" style="margin-bottom:8px"><div id="nhL"></div>', [{ label: 'Close', cls: 'primary' }]);
   const paint = () => { const ql = q.toLowerCase(), list = L.filter(n => !ql || [n.t, n.body, X.pname(n.by)].join(' ').toLowerCase().includes(ql));
     $('#nhL', d).innerHTML = list.map(n => `<div class="ntc ${n.urgent ? 'urgent' : ''}" style="margin:6px 0">
       ${n.t ? `<div class="ntt">${n.urgent ? '🔴 ' : ''}${esc(n.t)}</div>` : ''}${n.body ? `<div class="ntb">${esc(n.body).replace(/\n/g, '<br>')}</div>` : ''}
-      <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · posted ${esc(when(n.at))}${n.until ? ` · ${expired(n) ? 'ended' : 'showing until'} ${esc(dLong(n.until))}` : ''}</div>
-      <div class="small" style="margin-top:2px">${n.by === me ? '<span class="tag blue" style="margin-left:0">You posted this</span>' : M.nseen[n.id] ? `<span class="tag green" style="margin-left:0">✓ You read it ${esc(when(M.nseen[n.id]))}</span>` : `<span class="tag amber" style="margin-left:0">Not read yet</span> <button class="link small" type="button" data-nhok="${n.id}">Mark as read</button>`}
+      <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · ${esc(toLine(n))} · posted ${esc(when(n.at))}${n.until ? ` · ${expired(n) ? 'ended' : 'showing until'} ${esc(dLong(n.until))}` : ''}</div>
+      <div class="small" style="margin-top:2px">${!forMe(n) ? '<span class="tag grey" style="margin-left:0">Not sent to you</span>' : n.by === me ? '<span class="tag blue" style="margin-left:0">You posted this</span>' : M.nseen[n.id] ? `<span class="tag green" style="margin-left:0">✓ You read it ${esc(when(M.nseen[n.id]))}</span>` : `<span class="tag amber" style="margin-left:0">Not read yet</span> <button class="link small" type="button" data-nhok="${n.id}">Mark as read</button>`}
         ${n.by === me || X.isOwner() ? ` <button class="link small" type="button" data-nhrd="${n.id}">👀 Who has read it</button>` : ''}</div><div class="small" data-nhrl="${n.id}" style="margin-top:4px"></div></div>`).join('') || '<p class="muted">No notices match.</p>';
     $$('[data-nhok]', d).forEach(b => b.onclick = async () => { await noticeSeen(b.dataset.nhok); paint(); });
     $$('[data-nhrd]', d).forEach(b => b.onclick = () => { const n = M.notes.find(x => x.id === b.dataset.nhrd), el = $(`[data-nhrl="${b.dataset.nhrd}"]`, d); if (n && el) noticeReaders(n, el); }); };
@@ -49,7 +58,7 @@ function noticeHistory() {
   paint();
 }
 async function noticeReaders(n, el) {
-  const ppl = (X.officePeople ? X.officePeople() : []).filter(p => p.id !== n.by); el.textContent = 'Checking…';
+  const ppl = (X.officePeople ? X.officePeople() : []).filter(p => p.id !== n.by && (!(n.to && n.to.length) || n.to.includes(p.id))); el.textContent = 'Checking…';
   const got = await Promise.all(ppl.map(p => X.backend.get('meta/nseen_' + p.id).then(d => [p, d && d.ids && d.ids[n.id]]).catch(() => [p, null])));
   const yes = got.filter(g => g[1]), no = got.filter(g => !g[1]);
   el.innerHTML = `<b>Read by ${yes.length} of ${got.length}</b>${yes.length ? ': ' + yes.map(([p, ms]) => `✅ ${esc(p.name.split(' ')[0])} <span class="muted">${esc(new Date(ms).toLocaleDateString('en-CA', { month: 'short', day: 'numeric' }))}</span>`).join(', ') : ''}${no.length ? `<br>Not yet: ${no.map(([p]) => esc(p.name.split(' ')[0])).join(', ')}` : ''}`;
@@ -65,7 +74,7 @@ function noticeList(live, fresh, old, full) {
   const me = X.me(), when = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
   const card = (n, isNew) => `<div class="ntc ${n.urgent ? 'urgent' : ''} ${isNew ? 'new' : ''}">
     ${n.t ? `<div class="ntt">${n.urgent ? '🔴 ' : ''}${esc(n.t)}</div>` : ''}${n.body ? `<div class="ntb">${esc(n.body).replace(/\n/g, '<br>')}</div>` : ''}
-    <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · ${esc(when(n.at))}${n.until ? (expired(n) ? ' · <b>ended ' + esc(dLong(n.until)) + ': showing until you read it</b>' : ' · showing until ' + esc(dLong(n.until))) : ''}</div>
+    <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · ${esc(toLine(n))} · ${esc(when(n.at))}${n.until ? (expired(n) ? ' · <b>ended ' + esc(dLong(n.until)) + ': showing until you read it</b>' : ' · showing until ' + esc(dLong(n.until))) : ''}</div>
     <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}" style="min-height:46px;font-size:1.05rem">✓ I’ve read it</button>` : ''}
       ${n.by === me || X.isOwner() ? `<button class="link small" type="button" data-ntrd="${n.id}">👀 Who has read it</button><button class="link small" type="button" data-nted="${n.id}">✎ Edit / remove</button>` : ''}</div>
     <div class="small" data-ntrl="${n.id}" style="margin-top:4px"></div></div>`;
@@ -73,7 +82,7 @@ function noticeList(live, fresh, old, full) {
     ${fresh.length ? '<div class="small muted" style="margin-top:4px">Tap <b>I’ve read it</b> so the sender knows you saw it.</div>' : ''}
     ${fresh.map(n => card(n, true)).join('')}
     ${old.length ? (fresh.length ? `<details><summary class="small">Earlier notices (${old.length})</summary>${old.map(n => card(n, false)).join('')}</details>` : old.slice(0, 2).map(n => card(n, false)).join('') + (old.length > 2 ? `<details><summary class="small">More (${old.length - 2})</summary>${old.slice(2).map(n => card(n, false)).join('')}</details>` : '')) : ''}
-    ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one and it shows here for everyone.</p>' : ''}</div>`;
+    ${!live.length ? '<p class="small muted" style="margin:6px 0 0">No notices right now. Post one for everyone in the office app or just the people you pick.</p>' : ''}</div>`;
 }
 /* ---------- Notebook: a private scratch pad on My day (only you see it) ----------
    mytasks/{me}.notebook = [{ id, t, at, pin, edited }] */
@@ -161,7 +170,7 @@ export function initMyDay(ctx) {
     M.given = l; if (M.gLoaded) l.filter(a => (a.newFor || []).includes(ctx.me()) && !was.has(a.id + (a.comments || []).length)).forEach(a => toast(`💬 ${X.pname(a.to).split(' ')[0]} commented on “${a.t}”`)); M.gLoaded = true;
     if (newTaskCount() !== before && !M.typing) ctx.draw(); else re(); }, e => { M.tErr = errText(e); re(); }));
   ctx.unsubs.push(ctx.backend.watch('meta/notices', d => { const l = (d && d.list) || [];
-    if (M.nKnown) l.filter(n => !M.nKnown.has(n.id) && n.by !== ctx.me()).forEach(n => toast(`📢 Notice from ${X.pname(n.by).split(' ')[0]}: ${n.t || n.body.slice(0, 60)}. Open My day and tap “I’ve read it”.`));
+    if (M.nKnown) l.filter(n => !M.nKnown.has(n.id) && n.by !== ctx.me() && forMe(n)).forEach(n => toast(`📢 Notice from ${X.pname(n.by).split(' ')[0]}: ${n.t || n.body.slice(0, 60)}. Open My day and tap “I’ve read it”.`));
     M.notes = l; M.nKnown = new Set(l.map(n => n.id)); if (!M.typing) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watch('meta/nseen_' + ctx.me(), d => { M.nseen = (d && d.ids) || {}; if (ctx.tab() === 'my' && !M.typing) ctx.draw(); }, () => {}));
   ctx.unsubs.push(ctx.backend.watchList('calev', [['date', '>=', addD(today(), -120)]], es => { M.ev = es; if (['my', 'cal'].includes(ctx.tab())) ctx.draw(); }, () => {}));
