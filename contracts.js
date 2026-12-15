@@ -129,11 +129,13 @@ export function issuesOf(c) {
 /* ---------- Contracts tab ---------- */
 export function contractsTab(p) {
   const nM = C.list.filter(c => MONTHLY.includes(c.type)).length, nO = C.list.filter(c => OTHER.includes(c.type)).length, nOO = O.list.filter(ooOpen).length, rdy = oneOffReady();
-  // One tidy tab bar, grouped: Overview · Work (contracts, jobs, customers, estimates) · Billing · Reports.
+  // One row of tabs like the other modules: Dashboard, Customers, contracts, jobs, estimates | then the billing tabs after a divider.
   const tb = (k, l) => `<button class="cvt ${C.view === k ? 'on' : ''}" data-cv="${k}" type="button" aria-selected="${C.view === k}">${l}</button>`, grp = (l, h) => `<div class="cvg"><span class="cvgl">${l}</span><div class="cvgb">${h}</div></div>`;
-  p.innerHTML = `<div class="cvtabs">${grp('Overview', tb('dash', '📊 Dashboard'))}${grp('Work', tb('list', `Monthly contracts <i>${nM}</i>`) + tb('other', `On call & misc <i>${nO}</i>`) + tb('oneoff', `Jobs <i>${nOO} open</i>${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`) + tb('cust', 'Customers') + tb('est', 'Estimates'))}${grp('Billing', tb('bill', 'Contract billing') + tb('mend', 'Month-end') + tb('rep', '📈 Reports'))}</div><div id="cvBody"></div>`;
+  p.innerHTML = `<div class="cvtabs">${grp('Work', tb('dash', 'Dashboard') + tb('cust', 'Customers') + tb('list', `Monthly contracts <i>${nM}</i>`) + tb('other', `On call & misc <i>${nO}</i>`) + tb('oneoff', `Jobs <i>${nOO} open</i>${rdy ? ` <span class="tag amber" title="Ready to invoice">${rdy}</span>` : ''}`) + tb('est', 'Estimates'))}${grp('Billing', tb('bill', 'Contract billing') + tb('mend', 'Month-end') + tb('rep', 'Reports'))}</div><div id="cvBody"></div>`;
   $$('[data-cv]', p).forEach(b => b.onclick = () => { C.view = b.dataset.cv; C.type = ''; CX.draw(); });
   { const on = $('.cvt.on', p); if (on && on.scrollIntoView && innerWidth < 700) on.scrollIntoView({ block: 'nearest', inline: 'center' }); }
+  // If the billing tabs wrap onto a second line, drop the divider so the line doesn't start with it.
+  { const bar = $('.cvtabs', p), g = bar && bar.children; const chk = () => { if (g && g[1]) bar.classList.toggle('wrapped', g[1].offsetTop > g[0].offsetTop + 4); }; chk(); requestAnimationFrame(chk); }
   if (C.view === 'cust') return custView($('#cvBody', p));
   if (C.view === 'bill') return billingView($('#cvBody', p));
   if (C.view === 'mend') return mendView($('#cvBody', p));

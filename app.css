@@ -1114,3 +1114,21 @@ table.ootidy .oo-cr { white-space: nowrap }
 .oocode { white-space: nowrap }
 .oo-corr { font-size: .8rem; font-weight: 800; color: #8a4b00; margin-bottom: 2px }
 .oosheet { display: block; width: 100%; max-width: 200px; margin-top: 4px; font-weight: 700 } @media (max-width: 760px) { table.ootidy .oo-st { flex-wrap: wrap } .oosheet { order: 3; max-width: none } }
+
+/* Sales & Invoicing tabs: same look as the other modules' tabs; Billing set apart by a divider */
+.cvtabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border-bottom: 0; margin: 0 0 12px }
+.cvg { flex-direction: row; gap: 4px; align-items: center } .cvgl { display: none } .cvgb { gap: 4px }
+.cvg + .cvg::before { content: ''; align-self: stretch; width: 1.5px; background: var(--line); margin: 4px 6px }
+.cvt { border: 1.5px solid var(--line); background: var(--panel); border-radius: 8px; padding: 8px 14px; font-weight: 700; font-size: 1rem; cursor: pointer; min-height: 40px; margin: 0 }
+.cvt:hover { background: var(--panel); border-color: color-mix(in srgb, var(--ink) 40%, var(--line)) }
+.cvt.on { background: var(--ink); color: #fff; border-color: var(--ink) }
+.cvt i { background: color-mix(in srgb, var(--line) 60%, var(--panel)); color: var(--muted) } .cvt.on i { background: rgba(255,255,255,.18); color: #fff }
+@media (max-width: 700px) { .cvtabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none } .cvtabs::-webkit-scrollbar { display: none } .cvt { padding: 7px 10px; font-size: .9rem; flex: none } }
+/* Billing gets its own row under the others (no divider at the start of a row) */
+.cvg:nth-child(3) { flex-basis: 100% } .cvg:nth-child(3)::before { display: none } .cvg:nth-child(3) .cvgl { display: inline; font-size: .75rem; padding: 0 4px 0 2px; min-width: 52px }
+@media (max-width: 700px) { .cvg:nth-child(3) { flex-basis: auto } .cvg:nth-child(3)::before { display: block } .cvg:nth-child(3) .cvgl { display: none } }
+/* Option A: one row, billing after a divider (undo the separate billing row) */
+.cvg:nth-child(3) { flex-basis: auto } .cvg:nth-child(3) .cvgl { display: none }
+.cvg:nth-child(2)::before { display: block } .cvtabs { flex-wrap: wrap }
+@media (min-width: 701px) and (max-width: 1400px) { .cvt { padding: 7px 11px; font-size: .95rem } }
+.cvtabs.wrapped .cvg + .cvg::before { display: none } .cvtabs.wrapped { row-gap: 6px }
