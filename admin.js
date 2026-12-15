@@ -1172,7 +1172,7 @@ function events(p) {
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="snow" ${isTouch ? '' : 'checked'}> <b>Snow event</b> <span class="small muted">· clearing, plowing, sanding</span></label>
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="touch" ${isTouch ? 'checked' : ''}> <b>Site checks & touch-ups</b> <span class="small muted">· a day or two later: check each site, fix what’s needed</span></label></div>
       <p id="evKHelp">Crews do the FLHA and at least 2 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
-      </div><label class="f" for="evn">Name <span class="small muted">· fills in from the routes and the day crews start: change it if you like</span></label><div class="row" style="gap:6px"><input id="evn" data-auto="1" value="${esc(evAuto([], isTouch, null))}" style="flex:1"><button type="button" class="btn sm" id="evnR" hidden>↻ Suggested</button></div>
+      </div><label class="f" for="evn">Name <span class="small muted">· fills in by itself from the routes and the day crews start</span></label><input id="evn" data-auto="1" value="${esc(evAuto([], isTouch, null))}" readonly class="autoname">
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
@@ -1199,8 +1199,7 @@ function events(p) {
   p.addEventListener('change', e => { if (e.target.matches('#evPri, input[data-plan]')) priRefresh(); });
   const evSync = () => { const n = $('#evn', p); if (!n || n.dataset.auto !== '1') return; const t = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
     n.value = evAuto($$('input[data-plan]:checked', p).map(i => routeById(i.value)).filter(Boolean), t, readWhen('evCall'), !t && !!($('#evPri', p) && $('#evPri', p).checked)); };
-  if ($('#evn', p)) { $('#evn', p).oninput = e => { e.target.dataset.auto = e.target.value.trim() ? '0' : '1'; $('#evnR', p).hidden = e.target.dataset.auto === '1'; };
-    $('#evnR', p).onclick = () => { $('#evn', p).dataset.auto = '1'; $('#evnR', p).hidden = true; evSync(); };
+  if ($('#evn', p)) {
     p.addEventListener('change', e => { if (e.target.matches('input[data-plan], [name="evK"], #evCallD, #evCallT, #evPri')) evSync(); }); p.addEventListener('click', e => { if (e.target.closest('[data-all]')) setTimeout(evSync, 0); }); evSync(); }
   $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; });
   twoTap($('#startEv'), 'Tap again to start it', async () => {
@@ -1210,7 +1209,7 @@ function events(p) {
     const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
     for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
     const prio = !touch && !!($('#evPri') && $('#evPri').checked);
-    const nt = $('#evNote').value.trim(), name = $('#evn').value.trim() || evAuto(routes.map(routeById).filter(Boolean), touch, callMs, prio), rsn = readReason('evRs');
+    const nt = $('#evNote').value.trim(), name = evAuto(routes.map(routeById).filter(Boolean), touch, callMs, prio), rsn = readReason('evRs');
     const go = async (mods = {}) => {
       const prioSet = prio && $('#evPriPick', p) ? priPicked($('#evPriPick', p)) : null;
       if (prio) for (const rid of routes) { const o = priOrder(routeById(rid), prioSet); if (o.length > 1) { mods[rid] = mods[rid] || {}; mods[rid].order = o; } }
@@ -1378,7 +1377,7 @@ function quickJobCard() {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="card dcard" id="qjCard" style="--dc:${DKIND.quick[2]}">${dHead('quick', 'Quick job', 'One-off work at the sites you pick')}
     <p class="muted small">For one-off work: only the sites you pick go out, as their own route and their own event, so the report shows just those sites. Crews see it at the top of their route list.</p>
-    <label class="f" for="qjName">Name <span class="small muted">· fills in from the work, crew and day: change it if you like</span></label><div class="row" style="gap:6px"><input id="qjName" value="${esc(QJ.auto ? qjAuto() : QJ.name)}" style="flex:1"><button type="button" class="btn sm" id="qjNameR" title="Use the suggested name" ${QJ.auto ? 'hidden' : ''}>↻ Suggested</button></div>
+    <label class="f" for="qjName">Name <span class="small muted">· fills in by itself from the work, sites, crew and day</span></label><input id="qjName" value="${esc(qjAuto())}" readonly class="autoname">
     <label class="f" for="qjFind">Add sites</label><input id="qjFind" type="search" value="${esc(QJ.q)}" placeholder="Search a site name, client or address" autocomplete="off">
     <div id="qjHits"></div>
     <p class="small" style="margin:6px 0"><button class="link" id="qjNew" type="button">+ Site isn’t in the list: add a new site</button></p>
@@ -1418,14 +1417,12 @@ function wireQuickJob(p) {
   if (who) who.onclick = () => { const box = $('#qjWhoBox', p); QJ.whoOpen = box.hidden; box.hidden = !box.hidden; who.setAttribute('aria-expanded', String(!box.hidden)); who.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ${box.hidden ? '▾' : '▴'}`; };
   if (!$('#qjCard')) return;
   const refresh = () => {
-    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); }
+    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i) i.value = qjAuto(); }
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
     $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
-  const syncQjName = () => { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); const rb = $('#qjNameR', p); if (rb) rb.hidden = QJ.auto; };
-  $('#qjName').oninput = e => { QJ.name = e.target.value; QJ.auto = !e.target.value.trim(); const rb = $('#qjNameR', p); if (rb) rb.hidden = QJ.auto; };
-  $('#qjNameR').onclick = () => { QJ.auto = true; QJ.name = ''; syncQjName(); };
+  const syncQjName = () => { const i = $('#qjName', p); if (i) i.value = qjAuto(); };
   $$('[data-qjt]', p).forEach(b => b.onchange = () => { QJ.svcs = QJ_TASKS.map(t => t[0]).filter(x => $(`[data-qjt="${x}"]`, p).checked); b.closest('.qjb').classList.toggle('on', b.checked); syncQjName(); });
   $$('[name=qjBill]', p).forEach(r => r.onchange = () => { QJ.bill = r.value; $$('[role=radiogroup] .qjb', p).forEach(l => l.classList.toggle('on', l.contains(r))); });
   $('#qjRsR').onchange = e => { QJ.reason = e.target.value; }; $('#qjRsN').oninput = e => { QJ.note = e.target.value; };
@@ -1443,7 +1440,7 @@ function wireQuickJob(p) {
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
     try {
-      await sendQuickJob((QJ.auto ? '' : QJ.name.trim()) || qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
+      await sendQuickJob(qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
       QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); }
   });
@@ -1642,17 +1639,17 @@ function adQuickJob(id) {
     <label class="f" for="aqW">Quick job</label><select id="aqW"><option value="__new">New quick job: send it out now</option>
       ${rq.map(x => `<option value="${esc(x.r.id)}">Add to running quick job: ${esc(x.r.label)}${(x.r.stops || []).some(y => y.siteId === id) ? ' (already on it)' : ''}</option>`).join('')}
       <option value="__build">New quick job: add more sites first (opens Dispatch)</option></select>
-    <div id="aqNB"><label class="f" for="aqN">Name</label><input id="aqN" placeholder="${esc(qjDefault())}">${reasonFields('aqRs')}${whenField('aqCall', null)}</div>
+    <div id="aqNB">${reasonFields('aqRs')}${whenField('aqCall', null)}</div>
     <label class="f">Assign to</label>
     <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-aqc="${esc(x.id)}">${esc(x.name)}</label>`).join('')}</div>
     <p class="small muted">The quick job shows at the top of their route list in the crew app.</p><div class="err" id="aqErr"></div>`;
   const d = dialog('Quick job', body, [{ label: 'Cancel' }, { label: 'Send out', cls: 'go', run: async d => {
     const which = $('#aqW').value, crew = $$('[data-aqc]:checked', d).map(x => x.dataset.aqc);
     try {
-      if (which === '__new') { await sendQuickJob($('#aqN').value.trim() || qjDefault(), [id], crew, readWhen('aqCall'), '', readReason('aqRs')); d.close(); return; }
+      if (which === '__new') { await sendQuickJob(['Quick job', (S.sites[id] || {}).name, firstNames(crew), jobDay(readWhen('aqCall'))].filter(Boolean).join(' · '), [id], crew, readWhen('aqCall'), '', readReason('aqRs')); d.close(); return; }
       if (which === '__build') {
         if (!QJ.sites.includes(id)) QJ.sites.push(id);
-        QJ.crew = [...new Set([...QJ.crew, ...crew])]; if ($('#aqN').value.trim()) QJ.name = $('#aqN').value.trim();
+        QJ.crew = [...new Set([...QJ.crew, ...crew])];
         d.close(); S.tab = 'events'; lsSet('dr-admin-tab', 'events'); drawNow();
         const c = $('#qjCard'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' });
         toast('Added to the quick job. Add more sites, then tap Start quick job.'); return;
