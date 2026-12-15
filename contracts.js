@@ -329,7 +329,7 @@ function ooRowsTidy(L) {
 }
 const jody = () => !!(CX.isJody && CX.isJody());
 // 🖨 Job sheet for invoicing: everything Dianna needs on one printed page: client, site, job code, terms, the work, every crew visit
-// (date, times, crew, minutes, ice melt, field ticket #), corrections, and the job's history. Lines to write the invoice # and initials.
+// (date, times, crew, minutes, ice melt, field ticket #), corrections, and the job's history. It's stapled to our copy of the QuickBooks invoice.
 async function jobSheet(o) {
   const w = docWin('Job sheet'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.open(); w.document.write('<p style="font:14px sans-serif;padding:20px">Loading…</p>'); w.document.close();
@@ -343,12 +343,13 @@ async function jobSheet(o) {
   const kids = O.list.filter(x => x.parent === o.id), par = o.parent && O.list.find(x => x.id === o.parent);
   const logo = new URL('logo.png', location.href).href, F = (l, v) => v ? `<div class="f"><span>${esc(l)}</span><b>${esc(v)}</b></div>` : '';
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Job sheet · ${esc(o.name)}</title><style>
-    @page { size: letter; margin: 0.5in } * { box-sizing: border-box } body { font: 11px/1.4 "Segoe UI", -apple-system, Arial, sans-serif; color: #1a1a1a; margin: 0 }
+    @page { size: letter; margin: 0.5in } * { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact } body { font: 11px/1.4 "Segoe UI", -apple-system, Arial, sans-serif; color: #1a1a1a; margin: 0 }
     header { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid #1f3b2d; padding-bottom: 8px; margin-bottom: 12px } header img { height: 46px } header .t { flex: 1 }
     h1 { font-size: 18px; margin: 0; color: #1f3b2d } .s { color: #555; font-size: 10.5px } .st { font-weight: 800; color: #9a5f00; border: 1.5px solid #d08a1a; border-radius: 6px; padding: 3px 8px; font-size: 11px }
     h2 { font-size: 12px; margin: 14px 0 5px; padding: 4px 8px; background: #1f3b2d; color: #fff; border-radius: 4px }
     .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 16px } .f span { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: .4px; color: #666; font-weight: 700 } .f b { font-size: 11.5px }
-    .box { border: 1px solid #cfd8d1; border-radius: 6px; padding: 8px 10px; white-space: pre-wrap } .muted { color: #666 }
+    .desc { font-size: 13px; line-height: 1.5; margin: 6px 2px 0; padding-left: 10px; border-left: 3px solid #1f3b2d; white-space: pre-wrap }
+    .note { margin: 8px 2px 0; padding-left: 10px; border-left: 3px solid #d0d6d2; color: #444; font-style: italic; white-space: pre-wrap } .note span { display: block; font-style: normal; font-size: 9px; font-weight: 700; letter-spacing: .4px; text-transform: uppercase; color: #777; margin-bottom: 1px } .muted { color: #666 }
     table { width: 100%; border-collapse: collapse } th { background: #eef3ef; color: #1f3b2d; font-size: 9px; text-transform: uppercase; text-align: left; padding: 4px 6px; border-bottom: 1.5px solid #1f3b2d }
     td { padding: 5px 6px; border-bottom: 1px solid #d5dcd6; vertical-align: top } .n { text-align: right; white-space: nowrap } tr { page-break-inside: avoid } .bad td { color: #a3261b }
     .tot { display: flex; gap: 18px; justify-content: flex-end; margin-top: 6px; font-size: 11.5px } .sig { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-top: 22px }
@@ -359,8 +360,8 @@ async function jobSheet(o) {
     ${par ? `<p class="corr">🧾 ${o.corr && o.corr.credit ? 'CREDIT' : 'Correction'} #${esc(String((o.corr || {}).n || ''))} to an invoiced job (${esc(par.desc || par.name)}${par.invDate ? ', invoiced ' + esc(day(ymdMs(par.invDate))) : ''}): this goes out as its own invoice.</p>` : ''}
     <div class="grid">${F('Client', o.client)}${F('Job code', o.jobCode)}${F('Job type', o.jobType)}${F('Billing terms', o.terms)}${F('Site address', addr)}${F('Created', o.created ? day(ymdMs(o.created)) : '')}
       ${F('Billing status', o.bill || 'Not invoiced')}${F('Invoice date', o.invDate ? day(ymdMs(o.invDate)) : '')}${F('Sent to crew', o.disp && o.disp.eid ? (ev ? ev.name : '') + ' · ' + day(o.disp.at) : '')}</div>
-    <h2>Work / description</h2><div class="box">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>
-    ${o.notes ? `<h2>Notes</h2><div class="box">${esc(o.notes)}</div>` : ''}
+    <h2>Work / description</h2><p class="desc">${esc(o.desc || '') || '<span class="muted">No description</span>'}</p>
+    ${o.notes ? `<p class="note"><span>Notes</span>${esc(o.notes)}</p>` : ''}
     <h2>Crew visits ${vs.length ? `(${done.length} done)` : ''}</h2>
     ${vs.length ? `<table><thead><tr><th>Date</th><th>Start – end</th><th class="n">Min</th><th>Crew</th><th>Ice melt</th><th>Field ticket</th></tr></thead><tbody>
       ${vs.map(v => `<tr class="${v.status === 'done' ? '' : 'bad'}"><td>${esc(day(v.startMs))}</td><td>${esc(tm(v.startMs))}${v.endMs ? ' – ' + esc(tm(v.endMs)) : ' (not finished)'}</td><td class="n">${v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : ''}</td>
@@ -369,7 +370,7 @@ async function jobSheet(o) {
       : `<p class="muted">No crew visits recorded in HL for this job${o.disp && o.disp.eid ? '' : ' (it wasn’t sent to a crew through Dispatch)'}. Check the description, notes and any paper tickets.</p>`}
     ${kids.length ? `<h2>Corrections</h2><table><tbody>${kids.map(k => `<tr><td class="corr">#${esc(String((k.corr || {}).n || ''))} ${k.corr && k.corr.credit ? 'Credit' : 'Correction'}</td><td>${esc(k.desc || '')}</td><td>${esc(k.status || '')}${k.bill ? ' · ' + esc(k.bill) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
     ${(o.log || []).length ? `<h2>History</h2><table><tbody>${o.log.slice(-12).map(l => `<tr><td style="width:140px">${esc(new Date(l.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</td><td style="width:120px">${esc(pn(l.by))}</td><td>${esc([l.status, l.bill, l.note].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table>` : ''}
-    <div class="sig"><div>QuickBooks invoice #</div><div>Invoiced by / date</div><div>Checked by</div></div></body></html>`;
+    </body></html>`;
   w.document.open(); w.document.write(html); w.document.close();
 }
 
