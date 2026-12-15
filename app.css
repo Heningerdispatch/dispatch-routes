@@ -1076,3 +1076,40 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .obackbar { margin: 8px 0 4px }
 .obackbar .btn { font-weight: 700 }
 @media (max-width: 760px) { .pevlist .pevbtn .btn { min-height: 36px; padding: 5px 12px; font-size: .95rem } .pevlist .pev { row-gap: 6px; padding: 8px 10px } .pevhow:empty { display: none } }
+
+/* Sales & Invoicing: grouped tab bar */
+.cvtabs { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: flex-end; border-bottom: 2px solid var(--line); margin-bottom: 12px; padding-bottom: 0 }
+.cvg { display: flex; flex-direction: column; gap: 2px }
+.cvgl { font-size: .7rem; font-weight: 800; letter-spacing: .07em; text-transform: uppercase; color: var(--muted); padding-left: 4px }
+.cvgb { display: flex; gap: 2px; flex-wrap: wrap }
+.cvt { border: 0; background: none; color: var(--fg); font-weight: 700; font-size: .95rem; padding: 8px 10px 9px; border-bottom: 3px solid transparent; margin-bottom: -2px; border-radius: 6px 6px 0 0; cursor: pointer; white-space: nowrap }
+.cvt:hover { background: color-mix(in srgb, var(--line) 35%, transparent) }
+.cvt.on { color: #1d5fa8; border-bottom-color: #1d5fa8; background: color-mix(in srgb, #1d5fa8 8%, transparent) }
+.cvt i { font-style: normal; font-weight: 700; font-size: .78rem; color: var(--muted); background: color-mix(in srgb, var(--line) 55%, var(--panel)); border-radius: 999px; padding: 1px 7px; margin-left: 3px }
+.cvt.on i { color: #1d5fa8; background: color-mix(in srgb, #1d5fa8 14%, var(--panel)) }
+@media (max-width: 700px) { .cvtabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; gap: 4px 12px } .cvgb { flex-wrap: nowrap } }
+.otabs[hidden] { display: none !important }
+
+/* Jobs list: compact, fits the screen */
+table.ootidy { table-layout: auto; width: 100% }
+table.ootidy td { vertical-align: top; padding-top: 10px; padding-bottom: 10px }
+table.ootidy .oo-site { min-width: 170px; max-width: 240px } table.ootidy .oo-site .link { text-align: left; padding: 0 }
+table.ootidy .oo-desc { width: 100%; min-width: 220px }
+.oocode { font-weight: 700; color: var(--fg); background: color-mix(in srgb, var(--line) 50%, var(--panel)); border-radius: 5px; padding: 0 5px }
+.oo-type { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 3px } .oo-type .tag { margin-left: 0 }
+.ootype, .ooterm { font-size: .78rem; font-weight: 700; border-radius: 999px; padding: 2px 8px; background: color-mix(in srgb, #1d5fa8 10%, var(--panel)); color: #1d5fa8 }
+.ooterm { background: color-mix(in srgb, var(--line) 50%, var(--panel)); color: var(--fg) }
+.oo-dtext { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.35 }
+.oo-note { font-size: .82rem; color: var(--muted); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 520px }
+table.ootidy .oo-st { min-width: 170px } table.ootidy .oo-st select { width: 100%; max-width: 200px }
+table.ootidy .oo-cr { white-space: nowrap }
+@media (max-width: 760px) {
+  table.ootidy thead { display: none } table.ootidy, table.ootidy tbody, table.ootidy tr, table.ootidy td { display: block; width: 100%; max-width: none; min-width: 0 }
+  table.ootidy tr { border-bottom: 1px solid var(--line); padding: 6px 0 } table.ootidy td { border: 0; padding: 3px 4px }
+  table.ootidy .oo-st { display: flex; gap: 6px } table.ootidy .oo-st select { margin-top: 0 !important } table.ootidy .oo-cr { display: none }
+}
+.implist { max-height: 40vh; overflow: auto; border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px }
+.impr { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; border-bottom: 1px solid var(--line); font-size: .92rem } .impr:last-child { border-bottom: 0 }
+.impr input { margin-top: 3px }
+.oocode { white-space: nowrap }
+.oo-corr { font-size: .8rem; font-weight: 800; color: #8a4b00; margin-bottom: 2px }
