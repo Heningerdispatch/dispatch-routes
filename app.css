@@ -1049,3 +1049,12 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .vcdet div { display: flex; flex-direction: column } .vcdet span { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 700 }
 @media print { .vcrow { break-inside: avoid } .vcgrp { break-inside: auto } }
 @media (max-width: 600px) { .vcdet { grid-template-columns: 1fr 1fr; padding: 4px 12px 12px 14px; gap: 6px 12px } .vchead { padding: 10px 12px } .vcprog i { width: 80px } .vcprog { min-width: 80px } }
+/* Notices: one line, tap to open */
+.ntcard .ntc { padding: 0 } .ntcard .ntc > *:not(summary) { margin-left: 12px; margin-right: 12px } .ntcard .ntc[open] { padding-bottom: 10px }
+.ntcard .ntsum { list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; min-height: 44px } .ntcard .ntsum::-webkit-details-marker { display: none }
+.ntcard .ntline { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ntcard .ntsnip { color: var(--muted) } .ntcard .ntc[open] .ntsnip { display: none }
+.ntcard .ntwhen { flex: none; font-size: .82rem; color: var(--muted) }
+.ntcard .ntchev { flex: none; color: var(--muted); transition: transform .15s } .ntcard .ntc[open] .ntchev { transform: rotate(180deg) }
+.ntcard .ntc[open] .ntline { white-space: normal }
+@media (max-width: 600px) { .ntcard .ntwhen { display: none } }
