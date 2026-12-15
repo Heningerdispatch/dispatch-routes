@@ -1011,3 +1011,41 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .ntwho { display: flex; gap: 6px; margin-bottom: 8px }
 .ntwho button { flex: 1; padding: 10px; border-radius: 8px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font-weight: 700; font-size: 1rem; cursor: pointer }
 .ntwho button[aria-pressed="true"] { background: #1d5fa8; border-color: #1d5fa8; color: #fff }
+
+/* Past events as cards */
+.pevlist { display: flex; flex-direction: column; gap: 8px }
+.pevday { font-size: .78rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); margin: 8px 2px 0 }
+.pev { display: flex; gap: 12px; align-items: flex-start; border: 1px solid var(--line); border-left: 4px solid #1d5fa8; border-radius: 10px; padding: 10px 12px; background: var(--panel) }
+.pev.k-touch { border-left-color: #b8862b } .pev.k-quick { border-left-color: #6b4fbb } .pev.run { border-left-color: #2e8b57; background: color-mix(in srgb, #2e8b57 5%, var(--panel)) }
+.pevic { font-size: 1.4rem; line-height: 1; padding-top: 2px }
+.pevb { flex: 1; min-width: 0 }
+.pevt { display: flex; gap: 8px; align-items: center; flex-wrap: wrap } .pevt b { font-size: 1.02rem }
+.pevbtn { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px }
+@media (min-width: 900px) { .pevlist { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); } .pevday { grid-column: 1 / -1 } }
+
+/* Report: cards view for visit reports */
+.rpview { display: inline-flex; gap: 0; margin: 10px 0 4px; border: 1.5px solid var(--line); border-radius: 9px; overflow: hidden }
+.rpview button { padding: 8px 14px; border: 0; background: var(--panel); color: var(--fg); font-weight: 700; cursor: pointer }
+.rpview button[aria-pressed="true"] { background: #1d5fa8; color: #fff }
+.vctiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 10px 0 }
+.vct { border: 1px solid var(--line); border-left: 5px solid #2e8b57; border-radius: 10px; padding: 8px 12px; background: var(--panel) }
+.vct b { display: block; font-size: 1.6rem; line-height: 1.1 } .vct span { font-size: .85rem; color: var(--muted); font-weight: 600 }
+.vct.miss { border-left-color: #c0392b } .vct.miss b { color: #c0392b } .vct.skip { border-left-color: #8a8f98 } .vct.open { border-left-color: #d08a1a }
+.vcgrp { border: 1px solid var(--line); border-radius: 12px; margin: 12px 0; overflow: hidden; background: var(--panel) }
+.vchead { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 14px; background: color-mix(in srgb, var(--line) 35%, var(--panel)); border-bottom: 1px solid var(--line) }
+.vchead b { font-size: 1.05rem }
+.vcprog { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; min-width: 110px; font-size: .85rem; font-weight: 700 }
+.vcprog i { display: block; width: 110px; height: 8px; border-radius: 6px; background: color-mix(in srgb, #c0392b 25%, var(--panel)); overflow: hidden }
+.vcprog u { display: block; height: 100%; background: #2e8b57; text-decoration: none }
+.vcrow { border-top: 1px solid var(--line); border-left: 5px solid #2e8b57 } .vcrow:first-of-type { border-top: 0 }
+.vcrow.miss { border-left-color: #c0392b; background: color-mix(in srgb, #c0392b 7%, var(--panel)) } .vcrow.skip { border-left-color: #8a8f98; background: color-mix(in srgb, #8a8f98 7%, var(--panel)) } .vcrow.open { border-left-color: #d08a1a }
+.vcrow > summary { list-style: none; display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; cursor: pointer } .vcrow > summary::-webkit-details-marker { display: none }
+.vcn { flex: none; width: 26px; height: 26px; border-radius: 50%; background: color-mix(in srgb, var(--line) 60%, var(--panel)); display: grid; place-items: center; font-size: .8rem; font-weight: 800 }
+.vcb { flex: 1; min-width: 0 } .vcl1 { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; flex-wrap: wrap } .vcl2 { display: block; font-size: .85rem; color: var(--muted); margin-top: 2px }
+.vcl2 em { color: #a3561a; font-style: normal; font-weight: 600 }
+.vcst { font-size: .8rem; font-weight: 800; white-space: nowrap; color: #2e8b57 } .miss .vcst { color: #c0392b } .skip .vcst { color: #6b7079 } .open .vcst { color: #b8740f }
+.vctk { flex: none; font-size: .85rem }
+.vcdet { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 6px 16px; padding: 4px 14px 12px 48px; font-size: .88rem }
+.vcdet div { display: flex; flex-direction: column } .vcdet span { color: var(--muted); font-size: .76rem; text-transform: uppercase; letter-spacing: .04em; font-weight: 700 }
+@media print { .vcrow { break-inside: avoid } .vcgrp { break-inside: auto } }
+@media (max-width: 600px) { .vcdet { grid-template-columns: 1fr 1fr; padding: 4px 12px 12px 14px; gap: 6px 12px } .vchead { padding: 10px 12px } .vcprog i { width: 80px } .vcprog { min-width: 80px } }

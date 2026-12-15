@@ -1178,9 +1178,7 @@ function events(p) {
     ${pick === 'quick' ? `<div class="row noprint" style="justify-content:flex-end;margin:4px 0 -6px"><button class="btn sm" type="button" data-dclose>✕ Close</button></div>${quickJobCard()}` : `<div hidden>${quickJobCard()}</div>`}
     <details class="card dgrp" id="pastEv" ${S.pastOpen ? 'open' : ''} style="margin-top:14px"><summary><b>Past events</b> <span class="small muted">· last ${Math.min(10, S.events.length)}${S.events.length > 10 ? ', search for older' : ''}</span></summary>
     <input id="pastQ" type="search" placeholder="🔍 Search past events by name or date" value="${esc(S.pastQ || '')}" style="margin:8px 0">
-    <div class="tscroll"><table class="t"><thead><tr><th>Name</th><th>Started</th><th>Ended</th><th>Routes</th><th></th></tr></thead><tbody>
-    ${(q => S.events.filter(e => !q || (e.name + ' ' + dayTime(e.startMs)).toLowerCase().includes(q)).slice(0, q ? 60 : 10))((S.pastQ || '').toLowerCase().trim()).map(e => `<tr><td>${esc(e.name)}</td><td>${esc(dayTime(e.startMs))}</td><td>${e.active === true ? '<b>Running</b>' : esc(dayTime(e.endMs))}</td><td>${evRoutes(e).length}</td>
-      <td><button class="link" data-view="${e.id}" type="button">View</button> · <button class="link" data-rep="${e.id}" type="button">Report</button>${canDeleteEvents() ? ` · <button class="link" data-editev="${e.id}" type="button">Edit</button>` : ''}${canDeleteEvents() && e.active !== true ? ` · <button class="link" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">None yet</td></tr>'}</tbody></table></div></details>${ctSwitchHTML()}`;
+    ${pastEventsHTML()}</details>${ctSwitchHTML()}`;
   wireOoSetup(p);
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; $$('[data-gcount]', p).forEach(t => { const n = $$(`input[data-plan="${t.dataset.gcount}"]:checked`, p).length; t.hidden = !n; t.textContent = n + ' picked'; }); });
   const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
@@ -2276,7 +2274,7 @@ async function rpEvent() {
       for (const v of mine) rows.push(vRow(v, ev, r, st, st.site, v.status === 'done' ? svcFor(v.siteId, ev.id, r, L.month(v.startMs)) : []));
     }
   }
-  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && /^Skipped/.test(x.c[20])).length;
+  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && /Skipped/.test(x.c[21])).length;
   return { title: ev.name + (RP.routeId ? ' · ' + ((routeById(RP.routeId) || {}).label || '') : ''), file: ev.name,
     notes: [`Started ${dayTime(ev.startMs)}${ev.endMs ? ' · ended ' + dayTime(ev.endMs) : ' · still running'}${ev.snowCm != null ? ` · ${ev.snowCm} cm snowfall` : ''}`,
       `${done} completed visits · ${missed} sites not done${skipped ? ` · ${skipped} skipped` : ''}`, wxLine(vs)], cols: VCOLS, rows };
@@ -2834,8 +2832,10 @@ function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
   const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
   const barHTML = mx ? `<div class="rpbars"><div class="small muted">${esc(o.bars.title)}</div>${o.bars.items.map(([l, v]) => `<div class="rpbar"><span>${esc(l)}</span><i style="width:${Math.max(2, v / mx * 100)}%"></i><b>${esc(o.bars.fmt(v))}</b></div>`).join('')}</div>` : '';
+  const cards = o.cols === VCOLS && o.rows.length && lsGet('rp-view', 'cards') === 'cards';
   return `<h2>${esc(o.title)}</h2>${(o.notes || []).filter(Boolean).map(n => `<p class="muted" style="margin:2px 0">${esc(n)}</p>`).join('')}${barHTML}
-    ${o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
+    ${o.cols === VCOLS && o.rows.length ? `<div class="rpview noprint"><button type="button" data-rpview="cards" aria-pressed="${cards}">▦ Cards</button><button type="button" data-rpview="table" aria-pressed="${!cards}">☰ Full table</button></div>` : ''}
+    ${cards ? visitCardsHTML(o.rows) : o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
     ${o.rows.map(r => `<tr style="${r.bad ? 'background:var(--warn-bg)' : ''}${r.sub ? 'background:color-mix(in srgb, var(--line) 45%, transparent)' : ''}">${r.c.map(x => `<td>${cellHTML(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}" class="muted">Nothing found for these filters.</td></tr>`}</tbody></table></div>` : ''}${o.extra || ''}`;
 }
 function rpCSV(o) {
@@ -2866,6 +2866,7 @@ function reports(p, grp) {
   $$('[data-rpt]', p).forEach(b => b.onclick = () => { RP.type = b.dataset.rpt; lsSet('dr-rp-type', RP.type); RP.out = null; drawNow(); });
   $('#rpGo').onclick = rpRun;
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
+  $$('[data-rpview]', p).forEach(b => b.onclick = () => { lsSet('rp-view', b.dataset.rpview); drawNowForce(); });
   if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : RP.type === 'acards' && $('#acPrint') ? $('#acPrint').click() : window.print();
   if ($('#rtk')) $('#rtk').onclick = () => printChooser(RP.out.visits, RP.out.flhaPrint ? RP.out.title : 'Field tickets · ' + RP.out.title, RP.out.flhaPrint ? 'flha' : null);
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
@@ -3880,4 +3881,53 @@ function myCal(from, to) {
     onbFirstDays().filter(o => inR(o.date)).forEach(o => out.push({ date: o.date, title: `First day: ${pn2(o.pid)}`, src: 'hire', go: 'speople' })); }
   if (modOk('assets')) assetList().filter(a => a.active !== false).forEach(a => { [['insExp', 'insurance expires'], ['regExp', 'registration expires'], ['svcNext', 'service due']].forEach(([f, l]) => { const k = ymdK(a[f]); if (inR(k)) out.push({ date: k, title: `${a.unit}: ${l}`, src: 'fleet', go: 'fdash' }); }); });
   return out;
+}
+
+// Past events as cards: grouped by the day they started, with type, times, how long it ran, routes, and big View / Report buttons.
+function pastEventsHTML() {
+  const q = (S.pastQ || '').toLowerCase().trim(), list = S.events.filter(e => !q || (e.name + ' ' + dayTime(e.startMs)).toLowerCase().includes(q)).slice(0, q ? 60 : 10);
+  if (!list.length) return `<p class="muted">${q ? 'No events match.' : 'None yet'}</p>`;
+  const dk = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' });
+  const rel = ms => { const t = new Date(); t.setHours(0, 0, 0, 0); const d = new Date(ms); d.setHours(0, 0, 0, 0); const n = Math.round((t - d) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : dk(ms); };
+  const hm = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }).replace(/\./g, '').toUpperCase();
+  const dur = (a, b) => { const m = Math.max(0, Math.round((b - a) / 6e4)), h = Math.floor(m / 60); return h ? `${h}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`; };
+  const kind = e => e.touch ? ['🧹', 'Site checks', 'touch'] : e.quick ? ['⚡', 'Quick job', 'quick'] : e.checks ? ['🔍', 'Site checks', 'touch'] : ['❄️', 'Snow event', 'snow'];
+  let last = '', out = '';
+  for (const e of list) {
+    const g = rel(e.startMs); if (g !== last) { out += `<div class="pevday">${esc(g)}</div>`; last = g; }
+    const [ic, kl, kc] = kind(e), run = e.active === true, n = evRoutes(e).length, sameDay = !run && e.endMs && new Date(e.endMs).toDateString() === new Date(e.startMs).toDateString();
+    const when = run ? `Started ${esc(hm(e.startMs))} · <b>running ${esc(dur(e.startMs, Date.now()))}</b>` : `${esc(hm(e.startMs))} → ${e.endMs ? esc(sameDay ? hm(e.endMs) : new Date(e.endMs).toLocaleDateString('en-CA', { weekday: 'short' }) + ' ' + hm(e.endMs)) : '?'}${e.endMs ? ` · ${esc(dur(e.startMs, e.endMs))}` : ''}`;
+    out += `<div class="pev ${run ? 'run' : ''} k-${kc}"><div class="pevic">${ic}</div><div class="pevb">
+      <div class="pevt"><b>${esc(e.name)}</b>${run ? '<span class="tag green">● Running</span>' : ''}</div>
+      <div class="small muted">${esc(kl)} · ${when} · ${n} route${n === 1 ? '' : 's'}</div>
+      <div class="pevbtn"><button class="btn sm" data-view="${e.id}" type="button">🗺 View</button><button class="btn sm" data-rep="${e.id}" type="button">📊 Report</button>
+        ${canDeleteEvents() ? `<button class="link small" data-editev="${e.id}" type="button">✎ Edit</button>` : ''}${canDeleteEvents() && !run ? `<button class="link small" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</div></div></div>`;
+  }
+  return `<div class="pevlist">${out}</div>`;
+}
+
+// Visit reports (event, site, day…) as cards instead of a 23-column table: one card per route (or date / site), each site a row coloured by how it went.
+// Tap a site to see every detail that the full table has. The table is still one tap away, and Excel export / print are unchanged.
+function visitCardsHTML(rows) {
+  const st = r => r.bad ? ['miss', '🔴 Not done'] : !r.v && /Skipped/.test(r.c[21]) ? ['skip', '⏭ Skipped'] : r.v && r.v.status !== 'done' ? ['open', '● In progress'] : ['done', '✓ Done'];
+  const groups = []; let g = null;
+  const multiEv = new Set(rows.filter(r => !r.sub).map(r => r.c[1])).size > 1, hasSub = rows.some(r => r.sub);
+  for (const r of rows) {
+    if (r.sub) { g = { title: r.c[0] && r.c[0].t ? r.c[0].t : String(r.c[0]), sub: r.c[6] || '', rows: [] }; groups.push(g); continue; }
+    const key = hasSub ? null : multiEv ? `${r.c[0]} · ${r.c[1]}` : (r.c[2] || 'Visits');
+    if (!hasSub && (!g || g.title !== key)) { g = { title: key, rows: [] }; groups.push(g); }
+    if (!g) { g = { title: 'Visits', rows: [] }; groups.push(g); }
+    g.rows.push(r);
+  }
+  const all = rows.filter(r => !r.sub), n = k => all.filter(r => st(r)[0] === k).length;
+  const tiles = `<div class="vctiles"><div class="vct done"><b>${n('done')}</b><span>Done</span></div><div class="vct miss"><b>${n('miss')}</b><span>Not done</span></div>${n('skip') ? `<div class="vct skip"><b>${n('skip')}</b><span>Skipped</span></div>` : ''}${n('open') ? `<div class="vct open"><b>${n('open')}</b><span>In progress</span></div>` : ''}</div>`;
+  const detail = r => VCOLS.map((c, i) => [c, r.c[i]]).filter(([c, x]) => x !== '' && x != null && !['Event', 'Route', 'Site', '#'].includes(c)).map(([c, x]) => `<div><span>${esc(c)}</span><b>${cellHTML(x)}</b></div>`).join('');
+  const row = r => { const [k, lab] = st(r), v = r.v, crew = r.c[16], melt = r.c[18], flags = String(r.c[21] || '').replace(/(^|;\s*)NOT DONE/, '').replace(/(^|;\s*)Skipped:?\s*/, '$1').replace(/^;\s*/, '');
+    const when = v ? `${r.c[11]}${r.c[12] ? ' → ' + r.c[12] : ''}${r.c[13] !== '' ? ` · ${r.c[13]} min` : ''}` : '';
+    return `<details class="vcrow ${k}"><summary><span class="vcn">${esc(String(r.c[4] ?? ''))}</span><span class="vcb"><span class="vcl1"><b>${esc(r.c[5] && r.c[5].t ? r.c[5].t : String(r.c[5]))}</b><span class="vcst">${esc(lab)}</span></span>
+      <span class="vcl2">${[hasSub || multiEv ? esc(r.c[0]) : '', when && esc(when), crew && '👷 ' + esc(crew), melt && '🧂 ' + esc(melt), v && v.sanded ? '🚛 sanded' : '', flags && `<em>${esc(flags)}</em>`].filter(Boolean).join(' · ')}</span></span>
+      ${r.c[22] && r.c[22].vid ? `<span class="vctk">${cellHTML(r.c[22])}</span>` : ''}</summary><div class="vcdet">${detail(r)}</div></details>`; };
+  return tiles + groups.map(gr => { const d = gr.rows.filter(r => st(r)[0] === 'done' || st(r)[0] === 'skip').length, t = gr.rows.length, crews = [...new Set(gr.rows.flatMap(r => String(r.c[16] || '').split(', ').filter(Boolean)))];
+    return `<div class="vcgrp"><div class="vchead"><div><b>${esc(gr.title)}</b>${crews.length && !hasSub ? `<div class="small muted">👷 ${esc(crews.join(', '))}</div>` : gr.sub ? `<div class="small muted">${esc(gr.sub)}</div>` : ''}</div>
+      <div class="vcprog"><span>${d} of ${t}</span><i><u style="width:${t ? Math.round(d / t * 100) : 0}%"></u></i></div></div>${gr.rows.map(row).join('')}</div>`; }).join('');
 }
