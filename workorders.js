@@ -248,11 +248,11 @@ export function reportForm(unit) {
         if (st !== a.status) await CX.backend.update('assets/' + a.id, { status: st, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${wo.no}: ${st}` }] }).catch(() => {});   // crew can’t change a unit’s status; the shop does it from the work order
         rememberUnit(a.unit); try { localStorage.setItem(RR_WHO, JSON.stringify(notify)); } catch (e) {}
         const to = CX.people().filter(p => notify.includes(p.id)), phones = to.map(p => String(p.phone || '').replace(/[^0-9+]/g, '')).filter(Boolean);
-        if (!phones.length) { toast(`${wo.no} sent${to.length ? ` to ${to.map(p => p.name.split(' ')[0]).join(', ')}` : ' to the shop'}`); return equipBack(); }
+        if (!phones.length) return dlg(`${wo.no} sent`, `<p>It’s in the shop’s work orders${to.length ? ` and on ${esc(to.map(p => p.name.split(' ')[0]).join(', '))}’s My day` : ''}.</p>${tagNote(wo.no, a.unit)}`, [{ label: 'Done', run: () => equipBack() }]);
         const msg = `${where === 'field' ? '🚧 FIELD REPAIR' : '🏭 Shop repair'} ${wo.no} · Unit ${a.unit}${a.desc ? ' (' + a.desc + ')' : ''}\n${desc}\n${st}${where === 'field' && loc ? '\nLocation: ' + mapUrl(loc) : ''}\n– ${pn(me())}`;
         const ios = /iphone|ipad|mac/i.test(navigator.userAgent), href = ios ? `sms:/open?addresses=${phones.join(',')}&body=${encodeURIComponent(msg)}` : `sms:${phones.join(',')}?body=${encodeURIComponent(msg)}`;
         dlg(`${wo.no} sent`, `<p>It’s in the shop’s work orders${to.length ? ` and on ${esc(to.map(p => p.name.split(' ')[0]).join(', '))}’s My day` : ''}.</p><p><b>Text ${esc(to.filter(p => p.phone).map(p => p.name.split(' ')[0]).join(', '))} now?</b> It opens your messages with the details${where === 'field' && loc ? ' and the map pin' : ''} filled in.</p>
-          ${to.some(p => !p.phone) ? `<p class="small muted">No phone number on file for ${esc(to.filter(p => !p.phone).map(p => p.name.split(' ')[0]).join(', '))}.</p>` : ''}<a class="btn primary full" href="${esc(href)}" id="rpTxt">📱 Text them</a>`,
+          ${tagNote(wo.no, a.unit)}${to.some(p => !p.phone) ? `<p class="small muted">No phone number on file for ${esc(to.filter(p => !p.phone).map(p => p.name.split(' ')[0]).join(', '))}.</p>` : ''}<a class="btn primary full" href="${esc(href)}" id="rpTxt">📱 Text them</a>`,
           [{ label: 'Done', run: () => equipBack() }, ...(where === 'field' ? [{ label: '📍 Send my location again', run: () => sendPin(wo) }] : [])]);
         $('#rpTxt').addEventListener('click', () => setTimeout(() => equipBack(), 800));
       } catch (e) { toast(errText(e), 'bad'); }
@@ -345,6 +345,20 @@ function filtered() {
   const q = W.q.toLowerCase(), f = { open: isOpen, urgent: w => isOpen(w) && w.pri === 'urgent', parts: w => w.status === 'parts', done: w => w.status === 'done', mine: w => isOpen(w) && w.tech === me(), closed: w => w.status === 'closed', all: () => true }[W.filter] || isOpen;
   return W.wos.filter(f).filter(w => !W.acat || catOf(w.unit) === W.acat).filter(w => !q || [w.no, w.unit, w.title, w.desc, pn(w.by), pn(w.tech)].join(' ').toLowerCase().includes(q));
 }
+// Repair tag reminder: the crew member writes the WO number on a repair tag at the shop and hangs it on the unit.
+const tagNote = (no, unit) => `<div class="rrtag"><span>🏷️ Tag it</span><div>Write <b>${esc(no)}</b> on a repair tag at the shop and put it on <b>${esc(unit)}</b>.<div class="small">You can find this number anytime under <b>My repair requests</b> on Home.</div></div></div>`;
+
+// Crew: the repair requests I sent, newest first, with the WO number big enough to copy onto a tag.
+export function myRepairs() {
+  const list = W.wos.filter(w => w.by === me() && w.src === 'report').sort((a, b) => (b.at || 0) - (a.at || 0));
+  const d = dlg('🏷️ My repair requests', `<p class="small muted" style="margin:0 0 8px">Write the work order number on a repair tag at the shop and put the tag on the unit.</p>
+    <div class="polist">${list.map(w => { const a = assetById(w.assetId); return `<button type="button" class="poitem myrr" data-wo="${w.id}"><div class="myrrno">${esc(w.no)}</div>
+      <div class="myrrb"><b>Unit ${esc(w.unit || '')}</b>${a ? ` <span class="small muted">${esc(assetLabel(a))}</span>` : ''}<div class="small">${esc((w.desc || w.title || '').split('\n')[0].slice(0, 90))}</div>
+      <div class="small muted">${esc(day(w.at))} · ${w.where === 'field' ? 'Field repair' : 'Shop repair'}</div><div>${tag(WO_ST[w.status] || [w.status, 'grey'])}</div></div></button>`; }).join('') || '<p class="muted">You haven’t sent any repair requests yet.</p>'}</div>`, [{ label: 'Close' }]);
+  W.view = myRepairs;
+  $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+}
+
 export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
@@ -1253,7 +1267,7 @@ async function staticMap(loc, z = 16, W2 = 600, H2 = 380) {
   g.fillStyle = 'rgba(255,255,255,.85)'; g.fillRect(W2 - 150, H2 - 16, 150, 16); g.fillStyle = '#333'; g.font = '10px sans-serif'; g.fillText('© OpenStreetMap contributors', W2 - 146, H2 - 5);
   return cv.toDataURL('image/jpeg', .85);
 }
-// The report: one page per request, photos included, with room for the shop to write on and the work order number on top.
+// The report: one page per request, photos included, work order number on top. Shop notes and sign-off go on the work order itself.
 export async function printRepairRequest(w) {
   const win = docWin(`${w.no} repair request`); if (win) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
   const ps = w.nPhotos ? await Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))) : [];
@@ -1270,8 +1284,6 @@ export async function printRepairRequest(w) {
     ${w.where === 'field' ? `<h2>Location (GPS)</h2>${w.loc ? `<div class="rrloc">${mapImg ? `<img src="${mapImg}" alt="Map">` : ''}<div><b>${esc(w.loc.lat.toFixed(6))}, ${esc(w.loc.lon.toFixed(6))}</b>${w.loc.acc ? `<div class="muted">within ${esc(w.loc.acc)} m</div>` : ''}${w.locAt ? `<div class="muted">pin sent ${esc(new Date(w.locAt).toLocaleString('en-CA', { weekday: 'short', hour: 'numeric', minute: '2-digit' }))}</div>` : `<div class="muted">pin sent with the request</div>`}<div style="margin-top:4px"><a href="${esc(mapUrl(w.loc))}">${esc(mapUrl(w.loc))}</a></div></div></div>` : '<p class="muted">No location was sent with this request.</p>'}` : ''}
     <h2>What’s wrong</h2><p class="pre" style="margin:4px 0;font-size:12px">${esc(w.desc || w.title || '')}</p>
     ${imgs.length ? `<h2>Photos (${imgs.length})</h2><div class="rrph">${imgs.map((p, i) => `<figure><img src="${p.img}" alt="Photo ${i + 1}"><figcaption>Photo ${i + 1}</figcaption></figure>`).join('')}</div>` : '<h2>Photos</h2><p class="muted">No photos were sent with this request.</p>'}
-    <h2>Shop notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
-    + formTable([['Received by', ''], ['Date', ''], ['Assigned to', ''], ['Back in service', '']])
-    + `<style>.rrloc{display:flex;gap:12px;align-items:flex-start;margin:6px 0;font-size:12px}.rrloc img{width:300px;height:190px;object-fit:cover;border:1px solid #c9d3cb;border-radius:4px}.rrloc a{color:#1d5fa8;word-break:break-all}.rrph{display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, imgs.length))},1fr);gap:8px;margin:6px 0}.rrph figure{margin:0;border:1px solid #c9d3cb;border-radius:4px;padding:4px;break-inside:avoid}.rrph img{width:100%;max-height:${imgs.length > 1 ? 230 : 380}px;object-fit:contain;display:block}.rrph figcaption{font-size:10px;color:#5b6a77;text-align:center;margin-top:2px}</style>`;
+    <style>.rrloc{display:flex;gap:12px;align-items:flex-start;margin:6px 0;font-size:12px}.rrloc img{width:300px;height:190px;object-fit:cover;border:1px solid #c9d3cb;border-radius:4px}.rrloc a{color:#1d5fa8;word-break:break-all}.rrph{display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, imgs.length))},1fr);gap:8px;margin:6px 0}.rrph figure{margin:0;border:1px solid #c9d3cb;border-radius:4px;padding:4px;break-inside:avoid}.rrph img{width:100%;max-height:${imgs.length > 1 ? 230 : 380}px;object-fit:contain;display:block}.rrph figcaption{font-size:10px;color:#5b6a77;text-align:center;margin-top:2px}</style>`;
   printDoc(`${w.no} repair request`, `<section class="pg">${html}</section>`, { win });
 }

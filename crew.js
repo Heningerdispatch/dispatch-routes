@@ -22,7 +22,7 @@ import { startPO, crewPOs, poBadge, poBackHTML, wirePoBack } from './purchasing.
 import { myPinHTML, wireMyPin } from './workorders.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
-import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, stopFlow, openTimeItem, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp } from './workorders.js';
+import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, stopFlow, openTimeItem, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp, myRepairs } from './workorders.js';
 
 const app = $('#app');
 const S = { user: null, ident: null, event: null, active: [], routes: [], people: [], sites: {}, visits: [], visitsMeta: {}, route: null, crew: null, unsubs: [] };
@@ -461,7 +461,7 @@ const meltAmt = (amt, unit) => unit === 'bins' ? `${qtr(amt)} bin${amt > 1 ? 's'
 function meltHTML(vid) {
   const md = meltDraft(vid), amt = md.unit === 'bags' && md.amt != null ? +md.amt : null;
   return `<div class="meltrib"><span>🧂 Ice melt</span>${amt ? `<b>${esc(meltAmt(amt, 'bags'))} used</b>` : '<em>none yet</em>'}</div>
-    <label>Ice melt applied <span class="muted small">(by hand or spreader, in bags)</span></label>
+    <label>Ice melt applied</label>
     <div class="mq">${[[0.25, '¼'], [0.5, '½'], [0.75, '¾'], [1, 'Full']].map(([v, l]) => `<button type="button" data-mv="${v}" class="${amt === v ? 'on' : ''}">${l} bag</button>`).join('')}</div>
     <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, 'bags')) : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
     ${amt ? '<button type="button" class="link small" data-mclr>Clear (no ice melt)</button>' : ''}`;
@@ -602,7 +602,7 @@ function homeAct(k) {
   if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());
-  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
+  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'myrr') return myRepairs(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'where') return crewBoard();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }

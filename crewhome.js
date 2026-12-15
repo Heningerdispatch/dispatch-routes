@@ -44,6 +44,7 @@ export function showHome(el) {
     ${group('Equipment', [
       c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : '',
       c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : '',
+      c.eq ? tile('myrr', '🏷️', 'My repair requests', 'WO numbers for repair tags') : '',
       c.shop ? tile('minsp', '🔍', 'Maintenance inspections', 'Check a unit over') : '',
       c.shop ? tile('wo', '🔧', 'Work orders', 'The shop’s list') : '',
       c.po ? tile('po', '🧾', 'Purchase orders', 'Request and receive') : ''])}
