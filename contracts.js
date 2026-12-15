@@ -276,6 +276,7 @@ function oneOffView(el) {
   $('#ooImp', el).onchange = () => { const f = $('#ooImp', el).files[0]; $('#ooImp', el).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
   $('#ooNew', el).onclick = () => editOneOff(null);
   $$('[data-oo]', el).forEach(b => b.onclick = () => editOneOff(O.list.find(o => o.id === b.dataset.oo)));
+  $$('[data-oosh]', el).forEach(b => b.onclick = () => { const o = O.list.find(x => x.id === b.dataset.oosh); if (o) jobSheet(o); });
   const back = (sel, o, k) => { sel.value = o[k] || ''; };
   $$('[data-ooe]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.id); if (!o) return; const k = x.dataset.ooe;
     if (await ooSet(o, k, x.value)) { if (x.tagName === 'SELECT' && (k === 'jobType' || k === 'terms')) x.classList.remove('st-amber'); const old = x.querySelector('option[value=""]'); if (x.tagName === 'SELECT' && old && x.value) old.remove(); if (k === 'jobType') { const bad = [...x.options].find(op => op.textContent.startsWith('⚠')); if (bad && x.value !== bad.value) bad.remove(); } }
@@ -322,11 +323,56 @@ function ooRowsTidy(L) {
     <td class="oo-desc"><div class="oo-type">${o.jobType ? `<span class="${bt ? 'tag amber' : 'ootype'}">${esc(o.jobType)}</span>` : '<span class="tag amber">No job type</span>'} <span class="${bterm ? 'tag amber' : 'ooterm'}">${esc(o.terms || 'No billing terms')}</span></div>
       ${o.parent ? `<div class="oo-corr">🧾 ${o.corr && o.corr.credit ? 'Credit' : 'Correction'} to an invoiced job</div>` : ''}${O.list.some(x => x.parent === o.id) ? `<div class="oo-corr">🧾 Has ${O.list.filter(x => x.parent === o.id).length} correction${O.list.filter(x => x.parent === o.id).length > 1 ? 's' : ''}</div>` : ''}<div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
     <td class="oo-st"><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status" ${o.bill && !jody() ? 'disabled' : ''}>${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}
-      <select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status" style="margin-top:4px" ${o.bill && !jody() ? 'disabled' : ''}><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? `<div class="small muted">Invoiced ${esc(day(ymdMs(o.invDate)))}</div>` : ''}</td>
+      ${ooReady(o) || o.bill ? `<button class="btn sm oosheet" type="button" data-oosh="${esc(o.id)}">🖨 Job sheet</button>` : ''}<select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status" style="margin-top:4px" ${o.bill && !jody() ? 'disabled' : ''}><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? `<div class="small muted">Invoiced ${esc(day(ymdMs(o.invDate)))}</div>` : ''}</td>
     <td class="small muted oo-cr">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`; }).join('')
     || '<tr><td colspan="4" class="muted">No jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
 }
 const jody = () => !!(CX.isJody && CX.isJody());
+// 🖨 Job sheet for invoicing: everything Dianna needs on one printed page: client, site, job code, terms, the work, every crew visit
+// (date, times, crew, minutes, ice melt, field ticket #), corrections, and the job's history. Lines to write the invoice # and initials.
+async function jobSheet(o) {
+  const w = docWin('Job sheet'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.open(); w.document.write('<p style="font:14px sans-serif;padding:20px">Loading…</p>'); w.document.close();
+  let vs = [];
+  try { if (o.disp && o.disp.eid) { const a = (o.disp.at || Date.now()) - 2 * 864e5, b = Date.now() + 864e5; vs = (await CX.loadVisits(a, b)).filter(v => v.eventId === o.disp.eid && (!o.siteId || v.siteId === o.siteId)).sort((x, y) => x.startMs - y.startMs); } } catch (e) {}
+  const st = o.siteId && CX.sites()[o.siteId], addr = o.addr || (st ? siteAddr(st) : ''), pn = id => (CX.pname ? CX.pname(id) : id) || '';
+  const tm = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }).replace(/\./g, '').toUpperCase();
+  const done = vs.filter(v => v.status === 'done'), mins = done.reduce((a, v) => a + (v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : 0), 0);
+  const manHrs = done.reduce((a, v) => a + (v.endMs ? (v.endMs - v.startMs) / 36e5 * Math.max(1, (v.crew || [v.startBy]).length) : 0), 0);
+  const ev = o.disp && o.disp.eid && CX.eventById ? CX.eventById(o.disp.eid) : null;
+  const kids = O.list.filter(x => x.parent === o.id), par = o.parent && O.list.find(x => x.id === o.parent);
+  const logo = new URL('logo.png', location.href).href, F = (l, v) => v ? `<div class="f"><span>${esc(l)}</span><b>${esc(v)}</b></div>` : '';
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Job sheet · ${esc(o.name)}</title><style>
+    @page { size: letter; margin: 0.5in } * { box-sizing: border-box } body { font: 11px/1.4 "Segoe UI", -apple-system, Arial, sans-serif; color: #1a1a1a; margin: 0 }
+    header { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid #1f3b2d; padding-bottom: 8px; margin-bottom: 12px } header img { height: 46px } header .t { flex: 1 }
+    h1 { font-size: 18px; margin: 0; color: #1f3b2d } .s { color: #555; font-size: 10.5px } .st { font-weight: 800; color: #9a5f00; border: 1.5px solid #d08a1a; border-radius: 6px; padding: 3px 8px; font-size: 11px }
+    h2 { font-size: 12px; margin: 14px 0 5px; padding: 4px 8px; background: #1f3b2d; color: #fff; border-radius: 4px }
+    .grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px 16px } .f span { display: block; font-size: 9px; text-transform: uppercase; letter-spacing: .4px; color: #666; font-weight: 700 } .f b { font-size: 11.5px }
+    .box { border: 1px solid #cfd8d1; border-radius: 6px; padding: 8px 10px; white-space: pre-wrap } .muted { color: #666 }
+    table { width: 100%; border-collapse: collapse } th { background: #eef3ef; color: #1f3b2d; font-size: 9px; text-transform: uppercase; text-align: left; padding: 4px 6px; border-bottom: 1.5px solid #1f3b2d }
+    td { padding: 5px 6px; border-bottom: 1px solid #d5dcd6; vertical-align: top } .n { text-align: right; white-space: nowrap } tr { page-break-inside: avoid } .bad td { color: #a3261b }
+    .tot { display: flex; gap: 18px; justify-content: flex-end; margin-top: 6px; font-size: 11.5px } .sig { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 18px; margin-top: 22px }
+    .sig div { border-top: 1px solid #444; padding-top: 3px; font-size: 9.5px; color: #444 } .corr { color: #8a4b00; font-weight: 700 }
+    .bar { margin-bottom: 10px } .bar button { font: inherit; font-size: 12px; padding: 7px 16px; border-radius: 8px; border: 0; background: #1f5fa8; color: #fff; font-weight: 700; cursor: pointer } @media print { .bar { display: none } }
+  </style></head><body><div class="bar"><button onclick="print()">🖨 Print / Save as PDF</button></div>
+    <header><img src="${esc(logo)}" alt="Heninger Landscaping"><div class="t"><h1>Job sheet · ${esc(o.name)}</h1><div class="s">Heninger Landscaping · for invoicing · printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</div></div><span class="st">${esc(o.status || '')}</span></header>
+    ${par ? `<p class="corr">🧾 ${o.corr && o.corr.credit ? 'CREDIT' : 'Correction'} #${esc(String((o.corr || {}).n || ''))} to an invoiced job (${esc(par.desc || par.name)}${par.invDate ? ', invoiced ' + esc(day(ymdMs(par.invDate))) : ''}): this goes out as its own invoice.</p>` : ''}
+    <div class="grid">${F('Client', o.client)}${F('Job code', o.jobCode)}${F('Job type', o.jobType)}${F('Billing terms', o.terms)}${F('Site address', addr)}${F('Created', o.created ? day(ymdMs(o.created)) : '')}
+      ${F('Billing status', o.bill || 'Not invoiced')}${F('Invoice date', o.invDate ? day(ymdMs(o.invDate)) : '')}${F('Sent to crew', o.disp && o.disp.eid ? (ev ? ev.name : '') + ' · ' + day(o.disp.at) : '')}</div>
+    <h2>Work / description</h2><div class="box">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>
+    ${o.notes ? `<h2>Notes</h2><div class="box">${esc(o.notes)}</div>` : ''}
+    <h2>Crew visits ${vs.length ? `(${done.length} done)` : ''}</h2>
+    ${vs.length ? `<table><thead><tr><th>Date</th><th>Start – end</th><th class="n">Min</th><th>Crew</th><th>Ice melt</th><th>Field ticket</th></tr></thead><tbody>
+      ${vs.map(v => `<tr class="${v.status === 'done' ? '' : 'bad'}"><td>${esc(day(v.startMs))}</td><td>${esc(tm(v.startMs))}${v.endMs ? ' – ' + esc(tm(v.endMs)) : ' (not finished)'}</td><td class="n">${v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : ''}</td>
+        <td>${esc((v.crew || [v.startBy]).map(pn).join(', '))}</td><td>${esc(CX.meltText ? CX.meltText(v) || '' : '')}${v.sanded ? ' · sanded' : ''}</td><td>${v.status === 'done' && CX.ticketNo ? esc(CX.ticketNo(v)) : ''}</td></tr>`).join('')}</tbody></table>
+      <div class="tot"><span>On site: <b>${(mins / 60).toFixed(2)} hrs</b></span><span>Crew hours (on site × people): <b>${manHrs.toFixed(2)} hrs</b></span></div>`
+      : `<p class="muted">No crew visits recorded in HL for this job${o.disp && o.disp.eid ? '' : ' (it wasn’t sent to a crew through Dispatch)'}. Check the description, notes and any paper tickets.</p>`}
+    ${kids.length ? `<h2>Corrections</h2><table><tbody>${kids.map(k => `<tr><td class="corr">#${esc(String((k.corr || {}).n || ''))} ${k.corr && k.corr.credit ? 'Credit' : 'Correction'}</td><td>${esc(k.desc || '')}</td><td>${esc(k.status || '')}${k.bill ? ' · ' + esc(k.bill) : ''}</td></tr>`).join('')}</tbody></table>` : ''}
+    ${(o.log || []).length ? `<h2>History</h2><table><tbody>${o.log.slice(-12).map(l => `<tr><td style="width:140px">${esc(new Date(l.at).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))}</td><td style="width:120px">${esc(pn(l.by))}</td><td>${esc([l.status, l.bill, l.note].filter(Boolean).join(' · '))}</td></tr>`).join('')}</tbody></table>` : ''}
+    <div class="sig"><div>QuickBooks invoice #</div><div>Invoiced by / date</div><div>Checked by</div></div></body></html>`;
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
 // A job that's already been invoiced is locked. A fix goes out as its own new invoice: a correction job linked to the first one,
 // already marked Ready to Invoice, and a task on Dianna's My day (or whoever is picked) so she sends it.
 function correctionForm(o) {
@@ -377,6 +423,7 @@ function editOneOff(o, want) {
     ${o.src === 'tracker' ? '<p class="small muted">Came from the Job Tracker workbook.</p>' : ''}`,
     [...(!isNew && jody() ? [{ label: 'Delete', cls: 'danger', two: o.bill ? 'Already invoiced: tap again to delete anyway' : 'Tap again to delete this job', run: async dd => { try { await CX.backend.del('oneoffs/' + o.id); dd.close(); toast('Job deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
      ...(!isNew && o.bill ? [{ label: '🧾 Needs a correction', run: dd => { dd.close(); correctionForm(o); } }] : []),
+     ...(!isNew ? [{ label: '🖨 Job sheet', run: () => { jobSheet(o); } }] : []),
      { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
       const cl = $('#ooCl').value === NEW ? $('#ooClN').value.trim() : $('#ooCl').value.trim(); if (!cl) return toast('Pick the client, or add a new one', 'bad');
       const sv = $('#ooS').value, isNewSite = sv === NEW, code = $('#ooJ').value.trim().toUpperCase(), bill = $('#ooBi').value;

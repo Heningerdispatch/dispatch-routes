@@ -1113,3 +1113,4 @@ table.ootidy .oo-cr { white-space: nowrap }
 .impr input { margin-top: 3px }
 .oocode { white-space: nowrap }
 .oo-corr { font-size: .8rem; font-weight: 800; color: #8a4b00; margin-bottom: 2px }
+.oosheet { display: block; width: 100%; max-width: 200px; margin-top: 4px; font-weight: 700 } @media (max-width: 760px) { table.ootidy .oo-st { flex-wrap: wrap } .oosheet { order: 3; max-width: none } }
