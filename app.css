@@ -1058,3 +1058,21 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .ntcard .ntchev { flex: none; color: var(--muted); transition: transform .15s } .ntcard .ntc[open] .ntchev { transform: rotate(180deg) }
 .ntcard .ntc[open] .ntline { white-space: normal }
 @media (max-width: 600px) { .ntcard .ntwhen { display: none } }
+/* Past events: list rows (overrides the card layout) */
+.pevlist { display: block !important; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--panel) }
+.pevlist .pevday { margin: 0; padding: 8px 12px 6px; background: color-mix(in srgb, var(--line) 30%, var(--panel)); border-top: 1px solid var(--line) } .pevlist .pevday:first-child { border-top: 0 }
+.pevlist .pev { border: 0; border-top: 1px solid var(--line); border-left: 4px solid #1d5fa8; border-radius: 0; padding: 8px 12px; align-items: center; gap: 12px; background: var(--panel) }
+.pevlist .pevday + .pev { border-top: 1px solid var(--line) }
+.pevlist .pev.k-touch { border-left-color: #b8862b } .pevlist .pev.k-quick { border-left-color: #6b4fbb } .pevlist .pev.run { border-left-color: #2e8b57; background: color-mix(in srgb, #2e8b57 5%, var(--panel)) }
+.pevlist .pevic { font-size: 1.2rem; padding: 0 }
+.pevlist .pevb { flex: 1 1 260px }
+.pevcrew { font-size: .86rem; color: var(--fg); opacity: .8; margin-top: 1px }
+.pevhow { display: flex; gap: 6px; flex-wrap: wrap; justify-content: flex-end; flex: 0 1 auto }
+.pevst { font-size: .78rem; font-weight: 800; border-radius: 999px; padding: 3px 9px; white-space: nowrap; border: 1px solid transparent }
+.pevst.red { color: #b02a1e; background: color-mix(in srgb, #c0392b 12%, var(--panel)) } .pevst.amber { color: #9a5f00; background: color-mix(in srgb, #d08a1a 16%, var(--panel)) }
+.pevst.green { color: #1f7a45; background: color-mix(in srgb, #2e8b57 13%, var(--panel)) } .pevst.grey { color: var(--muted); background: color-mix(in srgb, var(--line) 50%, var(--panel)) }
+.pevlist .pevbtn { margin: 0; flex: none; flex-wrap: nowrap }
+@media (max-width: 760px) { .pevlist .pev { flex-wrap: wrap } .pevlist .pevb { flex: 1 1 calc(100% - 40px) } .pevhow { justify-content: flex-start; padding-left: 32px } .pevlist .pevbtn { padding-left: 32px; flex-wrap: wrap } }
+.obackbar { margin: 8px 0 4px }
+.obackbar .btn { font-weight: 700 }
+@media (max-width: 760px) { .pevlist .pevbtn .btn { min-height: 36px; padding: 5px 12px; font-size: .95rem } .pevlist .pev { row-gap: 6px; padding: 8px 10px } .pevhow:empty { display: none } }

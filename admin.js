@@ -177,9 +177,9 @@ function start() {
 const running = () => S.events.filter(e => e.active === true).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
 function ensureVisits(eid) {
   if (!eid || S.watchers[eid]) return;
-  S.watchers[eid] = backend.watchList('visits', [['eventId', '==', eid]], vs => { S.visitsBy[eid] = vs; if (S.tab === 'dash' || S.tab === 'reports' || S.tab === 'my') draw(); });
+  S.watchers[eid] = backend.watchList('visits', [['eventId', '==', eid]], vs => { S.visitsBy[eid] = vs; if (S.tab === 'dash' || S.tab === 'reports' || S.tab === 'my' || S.tab === 'events') draw(); });
   // Only real sign-ons: the person who tapped Start route is on the crew they signed on (someone who only opened the route isn't).
-  S.watchers[eid + '-crews'] = backend.watchList('crews', [['eventId', '==', eid]], cs => { S.crewsBy[eid] = Object.fromEntries(cs.filter(c => !c.by || (c.crew || []).includes(c.by)).map(c => [c.routeId, c])); if (S.tab === 'dash') draw(); });
+  S.watchers[eid + '-crews'] = backend.watchList('crews', [['eventId', '==', eid]], cs => { S.crewsBy[eid] = Object.fromEntries(cs.filter(c => !c.by || (c.crew || []).includes(c.by)).map(c => [c.routeId, c])); if (S.tab === 'dash' || S.tab === 'events') draw(); });
 }
 const visitsOf = eid => S.visitsBy[eid] || [];
 const pname = id => (S.people.find(p => p.id === id) || {}).name || id || '';
@@ -348,11 +348,12 @@ function drawNow() {
   const phone = isPhone(); if (S.ohome && S.tab !== S.ohomeTab) S.ohome = false;
   if (phone && S.ohome) return drawOfficeHome(mods, y);
   app.innerHTML = `<div class="oshell${phone ? ' ophone' : ''}"><nav class="oside noprint" aria-label="Modules">${mods.map(m => `<button type="button" data-mod="${m.k}" aria-current="${m.k === mod.k}"><span class="ic">${m.icon}</span><span>${esc(m.label)}</span>${m.tabs.map(([k]) => badge(baseTab(k))).join('')}</button>`).join('')}</nav>
-    <div class="omain">${phone ? `<div class="ohomebar noprint"><button class="btn sm" type="button" data-ohome>‹ Home</button><b>${mod.icon} ${esc(mod.label)}</b></div>` : ''}<nav class="otabs noprint" role="tablist"${phone && mod.tabs.length < 2 ? ' hidden' : ''}>${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? `<div class="banner warn noprint" style="margin:8px 0">👀 <b>${lvl(tabMod(S.tab)) === 'approve' ? 'Approve only.' : 'View only.'}</b> ${lvl(tabMod(S.tab)) === 'approve' ? 'You can see everything here and give your OK on timesheets, but not change hours, absences or settings.' : viewLvl(tabMod(S.tab)) ? 'You can see everything here, but not change it. Ask the Owner if you need to.' : 'You can look around this module, but nothing you change here will save yet.'}</div>` : ''}<div id="pane"></div></div></div>`;
+    <div class="omain">${phone ? `<div class="ohomebar noprint"><button class="btn sm" type="button" data-ohome>‹ Home</button><b>${mod.icon} ${esc(mod.label)}</b></div>` : ''}<nav class="otabs noprint" role="tablist"${phone && mod.tabs.length < 2 ? ' hidden' : ''}>${mod.tabs.map(([k, l]) => `<button role="tab" type="button" data-tab="${k}" aria-selected="${S.tab === k}">${esc(l)}${badge(k)}</button>`).join('')}</nav>${viewOnly() ? `<div class="banner warn noprint" style="margin:8px 0">👀 <b>${lvl(tabMod(S.tab)) === 'approve' ? 'Approve only.' : 'View only.'}</b> ${lvl(tabMod(S.tab)) === 'approve' ? 'You can see everything here and give your OK on timesheets, but not change hours, absences or settings.' : viewLvl(tabMod(S.tab)) ? 'You can see everything here, but not change it. Ask the Owner if you need to.' : 'You can look around this module, but nothing you change here will save yet.'}</div>` : ''}${S.backTo && S.backTo.tab !== S.tab ? `<div class="obackbar noprint"><button class="btn" type="button" data-oback>‹ Back to ${esc(S.backTo.label)}</button></div>` : ''}<div id="pane"></div></div></div>`;
   if (phone) { app.insertAdjacentHTML('beforeend', botBar(S.tab === 'msgs' ? 'msgs' : '')); wireBot(); }
   const oh = $('[data-ohome]'); if (oh) oh.onclick = () => { S.ohome = true; S.ohomeTab = S.tab; window.scrollTo(0, 0); drawNow(); };
-  $$('[data-mod]').forEach(b => b.onclick = () => { const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
-  $$('[data-tab]').forEach(b => b.onclick = () => { S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
+  const ob = $('[data-oback]'); if (ob) ob.onclick = () => { const bt = S.backTo; S.backTo = null; S.tab = bt.tab; lsSet('dr-admin-tab', S.tab); if (bt.view !== undefined) S.viewEventId = bt.view; drawNow(); setTimeout(() => window.scrollTo(0, bt.y || 0), 30); };
+  $$('[data-mod]').forEach(b => b.onclick = () => { S.backTo = null; const m = mods.find(x => x.k === b.dataset.mod); S.tab = m.tabs[0][0]; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
+  $$('[data-tab]').forEach(b => b.onclick = () => { S.backTo = null; S.tab = b.dataset.tab; lsSet('dr-admin-tab', S.tab); tabHome(baseTab(S.tab)); window.scrollTo(0, 0); drawNow(); });
   const selTab = $('[data-tab][aria-selected="true"]'); if (selTab && selTab.scrollIntoView && innerWidth < 600) selTab.scrollIntoView({ block: 'nearest', inline: 'nearest' });   // keep the open tab in view on a phone
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
@@ -1213,8 +1214,9 @@ function events(p) {
   $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-editev]', p).forEach(b => b.onclick = () => editEvent(b.dataset.editev));
   $$('[data-delev]', p).forEach(b => twoTap(b, 'Tap again to delete for good', () => deleteEvent(b.dataset.delev)));
-  $$('[data-view]', p).forEach(b => b.onclick = () => { S.viewEventId = b.dataset.view; ensureVisits(S.viewEventId); S.tab = 'dash'; drawNow(); });
-  $$('[data-rep]', p).forEach(b => b.onclick = () => { S.repEventId = b.dataset.rep; ensureVisits(S.repEventId); S.tab = 'reports'; drawNow(); });
+  const back = () => { S.backTo = { tab: 'events', label: 'Dispatch', y: window.scrollY, view: null }; S.pastOpen = true; };
+  $$('[data-view]', p).forEach(b => b.onclick = () => { back(); S.viewEventId = b.dataset.view; ensureVisits(S.viewEventId); S.tab = 'dash'; window.scrollTo(0, 0); drawNow(); });
+  $$('[data-rep]', p).forEach(b => b.onclick = () => { back(); S.repEventId = b.dataset.rep; ensureVisits(S.repEventId); S.tab = 'reports'; window.scrollTo(0, 0); drawNow(); });
 }
 
 /* Site checks go out on their own: during a snow event, after it, or with no snow event at all. Each run is its own event with its own report.
@@ -3883,25 +3885,34 @@ function myCal(from, to) {
   return out;
 }
 
-// Past events as cards: grouped by the day they started, with type, times, how long it ran, routes, and big View / Report buttons.
+// Past events as a list: icon + colour by type, the crew on it (so Art knows which one to open), how it went (missed / still open / all done), and View / Report.
 function pastEventsHTML() {
   const q = (S.pastQ || '').toLowerCase().trim(), list = S.events.filter(e => !q || (e.name + ' ' + dayTime(e.startMs)).toLowerCase().includes(q)).slice(0, q ? 60 : 10);
   if (!list.length) return `<p class="muted">${q ? 'No events match.' : 'None yet'}</p>`;
   const dk = ms => new Date(ms).toLocaleDateString('en-CA', { weekday: 'long', month: 'short', day: 'numeric' });
   const rel = ms => { const t = new Date(); t.setHours(0, 0, 0, 0); const d = new Date(ms); d.setHours(0, 0, 0, 0); const n = Math.round((t - d) / 864e5); return n === 0 ? 'Today' : n === 1 ? 'Yesterday' : dk(ms); };
-  const hm = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }).replace(/\./g, '').toUpperCase();
-  const dur = (a, b) => { const m = Math.max(0, Math.round((b - a) / 6e4)), h = Math.floor(m / 60); return h ? `${h}h${m % 60 ? ' ' + (m % 60) + 'm' : ''}` : `${m}m`; };
-  const kind = e => e.touch ? ['🧹', 'Site checks', 'touch'] : e.quick ? ['⚡', 'Quick job', 'quick'] : e.checks ? ['🔍', 'Site checks', 'touch'] : ['❄️', 'Snow event', 'snow'];
+  const kind = e => e.touch || e.checks ? ['🧹', 'touch'] : e.quick ? ['⚡', 'quick'] : ['❄️', 'snow'];
+  const how = e => { const vs = S.visitsBy[e.id]; if (!vs) return '<span class="pevst muted">…</span>';
+    let todo = 0, total = 0; const open = vs.filter(v => v.status !== 'done').length;
+    for (const r of evRoutes(e)) for (const st of evStops(e, r, S.sites)) { if (st.skip) continue; total++; if (!vs.some(v => v.routeId === r.id && v.siteId === st.siteId && v.status === 'done')) todo++; }
+    const run = e.active === true, bits = [];
+    if (open) bits.push(`<span class="pevst amber">● ${open} on site</span>`);
+    if (todo) bits.push(run ? `<span class="pevst grey">${todo} of ${total} left</span>` : `<span class="pevst red">🔴 ${todo} missed</span>`);
+    if (!todo && !open && total) bits.push('<span class="pevst green">✓ All done</span>');
+    return bits.join(''); };
+  const crewOfEv = e => { const ids = new Set(); for (const c of Object.values(S.crewsBy[e.id] || {})) (c.crew || []).forEach(id => ids.add(id)); for (const v of S.visitsBy[e.id] || []) (v.crew || [v.startBy]).forEach(id => id && ids.add(id));
+    return [...ids].map(pname).filter(Boolean).sort().join(', '); };
   let last = '', out = '';
   for (const e of list) {
+    ensureVisits(e.id);
     const g = rel(e.startMs); if (g !== last) { out += `<div class="pevday">${esc(g)}</div>`; last = g; }
-    const [ic, kl, kc] = kind(e), run = e.active === true, n = evRoutes(e).length, sameDay = !run && e.endMs && new Date(e.endMs).toDateString() === new Date(e.startMs).toDateString();
-    const when = run ? `Started ${esc(hm(e.startMs))} · <b>running ${esc(dur(e.startMs, Date.now()))}</b>` : `${esc(hm(e.startMs))} → ${e.endMs ? esc(sameDay ? hm(e.endMs) : new Date(e.endMs).toLocaleDateString('en-CA', { weekday: 'short' }) + ' ' + hm(e.endMs)) : '?'}${e.endMs ? ` · ${esc(dur(e.startMs, e.endMs))}` : ''}`;
+    const [ic, kc] = kind(e), run = e.active === true, crew = crewOfEv(e);
     out += `<div class="pev ${run ? 'run' : ''} k-${kc}"><div class="pevic">${ic}</div><div class="pevb">
       <div class="pevt"><b>${esc(e.name)}</b>${run ? '<span class="tag green">● Running</span>' : ''}</div>
-      <div class="small muted">${esc(kl)} · ${when} · ${n} route${n === 1 ? '' : 's'}</div>
+      <div class="pevcrew">${crew ? '👷 ' + esc(crew) : '<span class="muted">No crew signed on</span>'}</div></div>
+      <div class="pevhow">${how(e)}</div>
       <div class="pevbtn"><button class="btn sm" data-view="${e.id}" type="button">🗺 View</button><button class="btn sm" data-rep="${e.id}" type="button">📊 Report</button>
-        ${canDeleteEvents() ? `<button class="link small" data-editev="${e.id}" type="button">✎ Edit</button>` : ''}${canDeleteEvents() && !run ? `<button class="link small" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</div></div></div>`;
+        ${canDeleteEvents() ? `<button class="link small" data-editev="${e.id}" type="button">Edit</button>` : ''}${canDeleteEvents() && !run ? `<button class="link small" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</div></div>`;
   }
   return `<div class="pevlist">${out}</div>`;
 }
