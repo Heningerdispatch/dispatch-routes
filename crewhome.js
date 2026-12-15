@@ -42,6 +42,7 @@ export function showHome(el) {
       tile('where', '👥', 'Where’s everyone', r.running ? 'Every route, live' : 'No snow event running', r.running ? '' : ''),
       tile('addr', '📍', 'Address Book', 'Find a site, open the map')])}
     ${group('Equipment', [
+      Date.now() < new Date('2027-01-01T00:00:00-06:00').getTime() ? tile('gift', '🎁', 'Christmas gift run', '2 routes · tap to pick yours', 'hot') : '',
       c.mywo ? tile('mywo', '🔧', `My work orders (${c.mywo})`, 'Assigned to you: start your time', 'hot') : '',
       c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : '',
       c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : '',
