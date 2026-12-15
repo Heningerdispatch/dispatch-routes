@@ -1132,3 +1132,15 @@ table.ootidy .oo-cr { white-space: nowrap }
 .cvg:nth-child(2)::before { display: block } .cvtabs { flex-wrap: wrap }
 @media (min-width: 701px) and (max-width: 1400px) { .cvt { padding: 7px 11px; font-size: .95rem } }
 .cvtabs.wrapped .cvg + .cvg::before { display: none } .cvtabs.wrapped { row-gap: 6px }
+/* Report: done on another route (not a miss), done twice */
+.vcrow.else { border-left-color: #5b7fa6; background: color-mix(in srgb, #5b7fa6 7%, var(--panel)) } .else .vcst { color: #3f6690 }
+.vcrow.twice { border-left-color: #d08a1a } .twice .vcst { color: #b8740f }
+/* Crew: site already done on another route */
+.dupban { margin: 8px 0; padding: 10px 12px; border: 2px solid #5b7fa6; border-radius: 10px; background: color-mix(in srgb, #5b7fa6 10%, var(--panel)); color: var(--fg) }
+.dupban b { color: #2f5680 }
+li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
+/* Work order crew (team) */
+.woteam { margin: 6px 0 4px }
+.wotm { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; margin: 5px 0; background: var(--panel) }
+.wotm.me { border: 2px solid #1d5fa8; background: color-mix(in srgb, #1d5fa8 6%, var(--panel)) }
+.wotmn { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 3px }

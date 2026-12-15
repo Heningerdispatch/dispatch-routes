@@ -33,6 +33,13 @@ const canClose = () => isOwner(mePerson()) || canCheck() || groupId(mePerson()) 
 // Crew doing shop work (Mechanic group or a person's shop switch) fill in everything on a work order, but finishing it,
 // changing the unit's status, cancelling, closing and reopening stay with the Shop Foreman (and the office / owner).
 const isFore = () => canClose();
+// Who's working on a work order: w.team = [{ pid, scope }] set by the Shop Foreman (w.crewIds = their ids, so each person's crew app finds it).
+// Older work orders have just w.tech.
+export const teamOf = w => w.team && w.team.length ? w.team : w.tech ? [{ pid: w.tech, scope: '' }] : [];
+export const onTeam = (w, pid = me()) => teamOf(w).some(t => t.pid === pid);
+const teamData = team => ({ team, crewIds: team.map(t => t.pid), tech: team.length ? team[0].pid : null });
+// Assigned to me and still open: for the crew app home screen.
+export const myWOs = () => W.wos.filter(w => isOpen(w) && onTeam(w)).sort(woSort);
 // The work order's total: shop hours × the shop rate (kept on the work order when it's closed), plus parts from stock and parts on POs.
 const money2 = n => '$' + (Math.round((+n || 0) * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 function woCost(w) {
@@ -99,7 +106,10 @@ let sub = [], subKey = null;
 function resub() {
   const key = canShop() || canCheck() ? 'all' : 'mine'; if (key === subKey) return; subKey = key; sub.forEach(u => u()); sub = [];
   const be = CX.backend, after = () => { CX.changed && CX.changed(); const ae = document.activeElement; if (W.view && $('#woDlg') && $('#woDlg').open && !(ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('#woDlg').contains(ae))) W.view(); };
-  sub.push(be.watchList('wos', key === 'all' ? [['at', '>=', Date.now() - 400 * DAY]] : [['by', '==', me()]], ws => { W.wos = ws.sort(woSort); after(); }, () => {}));
+  if (key === 'all') sub.push(be.watchList('wos', [['at', '>=', Date.now() - 400 * DAY]], ws => { W.wos = ws.sort(woSort); after(); }, () => {}));
+  else { const got = { a: [], b: [] }, mix = () => { const m = new Map(); [...got.a, ...got.b].forEach(w => m.set(w.id, w)); W.wos = [...m.values()].sort(woSort); after(); };
+    sub.push(be.watchList('wos', [['by', '==', me()]], ws => { got.a = ws; mix(); }, () => {}));
+    sub.push(be.watchList('wos', [['crewIds', 'array-contains', me()]], ws => { got.b = ws; mix(); }, () => {})); }
   if (CX.app === 'crew' && canShop()) sub.push(startInv({ ...CX, redraw: after }));
   if (canShop() || canCheck()) sub.push(be.watchList('minsp', [['at', '>=', Date.now() - 800 * DAY]], l => { W.insp = l; after(); }, () => {}));
   sub.push(be.watchList('wotime', key === 'all' ? [['startMs', '>=', Date.now() - 400 * DAY]] : [['pid', '==', me()]], ts => { W.times = ts; after(); try { window.dispatchEvent(new Event('hlwotime')); } catch (e) {} }, () => {}));
@@ -299,13 +309,14 @@ export function newWOForm(pre = {}) {
       <div><label class="f" for="nwP">Priority</label><select id="nwP">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === (pre.pri || 'normal') ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
     <label class="f" for="nwT">Title</label><input id="nwT" value="${esc(pre.title || '')}" placeholder="e.g. 250 hr service, replace cutting edge">
     <label class="f" for="nwD">Details</label><textarea id="nwD" rows="3">${esc(pre.desc || '')}</textarea>
-    <div class="two"><div><label class="f" for="nwA">Assign to</label><select id="nwA"><option value="">–</option>${techs.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select></div>
-      <div><label class="f" for="nwDue">Target date</label><input id="nwDue" type="date" value="${esc(pre.due || '')}"></div></div>
+    <label class="f" for="nwDue">Target date</label><input id="nwDue" type="date" value="${esc(pre.due || '')}">
+    <label class="f">Assign (you can add more people after)</label><div class="row" style="gap:6px;flex-wrap:wrap"><select id="nwA" style="flex:1;min-width:150px"><option value="">– nobody yet –</option>${CX.people().filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+      <input id="nwS" placeholder="Their part of the job (scope)" style="flex:2;min-width:160px"></div>
     <p class="small muted">To check a unit over first, do a maintenance inspection: it makes the work order for you from anything that needs fixing.</p>`,
     [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', run: async () => {
       const a = assetByUnit($('#nwU').value), title = $('#nwT').value.trim(); if (!a) return toast('Pick the unit from the list', 'bad'); if (!title) return toast('Add a title', 'bad');
       try {
-        const wo = await createWO({ assetId: a.id, unit: a.unit, kind: $('#nwK').value, src: pre.src || 'shop', pri: $('#nwP').value, title, desc: $('#nwD').value.trim(), tech: $('#nwA').value || null, due: $('#nwDue').value,
+        const wo = await createWO({ assetId: a.id, unit: a.unit, kind: $('#nwK').value, src: pre.src || 'shop', pri: $('#nwP').value, title, desc: $('#nwD').value.trim(), ...teamData($('#nwA').value ? [{ pid: $('#nwA').value, scope: $('#nwS').value.trim() }] : []), due: $('#nwDue').value,
           ...(pre.svc ? { svc: pre.svc } : {}) });
         toast(`${wo.no} created`); openWO(wo.id);
       } catch (e) { toast(errText(e), 'bad'); }
@@ -359,11 +370,42 @@ export function myRepairs() {
   $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
 }
 
+// The crew on a work order: the Shop Foreman adds each person with their part of the job (scope). One work order per unit job:
+// no more one each that then has to be merged. Each person sees it in their crew app and records their own time on it.
+function teamHTML(w, open) {
+  const t = teamOf(w), edit = open && isFore(), ppl = CX.people().filter(p => p.active !== false && !t.some(x => x.pid === p.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const hrsBy = pid => W.times.filter(x => x.woId === w.id && x.pid === pid).reduce((s, x) => s + tMs(x), 0) / 36e5;
+  return `<div class="woteam"><h3 style="margin:10px 0 4px">👷 Who’s working on it</h3>
+    ${t.length ? t.map((x, i) => `<div class="wotm ${x.pid === me() ? 'me' : ''}"><div class="wotmn"><b>${esc(pn(x.pid))}</b>${x.pid === me() ? ' <span class="tag blue" style="margin-left:0">You</span>' : ''} <span class="small muted">${hrsBy(x.pid) ? hrsTxt(hrsBy(x.pid)) : 'no time yet'}</span></div>
+      ${edit ? `<div class="row" style="gap:6px"><input data-tms="${i}" value="${esc(x.scope || '')}" placeholder="Their part of the job (scope)" style="flex:1"><button type="button" class="btn sm danger" data-tmx="${i}" aria-label="Take ${esc(pn(x.pid))} off">✕</button></div>`
+        : `<div class="small">${x.scope ? esc(x.scope) : '<span class="muted">No scope written</span>'}</div>`}</div>`).join('') : '<p class="small muted" style="margin:2px 0">Nobody assigned yet.</p>'}
+    ${edit ? `<div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap"><select id="tmP" style="flex:1;min-width:150px"><option value="">+ Add a person…</option>${ppl.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('')}</select>
+      <input id="tmS" placeholder="Their part (e.g. brakes and hoses)" style="flex:2;min-width:160px"><button type="button" class="btn sm primary" id="tmAdd">Assign</button></div>
+      <div class="small muted" style="margin-top:4px">They’ll see it in their crew app under <b>My work orders</b> and can start and stop their time on it.</div>` : ''}</div>`;
+}
+function wireTeam(d, w) {
+  const t = () => teamOf(w).map(x => ({ ...x }));
+  const add = $('#tmAdd', d); if (add) add.onclick = () => { const pid = $('#tmP', d).value, scope = $('#tmS', d).value.trim(); if (!pid) return toast('Pick a person', 'bad');
+    const nt = [...t(), { pid, scope }]; upd(w, teamData(nt), `Assigned ${pn(pid)}${scope ? ': ' + scope : ''}`); };
+  $$('[data-tmx]', d).forEach(b => b.onclick = () => { const i = +b.dataset.tmx, x = t()[i]; const nt = t().filter((_, j) => j !== i); upd(w, teamData(nt), `Took ${pn(x.pid)} off`); });
+  $$('[data-tms]', d).forEach(inp => inp.onchange = () => { const nt = t(); nt[+inp.dataset.tms].scope = inp.value.trim(); upd(w, teamData(nt), `Scope for ${pn(nt[+inp.dataset.tms].pid)}: ${inp.value.trim() || '(none)'}`); });
+}
+// Crew app: the work orders I'm assigned to, with my part of the job and my time so far.
+export function myWorkOrders() {
+  const L = myWOs(), run = myRun();
+  const d = dlg('🔧 My work orders', L.length ? `<div class="polist">${L.map(w => { const a = assetById(w.assetId), mine = teamOf(w).find(x => x.pid === me()) || {}, h = W.times.filter(x => x.woId === w.id && x.pid === me()).reduce((s, x) => s + tMs(x), 0) / 36e5;
+      return `<button type="button" class="poitem myrr" data-wo="${w.id}"><div class="myrrno" style="border-color:#1d5fa8;color:#1d5fa8">${esc(w.no)}</div><div class="myrrb"><b>Unit ${esc(w.unit || '')}</b>${a ? ` <span class="small muted">${esc(assetLabel(a))}</span>` : ''}
+        <div class="small">${esc(w.title || '')}</div>${mine.scope ? `<div class="small"><b>Your part:</b> ${esc(mine.scope)}</div>` : ''}
+        <div class="small muted">${run && run.woId === w.id ? '<b style="color:#c0392b">● Your time is running</b>' : h ? 'Your time: ' + hrsTxt(h) : 'No time yet'}${w.due ? ' · target ' + esc(day(ymdMs(w.due))) : ''}</div></div></button>`; }).join('')}</div>`
+    : '<p class="muted">Nothing assigned to you right now. The Shop Foreman assigns work orders.</p>', [{ label: 'Close' }]);
+  W.view = myWorkOrders;
+  $$('[data-wo]', d).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+}
 export function crewList() {
   if (!canShop()) W.filter = 'all';
   const list = canShop() ? filtered() : W.wos.filter(w => w.by === me());
   const d = dlg(canShop() ? 'Work orders' : 'My reports', `${canShop() ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${FILT.map(([k, l]) => `<button class="btn sm ${W.filter === k ? 'primary' : ''}" data-wf="${k}" type="button">${esc(l)}</button>`).join('')}${catSelect('wlCat', W.acat)}</div>
-    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspections</button><button class="btn full primary" id="wlNew" type="button">+ New work order</button></div>` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
+    <div class="two"><button class="btn full" id="wlIns" type="button">🔍 Maintenance inspections</button>${isFore() ? '<button class="btn full primary" id="wlNew" type="button">+ New work order</button>' : '<span></span>'}</div>${isFore() ? '' : '<p class="small muted" style="margin:6px 0 0">The Shop Foreman starts work orders and assigns them. For something broken, send a 🛠️ Repair request from Home.</p>'}` : ''}<div class="polist" style="margin-top:8px">${list.map(rowHTML).join('') || '<p class="muted">None.</p>'}</div>`, [{ label: 'Close' }]);
   W.view = crewList;
   $$('[data-wf]', d).forEach(b => b.onclick = () => { W.filter = b.dataset.wf; crewList(); });
   if ($('#wlCat', d)) $('#wlCat', d).onchange = e => { W.acat = e.target.value; crewList(); };
@@ -453,7 +495,7 @@ function editPreuse(x) {
 export function openWO(id) {
   if (String(id).startsWith('insp:')) return viewInsp(String(id).slice(5));
   const w = W.wos.find(x => x.id === id); if (!w) { dlg('Work order', '<p class="muted">Loading…</p>', [{ label: 'Close' }]); W.view = () => openWO(id); return; }
-  const a = assetById(w.assetId), shop = canShop(), open = isOpen(w), pos = allPOs().filter(p => p.woId === w.id);
+  const a = assetById(w.assetId), shop = canShop() || onTeam(w), open = isOpen(w), pos = allPOs().filter(p => p.woId === w.id);
   const parts = pos.filter(p => ['approved', 'received', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0);
   const techs = CX.people().filter(p => p.active !== false && groupOf(W.gcfg, p).assets);
   const ck = w.check, tpl = ck && MAINT[ck.tpl], rated = ck ? Object.keys(ck.r || {}).length : 0, total = tpl ? tpl.sections.reduce((s, [, it]) => s + it.length, 0) : 0;
@@ -467,9 +509,9 @@ export function openWO(id) {
     ${(w.files || []).length ? `<div class="wofiles">${w.files.map((f, i) => `<span class="wofile"><button type="button" class="btn sm" data-wof="${i}">📄 ${esc(f.name)} <span class="small muted">${esc(day(f.at))}</span></button>${canDelAtt() ? `<button type="button" class="btn sm danger" data-wofx="${i}" aria-label="Delete ${esc(f.name)}">🗑 Delete</button>` : ''}</span>`).join('')}</div>` : ''}
     ${canShop() || CX.app !== 'crew' ? `<label class="btn sm" style="cursor:pointer;margin-top:6px">📎 Add photos of the work or a PDF<input type="file" id="woAtt" accept="image/*,application/pdf,.pdf" multiple hidden></label> <span class="small muted" id="woAttMsg"></span><div class="small muted">Photos of the work only. Receipts and invoices go on the purchase order.</div>` : ''}
     ${shop && open ? `<div class="two" style="margin-top:8px"><div><label class="f" for="woS">Status</label><select id="woS">${Object.entries(WO_ST).filter(([k]) => k === w.status || !['closed', 'done', ...(isFore() ? [] : ['cancelled'])].includes(k)).map(([k, [l]]) => `<option value="${k}" ${k === w.status ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
-      <div><label class="f" for="woA">Assigned to</label><select id="woA"><option value="">–</option>${techs.map(p => `<option value="${p.id}" ${p.id === w.tech ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
       <div><label class="f" for="woPr">Priority</label><select id="woPr">${Object.entries(PRI).map(([k, [l]]) => `<option value="${k}" ${k === w.pri ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
-      <div><label class="f" for="woDue">Target date</label><input id="woDue" type="date" value="${esc(w.due || '')}"></div></div>` : `<p class="small">${w.tech ? 'Assigned to ' + esc(pn(w.tech)) : 'Not assigned yet'}${w.due ? ' · target ' + esc(day(ymdMs(w.due))) : ''}</p>`}
+      <div><label class="f" for="woDue">Target date</label><input id="woDue" type="date" value="${esc(w.due || '')}"></div></div>` : `${w.due ? `<p class="small">Target ${esc(day(ymdMs(w.due)))}</p>` : ''}`}
+    ${teamHTML(w, open)}
     <h3>Repairs to do</h3><div id="woR">${(w.repairs || []).map((r, i) => `<label class="chk" style="display:flex"><input type="checkbox" data-rd="${i}" ${r.done ? 'checked' : ''} ${shop && open ? '' : 'disabled'}> <span>${esc(r.t)}${r.from ? ` <span class="small muted">(${esc(r.from)})</span>` : ''}</span></label>`).join('') || '<p class="small muted">None listed.</p>'}</div>
     ${shop && open ? '<div class="row" style="gap:6px"><input id="woRn" placeholder="Add a repair" style="flex:1"><button class="btn sm" id="woRa" type="button">Add</button></div>' : ''}
     <h3>Checklist</h3>${ck ? `<p>${esc(tpl.name)}: <b>${rated} of ${total}</b> rated${rated ? ' · ' + RATINGS.map(([k]) => `${k} ${Object.values(ck.r).filter(v => v === k).length}`).join(' · ') : ''}</p>` : '<p class="small muted">No checklist on this work order.</p>'}
@@ -529,6 +571,7 @@ export function openWO(id) {
     } catch (e) { toast(errText(e), 'bad'); if (msg) msg.textContent = ''; }
   };
   const ch = (sel, key, what) => { const el = $(sel, d); if (el) el.onchange = () => upd(w, { [key]: el.value || (key === 'tech' ? null : '') }, what(el)); };
+  wireTeam(d, w);
   ch('#woS', 'status', el => 'Status: ' + WO_ST[el.value][0]); ch('#woA', 'tech', el => el.value ? 'Assigned to ' + pn(el.value) : 'Unassigned'); ch('#woPr', 'pri', el => 'Priority: ' + PRI[el.value][0]); ch('#woDue', 'due', el => 'Target date ' + (el.value || 'cleared'));
   $$('[data-rd]', d).forEach(c => c.onchange = () => { const r = (w.repairs || []).map((x, i) => i === +c.dataset.rd ? { ...x, done: c.checked } : x); upd(w, { repairs: r }, (c.checked ? 'Done: ' : 'Not done: ') + r[+c.dataset.rd].t, true); });
   const ra = $('#woRa', d); if (ra) ra.onclick = () => { const t = $('#woRn').value.trim(); if (t) upd(w, { repairs: [...(w.repairs || []), { t, done: false }] }, 'Added repair: ' + t, true); };
@@ -1025,7 +1068,7 @@ function clockedOut() {
 }
 // Office / Shop Foreman: fix or add an entry.
 function editTime(t, w) {
-  const techs = CX.people().filter(p => p.active !== false && (groupOf(W.gcfg, p).assets || (t && p.id === t.pid))).sort((a, b) => a.name.localeCompare(b.name));
+  const techs = CX.people().filter(p => p.active !== false && (groupOf(W.gcfg, p).assets || onTeam(w, p.id) || (t && p.id === t.pid))).sort((a, b) => a.name.localeCompare(b.name));
   const s0 = t ? t.startMs : Date.now() - 36e5, e0 = t ? t.endMs : Date.now();
   dlg(t ? 'Fix shop time' : 'Add shop time', `<p class="small muted">${esc(w.no)} · unit ${esc(w.unit)}</p>
     <label class="f" for="weP">Who</label><select id="weP">${techs.map(p => `<option value="${p.id}" ${p.id === (t ? t.pid : w.tech || me()) ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>

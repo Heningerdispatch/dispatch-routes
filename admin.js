@@ -1,6 +1,7 @@
 // Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
 import { busyWrap } from './common.js';
+import { svcKinds, doneElsewhere, DUP_H } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
@@ -1163,7 +1164,7 @@ function events(p) {
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="snow" ${isTouch ? '' : 'checked'}> <b>Snow event</b> <span class="small muted">· clearing, plowing, sanding</span></label>
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="touch" ${isTouch ? 'checked' : ''}> <b>Site checks & touch-ups</b> <span class="small muted">· a day or two later: check each site, fix what’s needed</span></label></div>
       <p id="evKHelp">Crews do the FLHA and at least 2 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
-      </div><label class="f" for="evn">Name</label><input id="evn" value="${esc(isTouch ? 'Site checks & touch-ups – ' + day(Date.now()) : def)}">
+      </div><label class="f" for="evn">Name <span class="small muted">· fills in from the routes and the day crews start: change it if you like</span></label><div class="row" style="gap:6px"><input id="evn" data-auto="1" value="${esc(evAuto([], isTouch, null))}" style="flex:1"><button type="button" class="btn sm" id="evnR" hidden>↻ Suggested</button></div>
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
@@ -1183,18 +1184,30 @@ function events(p) {
   wireOoSetup(p);
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; $$('[data-gcount]', p).forEach(t => { const n = $$(`input[data-plan="${t.dataset.gcount}"]:checked`, p).length; t.hidden = !n; t.textContent = n + ' picked'; }); });
   const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
+  // The name follows what's picked (routes, kind, crew start day) until someone types their own.
+  const evSync = () => { const n = $('#evn', p); if (!n || n.dataset.auto !== '1') return; const t = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
+    n.value = evAuto($$('input[data-plan]:checked', p).map(i => routeById(i.value)).filter(Boolean), t, readWhen('evCall')); };
+  if ($('#evn', p)) { $('#evn', p).oninput = e => { e.target.dataset.auto = e.target.value.trim() ? '0' : '1'; $('#evnR', p).hidden = e.target.dataset.auto === '1'; };
+    $('#evnR', p).onclick = () => { $('#evn', p).dataset.auto = '1'; $('#evnR', p).hidden = true; evSync(); };
+    p.addEventListener('change', e => { if (e.target.matches('input[data-plan], [name="evK"], #evCallD, #evCallT')) evSync(); }); p.addEventListener('click', e => { if (e.target.closest('[data-all]')) setTimeout(evSync, 0); }); evSync(); }
   $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; });
   twoTap($('#startEv'), 'Tap again to start it', async () => {
     const routes = $$('input[data-plan]:checked', p).map(i => i.value), touch = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
     if (!routes.length) { $('#everr').textContent = 'Tick at least one route.'; return; }
     const id = backend.newId('events');
-    try {
-      const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
-      for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
-      const nt = $('#evNote').value.trim();
-      await backend.set('events/' + id, { name: $('#evn').value.trim() || (touch ? defTouch : def), routes, startMs: Date.now(), startedBy: S.me, active: true, ...(touch ? { touch: true } : {}), callMs, callBy, ...readReason('evRs'), notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
-      ensureVisits(id); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job started · crews start ' + whenTxt(callMs) : 'Job started'); drawNow();
-    } catch (e) { toast(errText(e), 'bad'); }
+    const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
+    for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
+    const nt = $('#evNote').value.trim(), name = $('#evn').value.trim() || evAuto(routes.map(routeById).filter(Boolean), touch, callMs), rsn = readReason('evRs');
+    const go = async (mods = {}) => {
+      try {
+        await backend.set('events/' + id, { name, routes, startMs: Date.now(), startedBy: S.me, active: true, ...(touch ? { touch: true } : {}), callMs, callBy, ...rsn, mods, notes: nt ? { '*': { text: nt, by: S.me, at: Date.now() } } : {} });
+        ensureVisits(id); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Job started · crews start ' + whenTxt(callMs) : 'Job started'); drawNow();
+      } catch (e) { toast(errText(e), 'bad'); }
+    };
+    // Sites on these routes already done for the same kind of work in the last DUP_H hours (e.g. a quick job got the priority lots first): offer to skip them.
+    const dups = touch ? [] : dupsFor(routes.map(routeById).filter(Boolean), Date.now());
+    if (!dups.length) return go();
+    dupDialog(dups, mods => go(mods));
   });
   $$('[data-qjren]', p).forEach(b => b.onclick = () => renameQuick(b.dataset.qjren));
   $$('[data-end]', p).forEach(b => twoTap(b, 'Tap again to end it', async () => {
@@ -1335,13 +1348,22 @@ function editEvent(eid) {
 }
 
 /* ---------- Quick job: a one-off route with just the sites you pick, run as its own event ---------- */
-const QJ = { name: '', sites: [], crew: [], q: '', call: null, svcs: [], bill: '', reason: '', note: '' };
-const qjDefault = () => 'Quick job – ' + day(Date.now()) + ' ' + t12(Date.now());
+const QJ = { name: '', auto: true, sites: [], crew: [], q: '', call: null, svcs: [], bill: '', reason: '', note: '' };
+// Job names: built from what's picked and the day the crews go out (the crew start time), not the day it was set up.
+// e.g. "Plow · Fidelity · Dave & Luke · Wed, Dec 16". They fill in by themselves until someone types their own name.
+const jobDay = ms => new Date(ms || Date.now()).toLocaleDateString('en-CA', { weekday: 'short', month: 'short', day: 'numeric' });
+const firstNames = ids => { const n = ids.map(id => pname(id).split(' ')[0]).filter(Boolean); return n.length > 3 ? n.slice(0, 3).join(', ') + ' +' + (n.length - 3) : n.join(' & '); };
+const qjDefault = (call = null) => 'Quick job · ' + jobDay(call);
+const qjAuto = () => { const sv = QJ.svcs.map(k => SVC[k] || QJ_EXTRA[k] || (k === 'other' ? 'Other work' : k)).join(' + ');
+  const site = QJ.sites.length === 1 ? (S.sites[QJ.sites[0]] || {}).name : QJ.sites.length > 1 ? QJ.sites.length + ' sites' : '';
+  return [sv || 'Quick job', site, firstNames(QJ.crew), jobDay(QJ.call)].filter(Boolean).join(' · '); };
+const evAuto = (routes, touch, call) => { const kinds = [...new Set(routes.map(r => (PLANS[r.plan] || {}).short || r.label))];
+  return [touch ? 'Site checks' : 'Snow event', kinds.length > 3 ? routes.length + ' routes' : kinds.join(', '), jobDay(call)].filter(Boolean).join(' · '); };
 function quickJobCard() {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="card dcard" id="qjCard" style="--dc:${DKIND.quick[2]}">${dHead('quick', 'Quick job', 'One-off work at the sites you pick')}
     <p class="muted small">For one-off work: only the sites you pick go out, as their own route and their own event, so the report shows just those sites. Crews see it at the top of their route list.</p>
-    <label class="f" for="qjName">Name</label><input id="qjName" value="${esc(QJ.name)}" placeholder="${esc(qjDefault())}">
+    <label class="f" for="qjName">Name <span class="small muted">· fills in from the work, crew and day: change it if you like</span></label><div class="row" style="gap:6px"><input id="qjName" value="${esc(QJ.auto ? qjAuto() : QJ.name)}" style="flex:1"><button type="button" class="btn sm" id="qjNameR" title="Use the suggested name" ${QJ.auto ? 'hidden' : ''}>↻ Suggested</button></div>
     <label class="f" for="qjFind">Add sites</label><input id="qjFind" type="search" value="${esc(QJ.q)}" placeholder="Search a site name, client or address" autocomplete="off">
     <div id="qjHits"></div>
     <p class="small" style="margin:6px 0"><button class="link" id="qjNew" type="button">+ Site isn’t in the list: add a new site</button></p>
@@ -1381,18 +1403,20 @@ function wireQuickJob(p) {
   if (who) who.onclick = () => { const box = $('#qjWhoBox', p); QJ.whoOpen = box.hidden; box.hidden = !box.hidden; who.setAttribute('aria-expanded', String(!box.hidden)); who.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ${box.hidden ? '▾' : '▴'}`; };
   if (!$('#qjCard')) return;
   const refresh = () => {
-    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML();
+    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); }
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
     $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
-  $('#qjName').oninput = e => { QJ.name = e.target.value; };
-  $$('[data-qjt]', p).forEach(b => b.onchange = () => { QJ.svcs = QJ_TASKS.map(t => t[0]).filter(x => $(`[data-qjt="${x}"]`, p).checked); b.closest('.qjb').classList.toggle('on', b.checked); });
+  const syncQjName = () => { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); const rb = $('#qjNameR', p); if (rb) rb.hidden = QJ.auto; };
+  $('#qjName').oninput = e => { QJ.name = e.target.value; QJ.auto = !e.target.value.trim(); const rb = $('#qjNameR', p); if (rb) rb.hidden = QJ.auto; };
+  $('#qjNameR').onclick = () => { QJ.auto = true; QJ.name = ''; syncQjName(); };
+  $$('[data-qjt]', p).forEach(b => b.onchange = () => { QJ.svcs = QJ_TASKS.map(t => t[0]).filter(x => $(`[data-qjt="${x}"]`, p).checked); b.closest('.qjb').classList.toggle('on', b.checked); syncQjName(); });
   $$('[name=qjBill]', p).forEach(r => r.onchange = () => { QJ.bill = r.value; $$('[role=radiogroup] .qjb', p).forEach(l => l.classList.toggle('on', l.contains(r))); });
   $('#qjRsR').onchange = e => { QJ.reason = e.target.value; }; $('#qjRsN').oninput = e => { QJ.note = e.target.value; };
-  ['qjCallD', 'qjCallT'].forEach(i => $('#' + i).addEventListener('change', () => { QJ.call = readWhen('qjCall'); }));
+  ['qjCallD', 'qjCallT'].forEach(i => $('#' + i).addEventListener('change', () => { QJ.call = readWhen('qjCall'); syncQjName(); }));
   $('#qjFind').oninput = e => { QJ.q = e.target.value; refresh(); };
-  $$('[data-qjc]', p).forEach(c => c.onchange = () => { QJ.crew = $$('[data-qjc]:checked', p).map(x => x.dataset.qjc); const w = $('#qjWho', p); if (w) w.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ▴`; });
+  $$('[data-qjc]', p).forEach(c => c.onchange = () => { QJ.crew = $$('[data-qjc]:checked', p).map(x => x.dataset.qjc); syncQjName(); const w = $('#qjWho', p); if (w) w.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ▴`; });
   refresh();
   $('#qjNew').onclick = () => wirePinTools(dialog('New site for this quick job', siteFields({ name: QJ.q }, {}, true), [{ label: 'Cancel' }, { label: 'Add site', cls: 'primary', run: async d => {
     const v = readSite(null); if (!v) return;
@@ -1404,8 +1428,8 @@ function wireQuickJob(p) {
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
     try {
-      await sendQuickJob(QJ.name.trim() || qjDefault(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
-      QJ.name = ''; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
+      await sendQuickJob((QJ.auto ? '' : QJ.name.trim()) || qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
+      QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); }
   });
 }
@@ -2250,10 +2274,10 @@ const meltText = v => { const m = v && v.melt; if (!m || m.amt == null) return '
   return m.unit === 'bin' ? `${m.amt}% of a bin` : `${m.amt} kg`; };
 const VCOLS = ['Date', 'Event', 'Route', 'Trigger', '#', 'Site', 'Job code', 'Client', 'Bill to', 'Address(es)', 'Visit', 'Start', 'Complete', 'Min on site', 'Planned', 'Weather at start', 'Crew', 'Machine', 'Ice melt', 'FLHA', 'GPS', 'Flags', 'Field ticket'];
 // One row for a visit (or for a stop with no visit when v is null).
-function vRow(v, ev, r, stop, site, svcs) {
+function vRow(v, ev, r, stop, site, svcs, other = null) {
   const at = v ? v.startMs : ev ? ev.startMs : null;
-  const flags = [reasonLabel(ev) ? reasonLabel(ev) + (ev.reasonNote ? ': ' + ev.reasonNote : '') : '', v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : 'NOT DONE'].filter(Boolean).join('; ');
-  return { v, bad: !v && !stop.skip, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.jobCode || '', site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
+  const flags = [reasonLabel(ev) ? reasonLabel(ev) + (ev.reasonNote ? ': ' + ev.reasonNote : '') : '', v ? vFlags(v, site, stop, svcs) : stop.skip ? 'Skipped: ' + (stop.skip.why || '') : other ? 'Done on ' + dupWho(other) : 'NOT DONE'].filter(Boolean).join('; ');
+  return { v, other, bad: !v && !stop.skip && !other, c: [at ? day(at) : '', ev ? ev.name : '', r ? r.label : '', ev && r ? trigOf(ev, r.id) : '', stop.n ?? (stop.skip ? '–' : ''), { t: site.name, b: true }, site.jobCode || '', site.owner || '', site.billTo || site.owner || '', addrList(site.addresses).join(' / '),
     v ? v.n || 1 : '', v ? t12(v.startMs) : '', v && v.endMs ? (day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) : '', v && v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', hrs(stop.lo, stop.hi),
     v && v.weather ? wxText(v.weather) : '', v ? (v.crew || [v.startBy]).map(pname).join(', ') : '', ev && r ? machineOf(ev, r) : '', v ? meltText(v) : '', v && flhaOk(v.flha) ? flhaText(v.flha) : '', gpsCell(v), flags, v && v.status === 'done' ? { t: ticketNo(v), vid: v.id } : ''] };
 }
@@ -2268,18 +2292,22 @@ function wxLine(vs) {
 /* ----- the eight reports: each returns { title, notes: [lines], cols, rows, extra? } ----- */
 async function rpEvent() {
   const ev = evById(RP.eventId) || running()[0] || S.events[0]; if (!ev) return { title: 'No snow events yet', cols: [], rows: [] };
-  const L = await loadVisits(ev.startMs, (ev.endMs || Date.now()) + 1), vs = L.all.filter(v => v.eventId === ev.id), rows = [];
+  const end = (ev.endMs || Date.now()) + 1, L = await loadVisits(ev.startMs - DUP_H * 36e5, end), vs = L.all.filter(v => v.eventId === ev.id), rows = [], pool = L.all.filter(v => v.startMs <= end);
   for (const r of evRoutes(ev).filter(r => !RP.routeId || r.id === RP.routeId)) {
     for (const st of evStops(ev, r, S.sites)) {
       const mine = vs.filter(v => v.routeId === r.id && v.siteId === st.siteId).sort((a, b) => a.startMs - b.startMs);
-      if (!mine.length) rows.push(vRow(null, ev, r, st, st.site));
-      for (const v of mine) rows.push(vRow(v, ev, r, st, st.site, v.status === 'done' ? svcFor(v.siteId, ev.id, r, L.month(v.startMs)) : []));
+      // Not visited on this route, but done for the same kind of work on another route / quick job: not a miss.
+      if (!mine.length) { const o = st.skip ? null : doneElsewhere(st.siteId, r, ev.startMs, pool, routeById); rows.push(vRow(null, ev, r, st, st.site, [], o)); }
+      for (const v of mine) { const row = vRow(v, ev, r, st, st.site, v.status === 'done' ? svcFor(v.siteId, ev.id, r, L.month(v.startMs)) : []);
+        const o = v.status === 'done' ? doneElsewhere(v.siteId, r, v.startMs, pool.filter(x => (x.endMs || x.startMs) <= v.startMs), routeById) : null;
+        if (o) { row.second = o; row.c[21] = [row.c[21], 'Second visit: also done on ' + dupWho(o)].filter(Boolean).join('; '); }
+        rows.push(row); }
     }
   }
-  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && /Skipped/.test(x.c[21])).length;
+  const done = vs.filter(v => v.status === 'done').length, missed = rows.filter(x => x.bad).length, skipped = rows.filter(x => !x.bad && !x.other && /Skipped/.test(x.c[21])).length, elsewhere = rows.filter(x => x.other).length, twice = rows.filter(x => x.second).length;
   return { title: ev.name + (RP.routeId ? ' · ' + ((routeById(RP.routeId) || {}).label || '') : ''), file: ev.name,
     notes: [`Started ${dayTime(ev.startMs)}${ev.endMs ? ' · ended ' + dayTime(ev.endMs) : ' · still running'}${ev.snowCm != null ? ` · ${ev.snowCm} cm snowfall` : ''}`,
-      `${done} completed visits · ${missed} sites not done${skipped ? ` · ${skipped} skipped` : ''}`, wxLine(vs)], cols: VCOLS, rows };
+      `${done} completed visits · ${missed} sites not done${skipped ? ` · ${skipped} skipped` : ''}${elsewhere ? ` · ${elsewhere} already done on another route` : ''}${twice ? ` · ⚠ ${twice} done twice` : ''}`, wxLine(vs)], cols: VCOLS, rows };
 }
 async function rpSite() {
   const site = S.sites[RP.siteId]; if (!site) return rpAllSites();
@@ -3894,7 +3922,8 @@ function pastEventsHTML() {
   const kind = e => e.touch || e.checks ? ['🧹', 'touch'] : e.quick ? ['⚡', 'quick'] : ['❄️', 'snow'];
   const how = e => { const vs = S.visitsBy[e.id]; if (!vs) return '<span class="pevst muted">…</span>';
     let todo = 0, total = 0; const open = vs.filter(v => v.status !== 'done').length;
-    for (const r of evRoutes(e)) for (const st of evStops(e, r, S.sites)) { if (st.skip) continue; total++; if (!vs.some(v => v.routeId === r.id && v.siteId === st.siteId && v.status === 'done')) todo++; }
+    const end = e.endMs || Date.now(), pool = visitPool().filter(v => v.startMs <= end);
+    for (const r of evRoutes(e)) for (const st of evStops(e, r, S.sites)) { if (st.skip) continue; total++; if (!vs.some(v => v.routeId === r.id && v.siteId === st.siteId && v.status === 'done') && !doneElsewhere(st.siteId, r, e.startMs, pool, routeById)) todo++; }
     const run = e.active === true, bits = [];
     if (open) bits.push(`<span class="pevst amber">● ${open} on site</span>`);
     if (todo) bits.push(run ? `<span class="pevst grey">${todo} of ${total} left</span>` : `<span class="pevst red">🔴 ${todo} missed</span>`);
@@ -3920,7 +3949,7 @@ function pastEventsHTML() {
 // Visit reports (event, site, day…) as cards instead of a 23-column table: one card per route (or date / site), each site a row coloured by how it went.
 // Tap a site to see every detail that the full table has. The table is still one tap away, and Excel export / print are unchanged.
 function visitCardsHTML(rows) {
-  const st = r => r.bad ? ['miss', '🔴 Not done'] : !r.v && /Skipped/.test(r.c[21]) ? ['skip', '⏭ Skipped'] : r.v && r.v.status !== 'done' ? ['open', '● In progress'] : ['done', '✓ Done'];
+  const st = r => r.bad ? ['miss', '🔴 Not done'] : !r.v && r.other ? ['else', '✓ Done on another route'] : !r.v && /Skipped/.test(r.c[21]) ? ['skip', '⏭ Skipped'] : r.v && r.v.status !== 'done' ? ['open', '● In progress'] : r.second ? ['twice', '⚠ Done twice'] : ['done', '✓ Done'];
   const groups = []; let g = null;
   const multiEv = new Set(rows.filter(r => !r.sub).map(r => r.c[1])).size > 1, hasSub = rows.some(r => r.sub);
   for (const r of rows) {
@@ -3931,14 +3960,34 @@ function visitCardsHTML(rows) {
     g.rows.push(r);
   }
   const all = rows.filter(r => !r.sub), n = k => all.filter(r => st(r)[0] === k).length;
-  const tiles = `<div class="vctiles"><div class="vct done"><b>${n('done')}</b><span>Done</span></div><div class="vct miss"><b>${n('miss')}</b><span>Not done</span></div>${n('skip') ? `<div class="vct skip"><b>${n('skip')}</b><span>Skipped</span></div>` : ''}${n('open') ? `<div class="vct open"><b>${n('open')}</b><span>In progress</span></div>` : ''}</div>`;
+  const tiles = `<div class="vctiles"><div class="vct done"><b>${n('done') + n('twice')}</b><span>Done</span></div><div class="vct miss"><b>${n('miss')}</b><span>Not done</span></div>${n('skip') ? `<div class="vct skip"><b>${n('skip')}</b><span>Skipped</span></div>` : ''}${n('else') ? `<div class="vct skip"><b>${n('else')}</b><span>Done on another route</span></div>` : ''}${n('twice') ? `<div class="vct open"><b>${n('twice')}</b><span>Done twice</span></div>` : ''}${n('open') ? `<div class="vct open"><b>${n('open')}</b><span>In progress</span></div>` : ''}</div>`;
   const detail = r => VCOLS.map((c, i) => [c, r.c[i]]).filter(([c, x]) => x !== '' && x != null && !['Event', 'Route', 'Site', '#'].includes(c)).map(([c, x]) => `<div><span>${esc(c)}</span><b>${cellHTML(x)}</b></div>`).join('');
   const row = r => { const [k, lab] = st(r), v = r.v, crew = r.c[16], melt = r.c[18], flags = String(r.c[21] || '').replace(/(^|;\s*)NOT DONE/, '').replace(/(^|;\s*)Skipped:?\s*/, '$1').replace(/^;\s*/, '');
     const when = v ? `${r.c[11]}${r.c[12] ? ' → ' + r.c[12] : ''}${r.c[13] !== '' ? ` · ${r.c[13]} min` : ''}` : '';
     return `<details class="vcrow ${k}"><summary><span class="vcn">${esc(String(r.c[4] ?? ''))}</span><span class="vcb"><span class="vcl1"><b>${esc(r.c[5] && r.c[5].t ? r.c[5].t : String(r.c[5]))}</b><span class="vcst">${esc(lab)}</span></span>
       <span class="vcl2">${[hasSub || multiEv ? esc(r.c[0]) : '', when && esc(when), crew && '👷 ' + esc(crew), melt && '🧂 ' + esc(melt), v && v.sanded ? '🚛 sanded' : '', flags && `<em>${esc(flags)}</em>`].filter(Boolean).join(' · ')}</span></span>
       ${r.c[22] && r.c[22].vid ? `<span class="vctk">${cellHTML(r.c[22])}</span>` : ''}</summary><div class="vcdet">${detail(r)}</div></details>`; };
-  return tiles + groups.map(gr => { const d = gr.rows.filter(r => st(r)[0] === 'done' || st(r)[0] === 'skip').length, t = gr.rows.length, crews = [...new Set(gr.rows.flatMap(r => String(r.c[16] || '').split(', ').filter(Boolean)))];
+  return tiles + groups.map(gr => { const d = gr.rows.filter(r => ['done', 'skip', 'else', 'twice'].includes(st(r)[0])).length, t = gr.rows.length, crews = [...new Set(gr.rows.flatMap(r => String(r.c[16] || '').split(', ').filter(Boolean)))];
     return `<div class="vcgrp"><div class="vchead"><div><b>${esc(gr.title)}</b>${crews.length && !hasSub ? `<div class="small muted">👷 ${esc(crews.join(', '))}</div>` : gr.sub ? `<div class="small muted">${esc(gr.sub)}</div>` : ''}</div>
       <div class="vcprog"><span>${d} of ${t}</span><i><u style="width:${t ? Math.round(d / t * 100) : 0}%"></u></i></div></div>${gr.rows.map(row).join('')}</div>`; }).join('');
+}
+
+// ---- Already done for this kind of work (same service twice) ----
+// Every visit the office app has loaded: this month's, plus each event it's watching.
+const visitPool = () => { const m = new Map(); for (const v of S.monthVis || []) m.set(v.id, v); for (const vs of Object.values(S.visitsBy || {})) for (const v of vs || []) m.set(v.id, v); return [...m.values()]; };
+const dupWho = v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `${ev ? ev.name : r ? r.label : 'another route'}${v.endMs ? ', ' + (day(v.endMs) === day(Date.now()) ? '' : day(v.endMs) + ' ') + t12(v.endMs) : ''}${(v.crew || [v.startBy]).length ? ' (' + (v.crew || [v.startBy]).map(id => pname(id).split(' ')[0]).join(', ') + ')' : ''}`; };
+function dupsFor(rs, atMs) {
+  const pool = visitPool(), out = [];
+  for (const r of rs) for (const st of (r.stops || [])) { const v = doneElsewhere(st.siteId, r, atMs, pool, routeById); if (v) out.push({ r, siteId: st.siteId, v }); }
+  return out;
+}
+function dupDialog(dups, done) {
+  const d = dialog(`⚠ ${dups.length} site${dups.length === 1 ? ' was' : 's were'} already done`, `<p class="small muted" style="margin-top:0">These sites are on the routes you picked, but they were already done for the same kind of work in the last ${DUP_H} hours. Ticked ones are skipped on the new routes so crews aren’t sent back. Untick any that need another pass.</p>
+    <div class="implist">${dups.map((x, i) => `<label class="impr"><input type="checkbox" data-dup="${i}" checked style="width:auto"><span><b>${esc((S.sites[x.siteId] || {}).name || x.siteId)}</b> <span class="muted small">on ${esc(x.r.label)}</span><div class="small">✓ Done on ${esc(dupWho(x.v))}</div></span></label>`).join('')}</div>`,
+    [{ label: 'Cancel' }, { label: 'Keep them all on', run: dd => { dd.close(); done({}); } },
+     { label: 'Skip the ticked ones', cls: 'primary', run: dd => { const mods = {};
+       $$('[data-dup]', dd).filter(c => c.checked).forEach(c => { const x = dups[+c.dataset.dup]; const m = mods[x.r.id] = mods[x.r.id] || {}; m.skip = m.skip || {};
+         m.skip[x.siteId] = { why: 'Already done on ' + dupWho(x.v), by: S.me, at: Date.now(), dup: x.v.id }; });
+       dd.close(); done(mods); } }]);
+  return d;
 }

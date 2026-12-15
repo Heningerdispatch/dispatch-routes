@@ -14,6 +14,20 @@ export const PLANS = {
   quick: { label: 'Quick jobs', short: 'Quick job' },
   checks: { label: 'Site checks', short: 'Site check' }
 };
+// Same service done twice: what kind of work a route does (plow / sidewalk / sanding). A site already done on another route
+// within DUP_H hours by work that covers everything this route does (plow covers plow; a day crew covers all three) is flagged.
+// Site checks and touch-ups never count: they go back on purpose.
+export const DUP_H = 12;
+export const svcKinds = r => { if (!r) return []; if (r.plan === 'quick') { const k = (r.svcs && r.svcs.length ? r.svcs : r.svc ? [r.svc] : []).map(x => x === 'melt' ? 'sidewalk' : x); return [...new Set(k.filter(x => ['plow', 'sidewalk', 'sanding'].includes(x)))]; }
+  return ({ plow: ['plow'], drivelanes: ['plow'], sidewalk: ['sidewalk'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] })[r.plan] || []; };
+export const covers = (had, need) => need.length > 0 && need.every(k => had.includes(k));
+// The visit (if any) that already did this site for this route's kind of work: done on another route, within DUP_H hours before `atMs` (or since).
+export function doneElsewhere(siteId, r, atMs, pool, routeOf) {
+  const need = svcKinds(r); if (!need.length || !pool) return null;
+  const from = atMs - DUP_H * 36e5;
+  return pool.filter(v => v.siteId === siteId && v.status === 'done' && v.routeId && v.routeId !== r.id && (v.endMs || v.startMs) >= from && covers(svcKinds(routeOf(v.routeId)), need))
+    .sort((a, b) => (b.endMs || 0) - (a.endMs || 0))[0] || null;
+}
 export const CREW_DOMAIN = 'crew.dispatch-routes-a9a58.firebaseapp.com';
 export const crewEmail = (personId, gen) => `${personId}.${gen || 1}@${CREW_DOMAIN}`;
 /* PINs set from v2 on can be 4 digits; Firebase needs 6+ characters, so the stored password wraps the PIN. */
