@@ -3865,8 +3865,11 @@ function wfCtx() {
   const WF_FROM = new Date(2026, 11, 10).getTime();
   const events = (skip = () => false) => S.events.filter(e => !skip(e.id) && (e.active === true || (e.startMs || 0) >= Math.min(WF_FROM, Date.now() - 3 * 864e5))).sort((a, b) => (b.startMs || 0) - (a.startMs || 0)).map(e => {
     ensureVisits(e.id); const loaded = !!S.visitsBy[e.id], done = new Set(visitsOf(e.id).filter(v => v.status === 'done').map(v => v.siteId)), seen = new Set(), missed = [];
-    if (loaded) (e.routes || []).forEach(rid => { const r = routeById(rid); if (!r) return; evStops(e, r, S.sites).filter(st => !st.skip && st.siteId && !done.has(st.siteId) && !seen.has(st.siteId)).forEach(st => { seen.add(st.siteId); missed.push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site' }); }); });
-    return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, touch: !!e.touch, loaded, missed, none: loaded && !visitsOf(e.id).length, by: e.startedBy || '' }; });
+    // A site done for the same kind of work on another route / quick job (within DUP_H hours) isn't a miss.
+    const pool = loaded ? visitPool().filter(v => v.startMs <= (e.endMs || Date.now())) : [], elsewhere = [];
+    if (loaded) (e.routes || []).forEach(rid => { const r = routeById(rid); if (!r) return; evStops(e, r, S.sites).filter(st => !st.skip && st.siteId && !done.has(st.siteId) && !seen.has(st.siteId)).forEach(st => { seen.add(st.siteId);
+      const o = doneElsewhere(st.siteId, r, e.startMs || 0, pool, routeById); (o ? elsewhere : missed).push({ siteId: st.siteId, name: (S.sites[st.siteId] || {}).name || 'Site' }); }); });
+    return { id: e.id, name: e.name || 'Dispatch', active: e.active === true, startMs: e.startMs || 0, endMs: e.endMs || 0, quick: !!e.quick, touch: !!e.touch, loaded, missed, elsewhere, none: loaded && !visitsOf(e.id).length, by: e.startedBy || '' }; });
   return { backend, unsubs: S.unsubs, me: () => S.me, people: () => S.people, tab: () => S.tab, draw, dialog, isOwner: () => isOwner(meP()), seesTeam: () => ['office', 'ops'].includes(groupId(meP() || {})), period: ms => periodOf(ms, payAnchor()), events, ticket: pre => manualTicket(pre), canDel: () => canDeleteEvents(), canAddOwn: () => (meP() || {}).role === 'admin', delEvent: id => deleteEvent(id), allEvents: () => S.events,
     viewEvent: id => { S.viewEventId = id; ensureVisits(id); S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); window.scrollTo(0, 0); drawNowForce(); },
     reportEvent: id => { S.repEventId = id; ensureVisits(id); S.tab = 'reports'; lsSet('dr-admin-tab', 'reports'); window.scrollTo(0, 0); drawNowForce(); },
