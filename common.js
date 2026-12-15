@@ -346,6 +346,8 @@ export async function drawRouteMap(el, stops, { key, color = '#1d5fa8', base = Y
    in the office, but drops off for crews and from snow events. */
 export const siteInEffect = (site, t = Date.now()) => !!site && (!site.startsOn || t >= site.startsOn) && (!site.endsOn || t < site.endsOn + 864e5);
 export const contractTag = (site, t = Date.now()) => !site ? '' : site.startsOn && t < site.startsOn ? 'Starts ' + day(site.startsOn) : site.endsOn && t >= site.endsOn + 864e5 ? 'Ended ' + day(site.endsOn) : '';
+// Priority site for this event: the office can pick tonight's priority sites (ev.prioSet) when starting or while it runs; otherwise the site's ⭐.
+export const isPriSite = (ev, siteId, site) => ev && ev.prioSet ? ev.prioSet.includes(siteId) : !!(site && site.priority);
 export function evStops(ev, r, sites) {
   const t = ev && ev.active !== true && ev.startMs ? ev.startMs : Date.now();   // a past event: the dates as they were then
   const m = (ev && r && ev.mods && ev.mods[r.id]) || {}, skip = m.skip || {};
@@ -359,7 +361,9 @@ export function evStops(ev, r, sites) {
   // This event's own order (the office re-sequenced the route for tonight only); stops not in it keep their place after the ordered ones.
   if (m.order && m.order.length) { const ix = new Map(m.order.map((id, i) => [id, i])); list.forEach((x, i) => { x._o = ix.has(x.siteId) ? ix.get(x.siteId) : 1e6 + i; }); list.sort((a, b) => a._o - b._o); list.forEach(x => delete x._o); }
   let n = 0;
-  return list.map(st => ({ ...st, site: sites[st.siteId], skip: skip[st.siteId] || null })).filter(s => s.site && (s.added || siteInEffect(s.site, t))).map(s => ({ ...s, n: s.skip ? null : ++n }));
+  // Priority pass: until the office sends out the rest, crews get only the ⭐ priority sites (plus any added tonight), in the route's own order.
+  const pri = !!(ev && ev.prio && !ev.prioAll);
+  return list.map(st => ({ ...st, site: sites[st.siteId], skip: skip[st.siteId] || null })).filter(s => s.site && (s.added || siteInEffect(s.site, t)) && (!pri || s.added || isPriSite(ev, s.siteId, s.site))).map(s => ({ ...s, n: s.skip ? null : ++n }));
 }
 // Machine on a route for this event: the last one the office logged (breakdown swaps), else the route's usual machine.
 export const machineOf = (ev, r) => { const l = ev && ev.machines && ev.machines[r.id]; return l && l.length ? l[l.length - 1].m : (r && r.machine) || ''; };

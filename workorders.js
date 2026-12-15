@@ -214,7 +214,7 @@ export function preuseForm(unit) {
       await CX.backend.set('preuse/' + id, { assetId: asset.id, unit: asset.unit, kind, day: ymd(new Date(now)), at: now, by: me(), geo: geo || null, job: $('#puJ').value.trim(), meter, meterKind: truck ? 'km' : 'hrs',
         items: items.map((it, i) => ({ t: it, ok: ans[i] })), fails, defects, status, woId: wo ? wo.id : null, woNo: wo ? wo.no : null });
       const ch = {}; if (meter != null) ch[truck ? 'odo' : 'hours'] = meter;
-      if (status !== (asset.status || 'Operational') && (status !== 'Operational' || !W.wos.some(w => w.assetId === asset.id && isOpen(w)))) ch.status = status;
+      if (!wo && status !== (asset.status || 'Operational') && (status !== 'Operational' || !W.wos.some(w => w.assetId === asset.id && isOpen(w)))) ch.status = status;   // a new work order already took it out of service
       if (Object.keys(ch).length) await CX.backend.update('assets/' + asset.id, { ...ch, log: [...(asset.log || []), { by: me(), at: now, what: `Pre-use inspection${ch.status ? ': ' + ch.status : ''}${meter != null ? ` · ${truck ? 'km' : 'hours'} ${meter}` : ''}` }] });
       rememberUnit(asset.unit);
       toast(wo ? `Saved. ${wo.no} opened for the shop.` : `${asset.unit} inspected: all OK`);
@@ -255,7 +255,7 @@ export function reportForm(unit) {
         const photos = $('#rpP').files.length ? await photosFrom($('#rpP'), a.unit, 3) : [];
         const wo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', where, ...(where === 'field' && loc ? { loc } : {}), notify, pri: where === 'field' || st === 'Non Operational' ? 'urgent' : 'normal',
           title: `${where === 'field' ? 'Field repair' : 'Shop repair'}: ${desc.split('\n')[0].slice(0, 70)}`, desc, astat: st, photos });
-        if (st !== a.status) await CX.backend.update('assets/' + a.id, { status: st, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${wo.no}: ${st}` }] }).catch(() => {});   // crew can’t change a unit’s status; the shop does it from the work order
+        // (opening the work order already took the unit out of service)   // crew can’t change a unit’s status; the shop does it from the work order
         rememberUnit(a.unit); try { localStorage.setItem(RR_WHO, JSON.stringify(notify)); } catch (e) {}
         const to = CX.people().filter(p => notify.includes(p.id)), phones = to.map(p => String(p.phone || '').replace(/[^0-9+]/g, '')).filter(Boolean);
         if (!phones.length) return dlg(`${wo.no} sent`, `<p>It’s in the shop’s work orders${to.length ? ` and on ${esc(to.map(p => p.name.split(' ')[0]).join(', '))}’s My day` : ''}.</p>${tagNote(wo.no, a.unit)}`, [{ label: 'Done', run: () => equipBack() }]);
@@ -300,6 +300,11 @@ async function createWO(d) {
   const wo = { no: 'WO-' + n, by: me(), at: now, status: 'new', pri: 'normal', tech: null, due: '', repairs: [], desc: '', nPhotos: photos.length, log: [{ by: me(), at: now, what: 'Opened (' + (SRC[d.src] || d.src) + ')' }], ...rest };
   await CX.backend.set('wos/' + id, wo);
   for (let i = 0; i < photos.length; i++) await CX.backend.set(`wophotos/${id}~${i + 1}`, { img: photos[i], by: me(), at: now });
+  // A unit with an open repair work order is out of service. Ruben puts it back in service himself (Record work / the unit's status).
+  const a = wo.assetId && assetById(wo.assetId);
+  if (a && a.status !== 'Non Operational' && wo.kind === 'repair') {   // repairs only: scheduled maintenance / inspections / services set up ahead don't take it out of service
+    try { await CX.backend.update('assets/' + a.id, { status: 'Non Operational', statusAt: now, statusNote: `Out of service: ${wo.no} open`, oosWo: wo.no, log: [...(a.log || []), { by: me(), at: now, what: `${wo.no} opened: out of service` }] }); a.status = 'Non Operational'; } catch (e) {}
+  }
   return { id, ...wo };
 }
 export function newWOForm(pre = {}) {

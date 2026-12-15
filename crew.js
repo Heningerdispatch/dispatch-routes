@@ -1,7 +1,7 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
 import { busyWrap } from './common.js';
-import { svcKinds, doneElsewhere, DUP_H } from './common.js';
+import { svcKinds, doneElsewhere, DUP_H, isPriSite } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
@@ -728,7 +728,7 @@ function showPreview() {
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map(l => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${stops.map(s => { const site = s.site;
-      return `<li class="stop"><span class="num">${s.n}</span><div class="body"><div class="nm">${esc(site.name)}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
+      return `<li class="stop"><span class="num">${s.n}</span><div class="body"><div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
         ${addrList(site.addresses).length ? `<ul class="addrs">${addrList(site.addresses).map(a => `<li>${esc(a)}</li>`).join('')}</ul>` : ''}${noteHTML(site)}
         <div class="meta">${hrs(s.lo, s.hi) ? `<span>${hrs(s.lo, s.hi)}</span>` : ''}<a href="${esc(driveLink(site))}" target="_blank" rel="noopener" style="font-weight:700">🚗 Drive here ↗</a><a href="${esc(mapLink(site))}" target="_blank" rel="noopener">Map ↗</a>${site.mapAt ? `<button type="button" class="link" data-smap="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>` : ''}${site.mapFile ? (/\.pdf$/i.test(site.mapFile) ? `<a href="maps/${encodeURIComponent(site.mapFile)}" target="_blank" rel="noopener">Site map ↗</a>` : `<button type="button" class="link" data-smapfile="${esc(site.id)}" style="font-weight:700">🗺 Site map</button>`) : ''}</div></div></li>`; }).join('')}</ol>
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
@@ -853,7 +853,8 @@ function showRoute() {
   app.innerHTML = `${searchHTML()}${touch ? '<div class="banner" style="background:#fdf0d8;border-color:#e3b25f;color:#6b3f00"><b>🧹 SITE CHECK & TOUCH-UP</b><br>Check each site and touch up anything that needs it (shovel, sand, salt). FLHA and at least 2 photos at every site, like a normal visit.</div>' : ''}${reasonBanner(S.event)}${callBanner(S.event, r.id)}${notesHTML(S.event, r)}${isHelping() ? `<div class="banner info helpbar"><span>You’re doing a site on <b>${esc(r.label)}</b>.</span>${homeR ? `<button class="btn sm" id="goHome" type="button">← Back to ${esc(homeR.label)}</button>` : ''}</div>` : ''}<div class="card rhead" style="--c:${esc(r.color || '#1d5fa8')}">
       <h2>${touch ? '🧹 Site check: ' : ''}${esc(r.label)}</h2>
       <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
-      <div class="prog"><b>${doneN} of ${stops.length} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
+      ${priRestCheck(stops)}${S.event.prio && !S.event.prioAll ? '<div class="prinote">⭐ <b>Priority sites first.</b> These are the priority sites on your route. The rest of your route shows up here when the office sends it out.</div>' : ''}
+      <div class="prog"><b>${doneN} of ${stops.length}${S.event.prio && !S.event.prioAll ? ' priority sites' : ''} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
       <div class="row rtbtns" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="swRoute">🔄 Change route</button></div>
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
@@ -935,7 +936,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
     const holdV = open || away, blocked = holdV ? `Finish ${esc((S.sites[holdV.siteId] || {}).name || 'the open site')} first` : '';
-    if (theirs && !holdV) return `<li class="stop" data-site="${esc(s.siteId)}"><span class="num">${s.n ?? '–'}</span><div class="body"><div class="nm">${esc(site.name)}</div><div class="owner">${esc(site.owner || '')}</div>
+    if (theirs && !holdV) return `<li class="stop" data-site="${esc(s.siteId)}"><span class="num">${s.n ?? '–'}</span><div class="body"><div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}</div><div class="owner">${esc(site.owner || '')}</div>
       <div class="small" style="margin-top:4px;color:#1d5fa8"><b>● ${esc((theirs.crew && theirs.crew.length ? theirs.crew : [theirs.startBy]).map(id => personName(id).split(' ')[0]).join(' & '))} ${theirs.crew && theirs.crew.length > 1 ? 'are' : 'is'} on this site</b> · since ${t12(theirs.startMs)}</div></div></li>`;
     const lastDone = done[done.length - 1];
     const prev = !done.length && earlier.length ? `<div class="small muted" style="margin:4px 0">Done earlier this storm: ${earlier.slice(-2).map(v => `${esc(doneWhen(v.endMs))}${v.endBy ? ' by ' + esc(personName(v.endBy).split(' ')[0]) : ''}`).join('; ')}</div>` : '';
@@ -944,7 +945,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
         : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
-    <div class="nm">${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
+    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     ${s._else && !vs.length && !s._dec ? `<div class="dupban"><div>✓ <b>Already done ${esc(dupTxt(s._else))}</b></div><div class="small">Same kind of work, on another route. Skip it, or do it again if it needs it.</div>
       <div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn sm primary" data-dupskip="${esc(s.siteId)}">Skip, already done</button><button type="button" class="btn sm" data-dupagain="${esc(s.siteId)}">Do it again</button></div></div>`
       : s._else && !vs.length && s._dec === 'again' ? `<div class="small" style="color:#3f6690;margin:4px 0">↻ Doing it again: it was done ${esc(dupTxt(s._else))}. <button type="button" class="link" data-dupundo="${esc(s.siteId)}">Change</button></div>` : ''}
@@ -953,6 +954,19 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
     ${act}</div></li>`;
 }
 
+// Priority pass: remember this phone saw the priority-only list; when the office sends out the rest, pop up once and buzz.
+function priRestCheck(stops) {
+  const ev = S.event; if (!ev || !ev.prio || !S.route) return '';
+  const k = `pri:${ev.id}:${S.route.id}`;
+  if (!ev.prioAll) { if (lsGet(k, '') !== 'saw') lsSet(k, 'saw'); return ''; }
+  if (lsGet(k, '') === 'saw') { lsSet(k, 'told');
+    const more = stops.filter(s => !isPriSite(ev, s.siteId, s.site) && !s.skip).length;
+    if (more) setTimeout(() => { try { navigator.vibrate && navigator.vibrate([300, 150, 300]); } catch (e) {}
+      const d = document.createElement('dialog'); d.className = 'podlg';
+      d.innerHTML = `<div class="dh">📍 The rest of your route is out</div><div class="db"><p style="font-size:1.1rem;margin-top:0"><b>${more} more site${more === 1 ? '' : 's'}</b> ${more === 1 ? 'is' : 'are'} now on your list, in your normal route order. ⭐ sites stay marked.</p></div><div class="df"><button class="btn primary" type="button">Got it</button></div>`;
+      document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove()); d.querySelector('button').onclick = () => d.close(); }, 50); }
+  return '';
+}
 const dupTxt = v => { const ev = (S.active || []).find(e => e.id === v.eventId), r = S.routes.find(x => x.id === v.routeId), who = (v.crew || [v.startBy]).map(id => personName(id).split(' ')[0]).join(', ');
   return `${v.endMs ? doneWhen(v.endMs) : ''}${who ? ' by ' + who : ''} on ${ev ? ev.name : r ? r.label : 'another route'}`; };
 function wireStops(stops, vOf, open) {

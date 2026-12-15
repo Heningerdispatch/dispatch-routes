@@ -1144,3 +1144,13 @@ li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
 .wotm { border: 1px solid var(--line); border-radius: 8px; padding: 7px 10px; margin: 5px 0; background: var(--panel) }
 .wotm.me { border: 2px solid #1d5fa8; background: color-mix(in srgb, #1d5fa8 6%, var(--panel)) }
 .wotmn { display: flex; gap: 8px; align-items: baseline; flex-wrap: wrap; margin-bottom: 3px }
+/* Priority pass */
+.prisw { display: flex; gap: 8px; align-items: flex-start; border: 2px solid #d4a017; border-radius: 10px; padding: 9px 12px; margin: 10px 0; background: color-mix(in srgb, #d4a017 9%, var(--panel)) }
+.pribar { display: flex; gap: 12px; align-items: center; justify-content: space-between; flex-wrap: wrap; border: 2px solid #d4a017; border-radius: 10px; padding: 10px 12px; margin: 6px 0 10px; background: color-mix(in srgb, #d4a017 10%, var(--panel)) }
+.pri-on { background: #d4a017 !important; border-color: #d4a017 !important; color: #fff !important }
+.prinote { border: 2px solid #d4a017; border-radius: 10px; padding: 8px 12px; margin: 8px 0; background: color-mix(in srgb, #d4a017 10%, var(--panel)); font-size: .92rem }
+.pristar { margin-right: 4px }
+.pripick { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; margin: 4px 0; background: var(--panel) }
+.pripl { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 10px; margin-top: 4px }
+#evPriPick { margin: -4px 0 10px }
+.wfcrew { font-size: .88rem; font-weight: 700; color: var(--fg); margin-top: 1px }
