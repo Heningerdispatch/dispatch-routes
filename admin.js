@@ -1172,7 +1172,7 @@ function events(p) {
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="snow" ${isTouch ? '' : 'checked'}> <b>Snow event</b> <span class="small muted">· clearing, plowing, sanding</span></label>
         <label class="chk" style="border:1px solid var(--line);border-radius:8px;padding:8px 10px"><input type="radio" name="evK" value="touch" ${isTouch ? 'checked' : ''}> <b>Site checks & touch-ups</b> <span class="small muted">· a day or two later: check each site, fix what’s needed</span></label></div>
       <p id="evKHelp">Crews do the FLHA and at least 2 photos at every site either way. With <b>Site checks & touch-ups</b> their screen and the field tickets say “Site check & touch-up”.</p>
-      </div><label class="f" for="evn">Name <span class="small muted">· fills in by itself from the routes and the day crews start</span></label><input id="evn" data-auto="1" value="${esc(evAuto([], isTouch, null))}" readonly class="autoname">
+      </div><label class="f" for="evn">Name <span class="small muted">· fills in by itself</span> <button type="button" class="link small" id="evnRn">✎ Rename</button><button type="button" class="link small" id="evnAu" hidden>↺ Automatic name</button></label><input id="evn" data-auto="1" value="${esc(evAuto([], isTouch, null))}" readonly class="autoname">
       ${reasonFields('evRs')}
       ${whenField('evCall', null)}
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
@@ -1199,7 +1199,9 @@ function events(p) {
   p.addEventListener('change', e => { if (e.target.matches('#evPri, input[data-plan]')) priRefresh(); });
   const evSync = () => { const n = $('#evn', p); if (!n || n.dataset.auto !== '1') return; const t = ($$('[name="evK"]', p).find(x => x.checked) || {}).value === 'touch';
     n.value = evAuto($$('input[data-plan]:checked', p).map(i => routeById(i.value)).filter(Boolean), t, readWhen('evCall'), !t && !!($('#evPri', p) && $('#evPri', p).checked)); };
-  if ($('#evn', p)) {
+  if ($('#evn', p)) { const n0 = $('#evn', p);
+    $('#evnRn', p).onclick = () => { n0.readOnly = false; n0.dataset.auto = '0'; n0.classList.remove('autoname'); n0.focus(); n0.select(); $('#evnRn', p).hidden = true; $('#evnAu', p).hidden = false; };
+    $('#evnAu', p).onclick = () => { n0.readOnly = true; n0.dataset.auto = '1'; n0.classList.add('autoname'); $('#evnRn', p).hidden = false; $('#evnAu', p).hidden = true; evSync(); };
     p.addEventListener('change', e => { if (e.target.matches('input[data-plan], [name="evK"], #evCallD, #evCallT, #evPri')) evSync(); }); p.addEventListener('click', e => { if (e.target.closest('[data-all]')) setTimeout(evSync, 0); }); evSync(); }
   $$('[name="evK"]', p).forEach(x => x.onchange = () => { const n = $('#evn', p), t = x.value === 'touch'; if (n.value === def || n.value === defTouch) n.value = t ? defTouch : def; $('#startEv', p).textContent = t ? 'Send out site checks & touch-ups' : 'Start Job'; });
   twoTap($('#startEv'), 'Tap again to start it', async () => {
@@ -1209,7 +1211,7 @@ function events(p) {
     const callMs = readWhen('evCall'), rt = routeTimes(p, 'evCall'), callBy = {};
     for (const rid of routes) if (rt[rid]) callBy[rid] = rt[rid];
     const prio = !touch && !!($('#evPri') && $('#evPri').checked);
-    const nt = $('#evNote').value.trim(), name = evAuto(routes.map(routeById).filter(Boolean), touch, callMs, prio), rsn = readReason('evRs');
+    const nt = $('#evNote').value.trim(), name = ($('#evn').dataset.auto === '0' && $('#evn').value.trim()) || evAuto(routes.map(routeById).filter(Boolean), touch, callMs, prio), rsn = readReason('evRs');
     const go = async (mods = {}) => {
       const prioSet = prio && $('#evPriPick', p) ? priPicked($('#evPriPick', p)) : null;
       if (prio) for (const rid of routes) { const o = priOrder(routeById(rid), prioSet); if (o.length > 1) { mods[rid] = mods[rid] || {}; mods[rid].order = o; } }
@@ -1369,7 +1371,7 @@ const jobDay = ms => new Date(ms || Date.now()).toLocaleDateString('en-CA', { we
 const firstNames = ids => { const n = ids.map(id => pname(id).split(' ')[0]).filter(Boolean); return n.length > 3 ? n.slice(0, 3).join(', ') + ' +' + (n.length - 3) : n.join(' & '); };
 const qjDefault = (call = null) => 'Quick job · ' + jobDay(call);
 const qjAuto = () => { const sv = QJ.svcs.map(k => SVC[k] || QJ_EXTRA[k] || (k === 'other' ? 'Other work' : k)).join(' + ');
-  const site = QJ.sites.length === 1 ? (S.sites[QJ.sites[0]] || {}).name : QJ.sites.length > 1 ? QJ.sites.length + ' sites' : '';
+  const site = QJ.sites.length === 1 ? (S.sites[QJ.sites[0]] || {}).name : '';
   return [sv || 'Quick job', site, firstNames(QJ.crew), jobDay(QJ.call)].filter(Boolean).join(' · '); };
 const evAuto = (routes, touch, call, prio) => { const kinds = [...new Set(routes.map(r => (PLANS[r.plan] || {}).short || r.label))];
   return [touch ? 'Site checks' : 'Snow event', prio ? '⭐ Priority first' : '', kinds.length > 3 ? routes.length + ' routes' : kinds.join(', '), jobDay(call)].filter(Boolean).join(' · '); };
@@ -1377,7 +1379,7 @@ function quickJobCard() {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   return `<div class="card dcard" id="qjCard" style="--dc:${DKIND.quick[2]}">${dHead('quick', 'Quick job', 'One-off work at the sites you pick')}
     <p class="muted small">For one-off work: only the sites you pick go out, as their own route and their own event, so the report shows just those sites. Crews see it at the top of their route list.</p>
-    <label class="f" for="qjName">Name <span class="small muted">· fills in by itself from the work, sites, crew and day</span></label><input id="qjName" value="${esc(qjAuto())}" readonly class="autoname">
+    <label class="f" for="qjName">Name <span class="small muted">· fills in by itself</span> <button type="button" class="link small" id="qjRn" ${QJ.auto ? '' : 'hidden'}>✎ Rename</button><button type="button" class="link small" id="qjAu" ${QJ.auto ? 'hidden' : ''}>↺ Automatic name</button></label><input id="qjName" value="${esc(QJ.auto ? qjAuto() : QJ.name)}" ${QJ.auto ? 'readonly class="autoname"' : ''}>
     <label class="f" for="qjFind">Add sites</label><input id="qjFind" type="search" value="${esc(QJ.q)}" placeholder="Search a site name, client or address" autocomplete="off">
     <div id="qjHits"></div>
     <p class="small" style="margin:6px 0"><button class="link" id="qjNew" type="button">+ Site isn’t in the list: add a new site</button></p>
@@ -1417,12 +1419,15 @@ function wireQuickJob(p) {
   if (who) who.onclick = () => { const box = $('#qjWhoBox', p); QJ.whoOpen = box.hidden; box.hidden = !box.hidden; who.setAttribute('aria-expanded', String(!box.hidden)); who.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ${box.hidden ? '▾' : '▴'}`; };
   if (!$('#qjCard')) return;
   const refresh = () => {
-    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i) i.value = qjAuto(); }
+    $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); }
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
     $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
-  const syncQjName = () => { const i = $('#qjName', p); if (i) i.value = qjAuto(); };
+  const syncQjName = () => { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); };
+  $('#qjRn', p).onclick = () => { const i = $('#qjName', p); QJ.auto = false; QJ.name = i.value; i.readOnly = false; i.classList.remove('autoname'); i.focus(); i.select(); $('#qjRn', p).hidden = true; $('#qjAu', p).hidden = false; };
+  $('#qjAu', p).onclick = () => { const i = $('#qjName', p); QJ.auto = true; QJ.name = ''; i.readOnly = true; i.classList.add('autoname'); $('#qjRn', p).hidden = false; $('#qjAu', p).hidden = true; syncQjName(); };
+  $('#qjName', p).oninput = e => { if (!QJ.auto) QJ.name = e.target.value; };
   $$('[data-qjt]', p).forEach(b => b.onchange = () => { QJ.svcs = QJ_TASKS.map(t => t[0]).filter(x => $(`[data-qjt="${x}"]`, p).checked); b.closest('.qjb').classList.toggle('on', b.checked); syncQjName(); });
   $$('[name=qjBill]', p).forEach(r => r.onchange = () => { QJ.bill = r.value; $$('[role=radiogroup] .qjb', p).forEach(l => l.classList.toggle('on', l.contains(r))); });
   $('#qjRsR').onchange = e => { QJ.reason = e.target.value; }; $('#qjRsN').oninput = e => { QJ.note = e.target.value; };
@@ -1440,7 +1445,7 @@ function wireQuickJob(p) {
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
     try {
-      await sendQuickJob(qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
+      await sendQuickJob((!QJ.auto && QJ.name.trim()) || qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
       QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); }
   });
