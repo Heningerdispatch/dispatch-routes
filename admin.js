@@ -3613,21 +3613,24 @@ function empProfile(x) {
   d.classList.add('wide'); d.addEventListener('close', () => d.classList.remove('wide'), { once: true });
 }
 function people(p) {
-  p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
-    <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
-    ${S.people.length > 6 ? '<input id="pplQ" type="search" placeholder="🔍 Find a person" style="margin:6px 0" autocomplete="off">' : ''}
-    <div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
-    ${S.people.map(x => `<tr data-pq="${esc((x.name + ' ' + groupOf(S.gcfg, x).name).toLowerCase())}" style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
+  const pRow = x => `<tr data-pq="${esc((x.name + ' ' + groupOf(S.gcfg, x).name).toLowerCase())}" style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
       <td data-l="Crew PIN">${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td data-l="Office login">${x.emailUid ? esc(x.email || 'Yes') : '<span class="muted">none</span>'}</td><td data-l="Status">${x.active === false ? 'Turned off' : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
         <button class="btn sm primary" data-prf="${x.id}" type="button">Profile</button><button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>${x.welcome && x.welcome.at ? ` <span class="small" style="color:var(--ok,#1e7b45)">✓ sent ${esc(day(x.welcome.at))}</span>` : ''}`}
-        ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>`;
+        ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`;
+  const offP = S.people.filter(x => x.active === false);
+  p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
+    <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
+    ${S.people.length > 6 ? '<input id="pplQ" type="search" placeholder="🔍 Find a person" style="margin:6px 0" autocomplete="off">' : ''}
+    <div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>
+    ${S.people.filter(x => x.active !== false).map(pRow).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>
+    ${offP.length ? `<details class="card" id="pplOff" style="margin-top:10px"><summary><b>Turned off (${offP.length})</b> <span class="muted small">· people who have left or aren’t working now. Turn them back on here.</span></summary><div class="tscroll pplw"><table class="t pplt"><thead><tr><th>Name</th><th>Group</th><th>Crew PIN</th><th>Office login</th><th>Status</th><th></th></tr></thead><tbody>${offP.map(pRow).join('')}</tbody></table></div></details>` : ''}`;
   p.insertAdjacentHTML('beforeend', groupsCard());
   wireGroups(p);
   $('#addP').onclick = () => personForm(null);
-  const pq = $('#pplQ', p); if (pq) pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); $$('[data-pq]', p).forEach(tr => { tr.hidden = !w.every(t => tr.dataset.pq.includes(t)); }); };
+  const pq = $('#pplQ', p); if (pq) pq.oninput = () => { const w = pq.value.toLowerCase().split(/\s+/).filter(Boolean); $$('[data-pq]', p).forEach(tr => { tr.hidden = !w.every(t => tr.dataset.pq.includes(t)); }); const off = $('#pplOff', p); if (off && w.length && $$('#pplOff [data-pq]', p).some(tr => !tr.hidden)) off.open = true; };
   $$('[data-pe]').forEach(b => b.onclick = () => personForm(S.people.find(x => x.id === b.dataset.pe)));
   $$('[data-prf]').forEach(b => b.onclick = () => empProfile(S.people.find(x => x.id === b.dataset.prf)));
   $$('[data-send]').forEach(b => b.onclick = () => sendWelcome(S.people.find(x => x.id === b.dataset.send)));
@@ -3692,12 +3695,13 @@ function sendWelcome(x) {
     <p class="small muted">Opens your own Messages or email app with this filled in. You can edit it first.</p>
     <textarea id="swM" rows="12" style="width:100%">${esc(msg)}</textarea>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
-      <a class="btn primary" id="swT" href="#">💬 Text${phone ? ' ' + esc(x.phone) : ''}</a>
+      <a class="btn primary" id="swT" href="#">💬 Text${phone ? ' ' + esc(x.phone) : ''}${/android|iphone|ipad|ipod/i.test(navigator.userAgent) ? '' : ' <span class="small" style="font-weight:400">(phone only)</span>'}</a>
       <a class="btn" id="swE" href="#">✉️ Email${mail ? ' ' + esc(mail) : ''}</a>
       <button class="btn" id="swC" type="button">Copy</button>
       ${navigator.share ? '<button class="btn" id="swS" type="button">Share…</button>' : ''}</div>
     ${!phone && !mail ? '<p class="small muted">Add their work phone or email in Employee setup to fill those in.</p>' : ''}
     <p class="small muted">Texting works from a phone (or a Mac with Messages). On a Windows computer, use Email or Copy.</p>
+    <div id="swWarn" class="banner warn" hidden style="margin-top:8px"></div>
     <div id="swAsk" class="banner info" hidden style="margin-top:8px"><b>Did it send?</b> <span class="small">The app can’t see your Messages or email, so tap Yes once it’s gone.</span>
       <div class="row" style="gap:6px;margin-top:6px"><button class="btn primary" id="swYes" type="button">✓ Yes, it’s sent</button><button class="btn" id="swNo" type="button">Not yet</button></div></div>`, [{ label: 'Close' }]);
   const body = () => $('#swM').value;
@@ -3707,8 +3711,19 @@ function sendWelcome(x) {
   $('#swYes').onclick = async () => { const w = { at: Date.now(), by: S.me || '', how };
     try { await backend.update('people/' + x.id, { welcome: w }); x.welcome = w; $('#swAsk').hidden = true; const l = $('#swLast'); l.innerHTML = sentTxt(w); l.style.color = 'var(--ok,#1e7b45)'; toast(`✓ Marked sent to ${first || x.name}`); } catch (e) { toast(errText(e), 'bad'); } };
   $('#swNo').onclick = () => { $('#swAsk').hidden = true; };
-  $('#swT').onclick = e => { e.preventDefault(); ask('text'); location.href = `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(body())}`; };
-  $('#swE').onclick = e => { e.preventDefault(); ask('email'); location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(`Your HL app: ${co.name || 'Heninger Landscaping'}`)}&body=${encodeURIComponent(body())}`; };
+  // On a computer: texting can't work (Windows has no Messages), and email only opens if an email program is set up.
+  const mobile = /android|iphone|ipad|ipod/i.test(navigator.userAgent) || (/mac/i.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+  const mac = /mac/i.test(navigator.userAgent) && !mobile;
+  const warn = (html, then) => { const a = $('#swWarn'); a.innerHTML = html; a.hidden = false; const c = a.querySelector('[data-wc]'); if (c) c.onclick = () => $('#swC').click(); const g = a.querySelector('[data-wgo]'); if (g) g.onclick = () => { a.hidden = true; then(); }; setTimeout(() => a.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50); };
+  const doText = () => { ask('text'); location.href = `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(body())}`; };
+  const doMail = () => { ask('email'); location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(`Your HL app: ${co.name || 'Heninger Landscaping'}`)}&body=${encodeURIComponent(body())}`; };
+  $('#swT').onclick = e => { e.preventDefault();
+    if (mobile) return doText();
+    if (mac) return warn('<b>📱 Texting from a Mac only works if Messages is set up with your iPhone.</b> Otherwise open HL Office on your phone and send it from there, or Copy it.<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" data-wgo>Open Messages anyway</button><button class="btn sm" type="button" data-wc>Copy instead</button></div>', doText);
+    warn('<b>📱 Texting only works from a phone.</b> This computer can’t send texts. Open HL Office on your phone and tap Send app link → Text there, or Copy the message and text it yourself.<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" data-wc>Copy the message</button></div>'); };
+  $('#swE').onclick = e => { e.preventDefault();
+    if (mobile) return doMail();
+    warn('<b>✉️ Email opens this computer’s email program</b> (like Outlook or Mail). If nothing opens, there isn’t one set up: Copy the message and paste it into a new email in Gmail or Outlook on the web.<div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" data-wgo>Open my email program</button><button class="btn sm" type="button" data-wc>Copy instead</button></div>', doMail); };
   $('#swC').onclick = async () => { try { await navigator.clipboard.writeText(body()); toast('Copied. Paste it into a text or email.'); ask('copied'); } catch (e) { $('#swM').select(); toast('Select all and copy', 'bad'); } };
   if ($('#swS')) $('#swS').onclick = () => navigator.share({ title: 'HL app', text: body() }).then(() => ask('shared')).catch(() => {});
 }
