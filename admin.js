@@ -154,7 +154,7 @@ function start() {
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: dayKinds(v.startMs), drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   S.unsubs.push(startGift({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab }));
-  S.unsubs.push(startOfficeDaily({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab, flhaCfg: () => S.flha, openTickets: (vs, title) => openTickets(vs, title), go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
+  S.unsubs.push(startOfficeDaily({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab, flhaCfg: () => S.flha, openTickets: (vs, title) => openTickets(vs, title), coHeader: () => coHeaderHTML(), tkCss: () => TK_CSS, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   S.unsubs.push(startProjects({ openJob: id => openOneOff(id), backend, app: 'office', me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {}, pos: () => allPOs(), company: () => S.company || {}, draw, view: () => S.tab }));
   initEstimates({ canProj: () => projOk(), makeProject: o => createProject(o), openProject: goProject, backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
@@ -1291,6 +1291,12 @@ function events(p) {
   $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-editev]', p).forEach(b => b.onclick = () => editEvent(b.dataset.editev));
   $$('[data-delev]', p).forEach(b => twoTap(b, 'Tap again to delete for good', () => deleteEvent(b.dataset.delev)));
+  // Ended by mistake (or a crew is still out): put it back on the live dashboard and the crews' phones. Nothing done on it is lost.
+  $$('[data-reopen]', p).forEach(b => twoTap(b, 'Tap again to reopen it', async () => {
+    const ev = evById(b.dataset.reopen); if (!ev) return;
+    const temp = S.routes.filter(r => r.temp && r.archived && (ev.routes || []).includes(r.id)).map(r => ({ op: 'update', path: 'routes/' + r.id, data: { archived: false } }));
+    try { await backend.batch([{ op: 'update', path: 'events/' + ev.id, data: { active: true, endMs: null, endedBy: null } }, ...temp]); toast(`▶ ${ev.quick ? 'Quick job' : 'Snow event'} reopened. It’s back on the live dashboard and crews’ phones.`); } catch (e) { toast(errText(e), 'bad'); }
+  }));
   const back = () => { S.backTo = { tab: 'events', label: 'Dispatch', y: window.scrollY, view: null }; S.pastOpen = true; };
   $$('[data-view]', p).forEach(b => b.onclick = () => { back(); S.viewEventId = b.dataset.view; ensureVisits(S.viewEventId); S.tab = 'dash'; window.scrollTo(0, 0); drawNow(); });
   $$('[data-rep]', p).forEach(b => b.onclick = () => { back(); S.repEventId = b.dataset.rep; ensureVisits(S.repEventId); S.tab = 'reports'; window.scrollTo(0, 0); drawNow(); });
@@ -4044,7 +4050,7 @@ function pastEventsHTML() {
       <div class="pevt"><b>${esc(e.name)}</b>${run ? '<span class="tag green">● Running</span>' : ''}</div>
       <div class="pevcrew">${crew ? '👷 ' + esc(crew) : '<span class="muted">No crew signed on</span>'}</div></div>
       <div class="pevhow">${how(e)}</div>
-      <div class="pevbtn"><button class="btn sm" data-view="${e.id}" type="button">🗺 View</button><button class="btn sm" data-rep="${e.id}" type="button">📊 Report</button>
+      <div class="pevbtn"><button class="btn sm" data-view="${e.id}" type="button">🗺 View</button><button class="btn sm" data-rep="${e.id}" type="button">📊 Report</button>${run ? '' : `<button class="btn sm" data-reopen="${e.id}" type="button" title="Ended by mistake, or crews still out? Put it back on the live dashboard and crews’ phones">▶ Reopen</button>`}
         ${canDeleteEvents() ? `<button class="link small" data-editev="${e.id}" type="button">Edit</button>` : ''}${canDeleteEvents() && !run ? `<button class="link small" data-delev="${e.id}" type="button" style="color:var(--warn)">Delete</button>` : ''}</div></div>`;
   }
   return `<div class="pevlist">${out}</div>`;

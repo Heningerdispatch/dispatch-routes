@@ -236,6 +236,16 @@ export function clockGate(then, opts = {}) {
      { label: '⏱ Clock in now', cls: 'primary', run: d => { d.close(); clockIn(); const t0 = Date.now();
         const w = setInterval(() => { if (clockInfo().on) { clearInterval(w); then(); } else if (Date.now() - t0 > 180e3 || (!document.querySelector('dialog[open]') && Date.now() - t0 > 20e3 && !clockInfo().on)) clearInterval(w); }, 600); } }]);
 }
+// Crew home "Time clock" tile: one pop-up with the big button (clock in or out), my hours and time off.
+export function clockPanel() {
+  const ci = clockInfo(); if (!ci.user) return toast('You don’t use the time clock', 'bad');
+  if (ci.salary) return timeOff();
+  const o = openPunch(), now = Date.now(), { okNow, later } = nextStart(now);
+  const d = crewDlg('⏱ Time clock', o ? `<p style="font-size:1.1rem"><b>On the clock</b> since ${esc(t12(o.inMs))}${new Date(o.inMs).toDateString() !== new Date().toDateString() ? ' ' + esc(day(o.inMs)) : ''} · <b>${esc(hm(now - o.inMs))}</b></p>${pending(o) ? '<p class="small">Waiting for the office to OK your clock-in</p>' : ''}`
+    : `<p style="font-size:1.1rem"><b>Not clocked in</b></p><p class="small muted">${esc(okNow ? (okNow.ms ? 'Start ' + t12(okNow.ms) + (okNow.label ? ' · ' + okNow.label : '') : okNow.label || '') : later ? 'Next start ' + t12(later.ms) : '')}</p>`,
+    [{ label: 'My hours', run: dd => { dd.close(); myHours(0); } }, { label: 'Time off', run: dd => { dd.close(); timeOff(); } }, { label: o ? 'Clock out' : '⏱ Clock in', cls: o ? 'danger' : 'primary', run: dd => { if (!o) { dd.close(); clockIn(); } } }]);
+  if (o) { const b = [...d.querySelectorAll('.df button')].pop(); twoTap(b, 'Tap again to clock out', () => { d.close(); clockOut(); }); }
+}
 // Still on the clock 14+ hours (forgot to clock out): ask before anything else. "Still working" snoozes it for 4 hours on this phone.
 // "I forgot" clocks them out now with the finish time they give; the office fixes the time before payroll, and they can clock straight back in.
 const STALE_H = 14, SNOOZE = 'hl-stale-snooze';

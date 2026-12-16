@@ -7,7 +7,7 @@ import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaRate, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
-import { startClock, stopClock, periodOf, payAnchor, clockGate } from './timeclock.js';
+import { startClock, stopClock, periodOf, payAnchor, clockGate, clockPanel } from './timeclock.js';
 import { initWorkflow, workflowHTML, wireWorkflow, myRole } from './workflow.js';
 import { notifyIncident } from './incidents.js';
 import { startCrewSign } from './safetyforms.js';
@@ -651,7 +651,7 @@ function homeAct(k) {
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
   if (k.startsWith('dt:')) return crewTask(k.slice(3));
   if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
-  if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
+  if (k === 'clock') return clockPanel();
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());
   if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return clockGate(() => preuseForm(), { what: 'A pre-use inspection' }); if (k === 'rep') return clockGate(() => reportForm(), { what: 'A repair request' }); if (k === 'myrr') return myRepairs(); if (k === 'gift') { location.href = './giftrun.html?me=' + encodeURIComponent(myId() || ''); return; } if (k === 'mywo') return myWorkOrders(); if (k === 'proj') return crewProjects(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'where') return crewBoard();
