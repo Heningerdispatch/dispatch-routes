@@ -1386,6 +1386,7 @@ function quickJobCard() {
     <label class="f" for="qjName">Name <span class="small muted">· fills in by itself</span> <button type="button" class="link small" id="qjRn" ${QJ.auto ? '' : 'hidden'}>✎ Rename</button><button type="button" class="link small" id="qjAu" ${QJ.auto ? 'hidden' : ''}>↺ Automatic name</button></label><input id="qjName" value="${esc(QJ.auto ? qjAuto() : QJ.name)}" ${QJ.auto ? 'readonly class="autoname"' : ''}>
     <label class="f" for="qjFind">Add sites</label><input id="qjFind" type="search" value="${esc(QJ.q)}" placeholder="Search a site name, client or address" autocomplete="off">
     <div id="qjHits"></div>
+    <div class="row" style="gap:6px;align-items:center;margin:6px 0;flex-wrap:wrap"><label class="small" for="qjFrom" style="margin:0">Or load every site from a route:</label><select id="qjFrom" style="width:auto;flex:0 1 260px"><option value="">Pick a route…</option>${S.routes.filter(r => !r.temp && r.plan !== 'quick' && (r.stops || []).length).sort((a, b) => ((PLANS[a.plan] || {}).label || a.plan).localeCompare((PLANS[b.plan] || {}).label || b.plan) || (a.order || 0) - (b.order || 0)).map(r => `<option value="${esc(r.id)}">${esc(((PLANS[r.plan] || {}).label || r.plan) + ' · ' + (r.label || r.name || r.id))} (${(r.stops || []).length})</option>`).join('')}</select></div>
     <p class="small" style="margin:6px 0"><button class="link" id="qjNew" type="button">+ Site isn’t in the list: add a new site</button></p>
     <div id="qjList">${qjListHTML()}</div>
     <div style="margin-top:10px"><button type="button" class="btn" id="qjWho" aria-expanded="${QJ.whoOpen || QJ.crew.length ? 'true' : 'false'}">👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ${QJ.whoOpen || QJ.crew.length ? '▴' : '▾'}</button>
@@ -1439,6 +1440,9 @@ function wireQuickJob(p) {
   $('#qjRsR').onchange = e => { QJ.reason = e.target.value; }; $('#qjRsN').oninput = e => { QJ.note = e.target.value; };
   ['qjCallD', 'qjCallT'].forEach(i => $('#' + i).addEventListener('change', () => { QJ.call = readWhen('qjCall'); syncQjName(); }));
   $('#qjFind').oninput = e => { QJ.q = e.target.value; refresh(); };
+  $('#qjFrom').onchange = e => { const r = routeById(e.target.value); e.target.value = ''; if (!r) return;
+    const ids = (r.stops || []).map(st => st.siteId).filter(id => S.sites[id]), add = ids.filter(id => !QJ.sites.includes(id));
+    QJ.sites.push(...add); refresh(); toast(add.length ? `Added ${add.length} site${add.length > 1 ? 's' : ''} from ${r.label || r.name || 'that route'}${add.length < ids.length ? ` (${ids.length - add.length} already on the list)` : ''}. Remove any you don’t need with ✕.` : 'Those sites are already on the list'); };
   $$('[data-qjc]', p).forEach(c => c.onchange = () => { QJ.crew = $$('[data-qjc]:checked', p).map(x => x.dataset.qjc); syncQjName(); const w = $('#qjWho', p); if (w) w.textContent = `👥 Who’s going${QJ.crew.length ? ` (${QJ.crew.length})` : ''} ▴`; });
   refresh();
   $('#qjNew').onclick = () => wirePinTools(dialog('New site for this quick job', siteFields({ name: QJ.q }, {}, true), [{ label: 'Cancel' }, { label: 'Add site', cls: 'primary', run: async d => {
