@@ -490,7 +490,8 @@ function flhaTicketHTML(v, fno) {
 }
 /* ---------- Dialog ---------- */
 function dialog(title, body, buttons) {
-  const d = $('#dlg'); $('#dlgH').textContent = title; $('#dlgB').innerHTML = body; const f = $('#dlgF'); f.innerHTML = '';
+  const d = $('#dlg'); $('#dlgH').textContent = title; $('#dlgB').innerHTML = body;
+  { const x = document.createElement('button'); x.type = 'button'; x.className = 'dlgx'; x.setAttribute('aria-label', 'Close'); x.title = 'Close'; x.textContent = '✕'; x.onclick = () => d.close(); $('#dlgH').appendChild(x); } const f = $('#dlgF'); f.innerHTML = '';
   for (const b of buttons) {
     const el = document.createElement('button'); el.type = 'button'; el.className = 'btn ' + (b.cls || ''); el.textContent = b.label;
     if (b.two) twoTap(el, b.two, () => b.run(d)); else el.onclick = () => b.run ? b.run(d) : d.close();
@@ -3619,7 +3620,7 @@ function people(p) {
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
-        <button class="btn sm primary" data-prf="${x.id}" type="button">Profile</button><button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>`}
+        <button class="btn sm primary" data-prf="${x.id}" type="button">Profile</button><button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>${x.welcome && x.welcome.at ? ` <span class="small" style="color:var(--ok,#1e7b45)">✓ sent ${esc(day(x.welcome.at))}</span>` : ''}`}
         ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`).join('') || '<tr><td colspan="6" class="muted">No people yet. Add them here or import the starting data.</td></tr>'}</tbody></table></div>`;
   p.insertAdjacentHTML('beforeend', groupsCard());
   wireGroups(p);
@@ -3647,7 +3648,7 @@ function personForm(x) {
     <label class="f" for="pR">Group <span class="muted small">(what they can see and do)</span></label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="pXs" ${(x.extra || {}).shop ? 'checked' : ''}> 🔧 <b>Work orders & shop time</b> <span class="small muted">in the crew app, on top of their group (e.g. a crew member who’s also a mechanic)</span></label>
     ${isNew ? '<p class="small muted">Set their crew app PIN (and office login if they need one) from the People list after saving.</p>' : `<p class="small" style="margin:6px 0 0">Crew app: ${x.pinUid ? `PIN set ${esc(day(x.pinSetMs))}` : '<span class="muted">no PIN yet</span>'} <button class="link small" type="button" id="pPin">${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
-      <button class="link small" type="button" id="pSend">📲 Send app link</button> · Office app: ${x.emailUid ? esc(x.email || 'login linked') : groupOf(S.gcfg, x).office ? '<span class="muted">no login yet</span>' : '<span class="muted">not in this group</span>'}</p>`}
+      <button class="link small" type="button" id="pSend">📲 Send app link</button>${x.welcome && x.welcome.at ? ` <span class="small" style="color:var(--ok,#1e7b45)">✓ sent ${esc(day(x.welcome.at))}</span>` : ''} · Office app: ${x.emailUid ? esc(x.email || 'login linked') : groupOf(S.gcfg, x).office ? '<span class="muted">no login yet</span>' : '<span class="muted">not in this group</span>'}</p>`}
     ${modOk('time') ? empTimeHTML(x) : ''}`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
@@ -3684,7 +3685,9 @@ function sendWelcome(x) {
     ...(office ? ['', `Office app (on a computer): ${offUrl}${x.email ? ` · sign in with ${x.email}` : ''}`] : []),
     '', `Questions? Call the office at ${co.phone || '403-453-1466'}.`].join('\n');
   const ios = /iphone|ipad|mac/i.test(navigator.userAgent), phone = String(x.phone || '').replace(/[^0-9+]/g, ''), mail = x.contactEmail || x.email || '';
-  dialog(`Send the app link: ${x.name}`, `<p class="small muted">Opens your own Messages or email app with this filled in. You can edit it first.</p>
+  const sentTxt = w => w && w.at ? `✓ Sent ${esc(dayTime(w.at))}${w.by ? ' by ' + esc(pname(w.by)) : ''}${w.how ? ' (' + esc(w.how) + ')' : ''}` : 'Not sent yet';
+  dialog(`Send the app link: ${x.name}`, `<p class="small" id="swLast" style="margin:0 0 6px;font-weight:700;color:${x.welcome && x.welcome.at ? 'var(--ok,#1e7b45)' : 'var(--muted,#667)'}">${sentTxt(x.welcome)}</p>
+    <p class="small muted">Opens your own Messages or email app with this filled in. You can edit it first.</p>
     <textarea id="swM" rows="12" style="width:100%">${esc(msg)}</textarea>
     <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap">
       <a class="btn primary" id="swT" href="#">💬 Text${phone ? ' ' + esc(x.phone) : ''}</a>
@@ -3692,12 +3695,20 @@ function sendWelcome(x) {
       <button class="btn" id="swC" type="button">Copy</button>
       ${navigator.share ? '<button class="btn" id="swS" type="button">Share…</button>' : ''}</div>
     ${!phone && !mail ? '<p class="small muted">Add their work phone or email in Employee setup to fill those in.</p>' : ''}
-    <p class="small muted">Texting works from a phone (or a Mac with Messages). On a Windows computer, use Email or Copy.</p>`, [{ label: 'Done' }]);
+    <p class="small muted">Texting works from a phone (or a Mac with Messages). On a Windows computer, use Email or Copy.</p>
+    <div id="swAsk" class="banner info" hidden style="margin-top:8px"><b>Did it send?</b> <span class="small">The app can’t see your Messages or email, so tap Yes once it’s gone.</span>
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn primary" id="swYes" type="button">✓ Yes, it’s sent</button><button class="btn" id="swNo" type="button">Not yet</button></div></div>`, [{ label: 'Close' }]);
   const body = () => $('#swM').value;
-  $('#swT').onclick = e => { e.preventDefault(); location.href = `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(body())}`; };
-  $('#swE').onclick = e => { e.preventDefault(); location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(`Your HL app: ${co.name || 'Heninger Landscaping'}`)}&body=${encodeURIComponent(body())}`; };
-  $('#swC').onclick = async () => { try { await navigator.clipboard.writeText(body()); toast('Copied. Paste it into a text or email.'); } catch (e) { $('#swM').select(); toast('Select all and copy', 'bad'); } };
-  if ($('#swS')) $('#swS').onclick = () => navigator.share({ title: 'HL app', text: body() }).catch(() => {});
+  // The app can't tell if a text or email actually went: ask, and keep who sent it and when on their record.
+  let how = '';
+  const ask = h => { how = h; const a = $('#swAsk'); if (a) { a.hidden = false; setTimeout(() => a.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50); } };
+  $('#swYes').onclick = async () => { const w = { at: Date.now(), by: S.me || '', how };
+    try { await backend.update('people/' + x.id, { welcome: w }); x.welcome = w; $('#swAsk').hidden = true; const l = $('#swLast'); l.innerHTML = sentTxt(w); l.style.color = 'var(--ok,#1e7b45)'; toast(`✓ Marked sent to ${first || x.name}`); } catch (e) { toast(errText(e), 'bad'); } };
+  $('#swNo').onclick = () => { $('#swAsk').hidden = true; };
+  $('#swT').onclick = e => { e.preventDefault(); ask('text'); location.href = `sms:${phone}${ios ? '&' : '?'}body=${encodeURIComponent(body())}`; };
+  $('#swE').onclick = e => { e.preventDefault(); ask('email'); location.href = `mailto:${encodeURIComponent(mail)}?subject=${encodeURIComponent(`Your HL app: ${co.name || 'Heninger Landscaping'}`)}&body=${encodeURIComponent(body())}`; };
+  $('#swC').onclick = async () => { try { await navigator.clipboard.writeText(body()); toast('Copied. Paste it into a text or email.'); ask('copied'); } catch (e) { $('#swM').select(); toast('Select all and copy', 'bad'); } };
+  if ($('#swS')) $('#swS').onclick = () => navigator.share({ title: 'HL app', text: body() }).then(() => ask('shared')).catch(() => {});
 }
 function pinForm(x) {
   dialog(`${x.pinUid ? 'Change' : 'Set'} PIN`, `<label class="f" for="fN">Full name (shown on the crew sign-in list)</label><input id="fN" value="${esc(x.name)}">

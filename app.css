@@ -1228,3 +1228,7 @@ dialog.docov.docdlg { width: 100vw; height: 100vh; height: 100dvh; max-width: no
 .morebox > summary::-webkit-details-marker { display: none } .morebox[open] > summary { margin-bottom: 6px }
 body.app-crew .btn.big1 { min-height: 64px; font-size: 1.2rem; font-weight: 800 }
 body.app-crew li.stop:not(.next):not(.onsite) .acts .link[data-alt] { font-size: .9rem; color: var(--muted) }
+/* ✕ close on office pop-ups */
+#dlgH { position: relative; padding-right: 44px }
+#dlgH .dlgx { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 1.25rem; cursor: pointer; line-height: 1 }
+#dlgH .dlgx:hover { background: color-mix(in srgb, currentColor 10%, transparent) }
