@@ -48,6 +48,7 @@ const DEF = {
   incl: 'Locates (Utility Safety Partners) before any digging\nSite clean-up at the end of each day\nRemoval of our waste',
   excl: 'Permits and engineering unless listed\nUnknown buried objects, rock or poor soil\nRepairs to private underground lines not located\nWatering after the first week',
 };
+export const EST_DEF = DEF;   // the starting rate sheet (test samples use it)
 // Per unit. Hours are what an average crew takes; tune them to yours once a few jobs are done.
 const A = (id, name, unit, wt, lab, eq, mat, sub = 0, note = '') => ({ id, name, unit, wt, lab: lab.map(([r, h]) => ({ r, h })), eq: eq.map(([r, h]) => ({ r, h })), mat: mat.map(([r, q]) => ({ r, q })), sub, note });
 DEF.asm = [
@@ -260,13 +261,22 @@ async function wonToJob(est) {
   X.dialog(`Won: ${est.no}`, `<p>Makes a job in <b>Jobs</b> for ${esc(est.client || 'the customer')} at ${money(T.price)} before GST, with the scope and the estimate’s hours as its budget.</p>
     <label class="f" for="wjT">Job type</label><select id="wjT"><option>Construction</option><option>Landscape Maintenance</option><option>Snow Removal</option></select>
     <label class="f" for="wjR">Billing terms</label><select id="wjR">${['Progress / Milestone', 'On Completion', 'Per Quote', 'Hourly', 'Per Visit', 'Other'].map(x => `<option>${x}</option>`).join('')}</select>
-    ${est.jobCode ? '' : '<p class="small" style="color:#9a4a00">No job code yet: the job goes in as “Quote Sent” until accounting gives it one, then move it to Approved.</p>'}`,
+    ${est.jobCode ? '' : '<p class="small" style="color:#9a4a00">No job code yet: the job goes in as “Quote Sent” until accounting gives it one, then move it to Approved.</p>'}
+    ${X.canProj && X.canProj() && X.makeProject ? `<div class="qjsec" style="margin-top:10px"><label class="chk" style="font-weight:700"><input type="checkbox" id="wjP" style="width:auto"> 🏗️ Manage as a project</label>
+      <p class="small muted" style="margin:2px 0 6px">For bigger jobs: also makes a project in Projects with a schedule, budget and progress billing, linked to this job. The job is then billed by progress bills in Projects, not “Ready to invoice” in Jobs. Leave it off for small jobs.</p>
+      <div id="wjPBox" hidden><div class="two"><div><label class="f" for="wjS">Start</label><input id="wjS" type="date" value="${today()}"></div><div><label class="f" for="wjF">Finish (planned)</label><input id="wjF" type="date"></div></div>
+      <label class="f" for="wjH">Holdback % <span class="small muted">· 0 if none; you can set it later</span></label><input id="wjH" inputmode="decimal" placeholder="Set from your contract" style="max-width:200px"></div></div>` : ''}`,
     [{ label: 'Cancel' }, { label: 'Make the job', cls: 'primary', run: async d => {
       const job = { name: est.addr ? `${est.client ? est.client + ' – ' : ''}${est.addr}` : est.title, client: est.client || '', jobType: $('#wjT').value, terms: $('#wjR').value, desc: `${est.title} – ${est.no}, ${money(T.price)} before GST\n${scope}`, status: est.jobCode ? 'Approved' : 'Quote Sent',
         jobCode: est.jobCode || '', siteId: est.siteId || '', addr: est.addr || '', bill: '', invDate: '', notes: est.notes || '', created: today(), src: 'estimate', est: { id: est.id, no: est.no, price: T.price, cost: T.cost, hrs: Math.round(T.hrs * 10) / 10 },
         by: X.me(), at: Date.now(), log: [{ by: X.me(), at: Date.now(), note: 'From estimate ' + est.no }] };
-      try { const jid = X.backend.newId('oneoffs'); await X.backend.set('oneoffs/' + jid, job); saveEst(est, { status: 'Won', wonAt: Date.now(), job: jid, log: [...(est.log || []), { at: Date.now(), by: X.me(), t: 'Won: job made' }] }, true); d.close(); toast('Job made in Jobs'); X.draw(); } catch (e) { toast(errText(e), 'bad'); }
+      const asProj = !!($('#wjP') && $('#wjP').checked), ps = asProj ? $('#wjS').value : '', pf = asProj ? $('#wjF').value : '';
+      if (asProj && ps && pf && pf < ps) return toast('The finish is before the start', 'bad');
+      try { const jid = X.backend.newId('oneoffs'); await X.backend.set('oneoffs/' + jid, job); await saveEst(est, { status: 'Won', wonAt: Date.now(), job: jid, log: [...(est.log || []), { at: Date.now(), by: X.me(), t: 'Won: job made' + (asProj ? ' and managed as a project' : '') }] }, true);
+        let r = null; if (asProj) { r = await X.makeProject({ est: { ...est, job: jid }, jobId: jid, start: ps, end: pf || '', holdPct: $('#wjH').value.trim() === '' ? null : +$('#wjH').value }); est.project = r.id; est.projNo = r.no; }
+        d.close(); toast(r ? `Job made, and project ${r.no} set up in Projects` : 'Job made in Jobs'); X.draw(); if (r && X.openProject) X.openProject(r.id); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  { const pb = $('#wjP'); if (pb) pb.onchange = () => { $('#wjPBox').hidden = !pb.checked; }; }
 }
 
 /* ---------- Prints ---------- */
@@ -343,7 +353,7 @@ async function mapTakeoff(est, lk) {
   const ov = document.createElement('div'); ov.className = 'pdfv';
   ov.innerHTML = `<div class="pdfvh"><button class="btn sm" type="button" data-x>‹ Done</button><b class="pdfvt">🛰 ${esc(est.no)} · trace on the map</b></div>
     <div class="tkbar"><input id="tkA" placeholder="Find an address" value="${esc(est.addr || '')}" style="flex:1 1 220px;width:auto"><button class="btn sm" type="button" id="tkGo">Go</button>
-      ${lk ? '' : `<span class="tkmodes"><button class="btn sm" type="button" data-tm="area">▱ Area</button><button class="btn sm" type="button" data-tm="line">⟋ Length</button><button class="btn sm" type="button" data-tm="count">• Count</button></span>`}
+      ${lk ? '<span class="small" style="color:#b45309"><b>View only:</b> this estimate has been sent, so it can’t be measured. Close this and tap <b>Back to draft</b> first.</span>' : `<span class="tkmodes"><button class="btn sm" type="button" data-tm="area">▱ Area</button><button class="btn sm" type="button" data-tm="line">⟋ Length</button><button class="btn sm" type="button" data-tm="count">• Count</button></span>`}
       <span id="tkInfo" class="small"></span><button class="btn sm" type="button" id="tkUndo" hidden>Undo point</button><button class="btn sm primary" type="button" id="tkSave" hidden>Save</button></div>
     <div id="tkMap" style="flex:1;min-height:300px"></div>
     <div class="tklist small" id="tkList"></div>`;
@@ -390,25 +400,25 @@ async function pdfTakeoff(est, lk) {
   document.body.appendChild(ov); document.body.style.overflow = 'hidden';
   const close = () => { ov.remove(); document.body.style.overflow = ''; X.draw(); };
   $('[data-x]', ov).onclick = close;
-  let pdf = null, page = 1, cur = 0, mode = '', pts = [], W = 0, H = 0;
+  let pdf = null, page = 1, cur = 0, mode = '', pts = [], W = 0, H = 0, K = 1;   // K: screen pixels per stored unit (plans marked norm store PDF units)
   const plan = () => (est.plans || [])[cur], scale = () => ((plan() || {}).scales || {})[page];   // metres per pixel at our drawing width
-  const svgPts = (p, col, closeIt) => p.length ? (closeIt ? `<polygon points="${p.map(q => q.join(',')).join(' ')}" fill="${col}33" stroke="${col}" stroke-width="2"/>` : p.length > 1 ? `<polyline points="${p.map(q => q.join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="3"/>` : '') + p.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="${col}"/>`).join('') : '';
+  const svgPts = (p0, col, closeIt, dots) => { const p = p0.map(q => [q[0] * K, q[1] * K]); return p.length ? (dots ? '' : closeIt ? `<polygon points="${p.map(q => q.join(',')).join(' ')}" fill="${col}33" stroke="${col}" stroke-width="2"/>` : p.length > 1 ? `<polyline points="${p.map(q => q.join(',')).join(' ')}" fill="none" stroke="${col}" stroke-width="3"/>` : '') + p.map(q => `<circle cx="${q[0]}" cy="${q[1]}" r="4" fill="${col}"/>`).join('') : ''; };
   const paintOver = () => { const sv = $('#pdSvg', ov); if (!sv) return; const saved = (est.takeoffs || []).filter(t => t.src === 'pdf' && t.pdf && t.pdf.plan === cur && t.pdf.page === page);
-    sv.innerHTML = saved.map(t => svgPts(t.pdf.pts, t.kind === 'area' ? '#16a34a' : t.kind === 'line' ? '#d97706' : '#0284c7', t.kind === 'area') + (t.pdf.pts[0] ? `<text x="${t.pdf.pts[0][0] + 6}" y="${t.pdf.pts[0][1] - 6}" font-size="13" font-weight="700" fill="#111" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(t.name)}: ${num(t.val)} ${esc(t.unit)}</text>` : '')).join('')
-      + (mode ? svgPts(pts, mode === 'scale' ? '#dc2626' : mode === 'area' ? '#16a34a' : mode === 'line' ? '#d97706' : '#0284c7', mode === 'area') : ''); info(); };
+    sv.innerHTML = saved.map(t => svgPts(t.pdf.pts, t.kind === 'area' ? '#16a34a' : t.kind === 'line' ? '#d97706' : '#0284c7', t.kind === 'area', t.kind === 'count') + (t.pdf.pts[0] ? `<text x="${t.pdf.pts[0][0] * K + 6}" y="${t.pdf.pts[0][1] * K - 6}" font-size="13" font-weight="700" fill="#111" stroke="#fff" stroke-width="3" paint-order="stroke">${esc(t.name)}: ${num(t.val)} ${esc(t.unit)}</text>` : '')).join('')
+      + (mode ? svgPts(pts, mode === 'scale' ? '#dc2626' : mode === 'area' ? '#16a34a' : mode === 'line' ? '#d97706' : '#0284c7', mode === 'area', mode === 'count') : ''); info(); };
   const info = () => { const s = scale(); let txt = s ? `Scale set · ` : '<span style="color:#b91c1c">Set the scale first</span> · ';
     const v = mode === 'area' && s ? pxArea(pts) * s * s : mode === 'line' && s ? pxLen(pts) * s : mode === 'count' ? pts.length : null;
     if (v != null) txt += `<b>${num(v, mode === 'count' ? 0 : 1)} ${mode === 'area' ? 'm²' : mode === 'line' ? 'm' : 'each'}</b>`; if (mode === 'scale') txt = 'Tap both ends of something with a known length (a dimension line or the scale bar)';
     $('#pdInfo', ov).innerHTML = txt; $('#pdUndo', ov).hidden = !pts.length; $('#pdSave', ov).hidden = !(mode === 'scale' ? pts.length === 2 : mode === 'count' ? pts.length : s && pts.length >= (mode === 'area' ? 3 : 2)); return v; };
   const render = async () => { const wrap = $('#pdWrap', ov); if (!pdf) return; wrap.innerHTML = '<p class="muted">Drawing…</p>'; const pg = await pdf.getPage(page), vp0 = pg.getViewport({ scale: 1 }), w = Math.min(1400, Math.max(600, wrap.clientWidth - 20)), vp = pg.getViewport({ scale: w / vp0.width });
-    W = vp.width; H = vp.height; const cv = document.createElement('canvas'); cv.width = W; cv.height = H; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
+    W = vp.width; H = vp.height; K = (plan() || {}).norm ? W / vp0.width : 1; const cv = document.createElement('canvas'); cv.width = W; cv.height = H; await pg.render({ canvasContext: cv.getContext('2d'), viewport: vp }).promise;
     wrap.innerHTML = `<div style="position:relative;width:${W}px;height:${H}px;background:#fff"><img src="${cv.toDataURL('image/jpeg', .85)}" width="${W}" height="${H}" alt="Plan page ${page}" style="display:block"><svg id="pdSvg" width="${W}" height="${H}" style="position:absolute;inset:0;cursor:crosshair"></svg></div>`;
     $('#pdPg', ov).textContent = `Page ${page} of ${pdf.numPages}`; const sv = $('#pdSvg', ov);
-    sv.onclick = e => { if (!mode) return; const r = sv.getBoundingClientRect(); pts.push([Math.round((e.clientX - r.left) * W / r.width), Math.round((e.clientY - r.top) * H / r.height)]); if (mode === 'scale' && pts.length > 2) pts = pts.slice(-2); paintOver(); };
+    sv.onclick = e => { if (!mode) return; const r = sv.getBoundingClientRect(); pts.push([Math.round((e.clientX - r.left) * W / r.width / K * 10) / 10, Math.round((e.clientY - r.top) * H / r.height / K * 10) / 10]); if (mode === 'scale' && pts.length > 2) pts = pts.slice(-2); paintOver(); };
     paintOver(); };
   const open = async () => { const p = plan(); if (!p) return; try { const lib = await loadPdfjs(), url = await fileURL(X.backend, p.fileId); pdf = await lib.getDocument({ url }).promise; page = 1; await render(); } catch (e) { $('#pdWrap', ov).innerHTML = `<p>${esc(errText(e))}</p>`; } };
   $('#pdP', ov).onchange = e => { if (e.target.value === 'new') { $('#pdF', ov).click(); e.target.value = String(cur); return; } cur = +e.target.value; pts = []; open(); };
-  $('#pdF', ov).onchange = async e => { const f = e.target.files[0]; if (!f) return; $('#pdWrap', ov).innerHTML = '<p class="muted">Uploading…</p>'; try { const fid = X.backend.newId('sfiles'), r = await putFile(X.backend, fid, f); est.plans = [...(est.plans || []), { fileId: fid, parts: r.parts, name: f.name.replace(/\.pdf$/i, ''), scales: {} }]; saveEst(est, {}, true);
+  $('#pdF', ov).onchange = async e => { const f = e.target.files[0]; if (!f) return; $('#pdWrap', ov).innerHTML = '<p class="muted">Uploading…</p>'; try { const fid = X.backend.newId('sfiles'), r = await putFile(X.backend, fid, f); est.plans = [...(est.plans || []), { fileId: fid, parts: r.parts, name: f.name.replace(/\.pdf$/i, ''), scales: {}, norm: true }]; saveEst(est, {}, true);
     cur = est.plans.length - 1; const sel = $('#pdP', ov); sel.innerHTML = est.plans.map((p, i) => `<option value="${i}">${esc(p.name)}</option>`).join('') + '<option value="new">+ Upload a plan (PDF)…</option>'; sel.value = String(cur); open(); } catch (er) { toast(errText(er), 'bad'); } };
   $('#pdPrev', ov).onclick = () => { if (pdf && page > 1) { page--; pts = []; render(); } };
   $('#pdNext', ov).onclick = () => { if (pdf && page < pdf.numPages) { page++; pts = []; render(); } };

@@ -22,6 +22,7 @@ import { startMsgs, crewMsgs, msgUnread } from './messages.js';
 import { startPO, crewPOs, poBadge, poBackHTML, wirePoBack } from './purchasing.js';
 import { myPinHTML, wireMyPin } from './workorders.js';
 import { GIFT_DEFAULT, GIFT_END, giftFor } from './giftdata.js';
+import { startProjects, crewProjects, myProjects } from './projects.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
 import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, stopFlow, openTimeItem, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp, myRepairs, myWOs, myWorkOrders } from './workorders.js';
@@ -130,6 +131,7 @@ function startWatches() {
   S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; crewMods(); if (ready()) render(); }, () => {}));
   S.unsubs.push(startAssets({ backend, me: myId, people: () => S.people, pname: personName, wos: wosFor, shopHrs: assetShopHrs, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: () => {} }));
   S.unsubs.push(startWO({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName }));
+  S.unsubs.push(startProjects({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {}, changed: () => { if (!S.route && !S.event) render(); } }));
   S.unsubs.push(startMsgs({ backend, app: 'crew', me: myId, people: () => S.people, pname: personName, redraw: () => { if (view === 'home' && S.user) { const n = msgUnread(); if (n !== lastMsgN) { lastMsgN = n; showHome(); } } } }));
   S.unsubs.push(startPO({ backend, app: 'crew', me: myId, people: () => S.people, sites: () => S.sites, pname: personName,
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; if (view === 'home' && S.user) { const k = poBackHTML(); if (k !== lastBack) { lastBack = k; showHome(); } } } }));
@@ -140,7 +142,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
+    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
   // My workflow on Home for the Shop Foreman and the Safety Officer (the office sets the lists; Open goes to the crew app screen).
   const WFGO = { wo: 'wo', minsp: 'minsp', po: 'po', msgs: 'msgs', sdash: 'docs', sforms: 'docs', flha: 'docs' };
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
@@ -605,7 +607,7 @@ function homeAct(k) {
   if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());
-  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'myrr') return myRepairs(); if (k === 'gift') { location.href = './giftrun.html?me=' + encodeURIComponent(myId() || ''); return; } if (k === 'mywo') return myWorkOrders(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
+  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'myrr') return myRepairs(); if (k === 'gift') { location.href = './giftrun.html?me=' + encodeURIComponent(myId() || ''); return; } if (k === 'mywo') return myWorkOrders(); if (k === 'proj') return crewProjects(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'where') return crewBoard();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }

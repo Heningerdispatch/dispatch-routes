@@ -43,6 +43,7 @@ export function showHome(el) {
       tile('addr', '📍', 'Address Book', 'Find a site, open the map')])}
     ${group('Equipment', [
       c.gift ? tile('gift', '🎁', 'Christmas gift run', c.gift > 1 ? `${c.gift} routes · tap to pick yours` : 'Your delivery route', 'hot') : '',
+      c.proj ? tile('proj', '🏗️', `My projects (${c.proj})`, 'Schedule, tasks and the daily log', 'hot') : '',
       c.mywo ? tile('mywo', '🔧', `My work orders (${c.mywo})`, 'Assigned to you: start your time', 'hot') : '',
       c.eq ? tile('pre', '✅', 'Pre-use inspection', 'Before you use a unit') : '',
       c.eq ? tile('rep', '🛠️', 'Repair request', 'Field or shop repair') : '',

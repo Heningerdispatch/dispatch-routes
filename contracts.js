@@ -46,6 +46,7 @@ function ooCheck(o, to) {   // to = { status?, bill? } → '' when allowed, else
   if (!OO_TYPES.includes(o.jobType)) return 'Pick a job type from the list';
   if (!String(o.desc || '').trim()) return 'Describe the work';
   if (rank >= 2 && !o.jobCode) return `${st} needs a job code: link the job to an HL site`;
+  if (o.proj && (st === 'Ready to Invoice' || String(bill || '').startsWith('Invoiced')) && (st !== o.status || bill !== o.bill)) return `This job is billed by progress bills in Projects (${o.projNo || 'its project'}), not here`;
   if (rank >= 5 && st !== 'Closed' && !String(o.terms || '').trim()) return 'Set the billing terms before Ready to Invoice';
   if (bill === 'Invoiced - Partial' && rank < 2) return 'Only an approved job can be part-invoiced';
   if (bill === 'Invoiced - Final' && !['Ready to Invoice', 'Complete - Pending Review', 'Closed'].includes(st)) return 'Mark it Ready to Invoice before invoicing it in full';
@@ -323,7 +324,7 @@ function ooRowsTidy(L) {
     return `<tr class="oorow"><td class="oo-site"><button class="link" data-oo="${esc(o.id)}" type="button"><b>${esc(o.name)}</b></button>
       <div class="small muted">${[o.client && esc(o.client), o.jobCode ? `<span class="oocode">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode)}</span>` : ''].filter(Boolean).join(' · ')}${!ooAddr(o) ? ' <span class="tag amber" style="margin-left:0">No address</span>' : ''}</div></td>
     <td class="oo-desc"><div class="oo-type">${o.jobType ? `<span class="${bt ? 'tag amber' : 'ootype'}">${esc(o.jobType)}</span>` : '<span class="tag amber">No job type</span>'} <span class="${bterm ? 'tag amber' : 'ooterm'}">${esc(o.terms || 'No billing terms')}</span></div>
-      ${o.parent ? `<div class="oo-corr">🧾 ${o.corr && o.corr.credit ? 'Credit' : 'Correction'} to an invoiced job</div>` : ''}${O.list.some(x => x.parent === o.id) ? `<div class="oo-corr">🧾 Has ${O.list.filter(x => x.parent === o.id).length} correction${O.list.filter(x => x.parent === o.id).length > 1 ? 's' : ''}</div>` : ''}<div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
+      ${o.proj ? `<div class="oo-corr">🏗️ Project ${esc(o.projNo || '')}: billed by progress bills in Projects</div>` : ''}${o.parent ? `<div class="oo-corr">🧾 ${o.corr && o.corr.credit ? 'Credit' : 'Correction'} to an invoiced job</div>` : ''}${O.list.some(x => x.parent === o.id) ? `<div class="oo-corr">🧾 Has ${O.list.filter(x => x.parent === o.id).length} correction${O.list.filter(x => x.parent === o.id).length > 1 ? 's' : ''}</div>` : ''}<div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
     <td class="oo-st"><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status" ${o.bill && !jody() ? 'disabled' : ''}>${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}
       ${ooReady(o) || o.bill ? `<button class="btn sm oosheet" type="button" data-oosh="${esc(o.id)}">🖨 Job sheet</button>` : ''}<select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status" style="margin-top:4px" ${o.bill && !jody() ? 'disabled' : ''}><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? `<div class="small muted">Invoiced ${esc(day(ymdMs(o.invDate)))}</div>` : ''}</td>
     <td class="small muted oo-cr">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`; }).join('')
@@ -475,6 +476,11 @@ function editOneOff(o, want) {
     const sv = $$('button', d).find(b => b.textContent.trim() === 'Save'); if (sv) sv.hidden = true;
     const f = $$('label.f, label', d)[0]; if (f) f.insertAdjacentHTML('beforebegin', '<div class="banner warn" style="margin:0 0 8px">🔒 <b>Invoiced: locked.</b> To fix something, tap <b>🧾 Needs a correction</b>. It goes out on a new invoice.</div>');
   }
+  if (!isNew) { const top = d.querySelector('#dlgB');
+    if (top && o.proj) top.insertAdjacentHTML('afterbegin', `<div class="banner" style="margin-bottom:8px">🏗️ This job is managed as project <b>${esc(o.projNo || '')}</b>. It's billed by progress bills in Projects, so it doesn't go to “Ready to invoice” here. ${CX.openProject ? '<button class="link" type="button" id="ooProj">Open the project</button>' : ''}</div>`);
+    else if (top && CX.canProj && CX.canProj() && CX.projectFromJob) top.insertAdjacentHTML('afterbegin', `<div class="row" style="justify-content:flex-end;margin-bottom:6px"><button class="btn sm" type="button" id="ooMkProj">🏗️ Make it a project</button></div>`);
+    const op = d.querySelector('#ooProj'); if (op) op.onclick = () => { d.close(); CX.openProject(o.proj); };
+    const mk = d.querySelector('#ooMkProj'); if (mk) mk.onclick = () => { d.close(); CX.projectFromJob(o, r => CX.openProject && CX.openProject(r.id)); }; }
   return d;
 }
 const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<span class="muted">—</span>';

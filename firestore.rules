@@ -302,6 +302,22 @@ service cloud.firestore {
       allow read: if isAdmin() || (isCrew() && resource.data.pid == me());
       allow create, update: if isCrew() && request.resource.data.pid == me();
     }
+    // Projects: the money stays office-only; crews on a project see its schedule and do the daily log.
+    match /projects/{id} { allow read, write: if isAdmin(); }
+    match /projboard/{id} {
+      allow read: if isCrew();
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin() || (isCrew() && request.auth.uid != null
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['phases', 'updBy', 'updAt']));
+    }
+    match /dailylogs/{id} {
+      allow read, create: if isCrew();
+      allow update, delete: if isAdmin() || (isCrew() && resource.data.by == request.resource.data.by);
+    }
+    match /dlphotos/{id} {
+      allow read, create: if isCrew();
+      allow update, delete: if isAdmin();
+    }
     match /wophotos/{id} {
       allow read, create, update: if isCrew();
       allow delete: if isAdmin() || (isCrew() && (grp() in ['owner', 'office', 'ops', 'shop'] || shopX()));
