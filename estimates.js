@@ -263,7 +263,7 @@ async function wonToJob(est) {
     <label class="f" for="wjR">Billing terms</label><select id="wjR">${['Progress / Milestone', 'On Completion', 'Per Quote', 'Hourly', 'Per Visit', 'Other'].map(x => `<option>${x}</option>`).join('')}</select>
     ${est.jobCode ? '' : '<p class="small" style="color:#9a4a00">No job code yet: the job goes in as “Quote Sent” until accounting gives it one, then move it to Approved.</p>'}
     ${X.canProj && X.canProj() && X.makeProject ? `<div class="qjsec" style="margin-top:10px"><label class="chk" style="font-weight:700"><input type="checkbox" id="wjP" style="width:auto"> 🏗️ Manage as a project</label>
-      <p class="small muted" style="margin:2px 0 6px">For bigger jobs: also makes a project in Projects with a schedule, budget and progress billing, linked to this job. The job is then billed by progress bills in Projects, not “Ready to invoice” in Jobs. Leave it off for small jobs.</p>
+      <p class="small muted" style="margin:2px 0 6px">For bigger jobs: also makes a project in Project Management with a schedule, budget and progress billing, linked to this job. The job is then billed by progress bills in Project Management, not “Ready to invoice” in Jobs. Leave it off for small jobs.</p>
       <div id="wjPBox" hidden><div class="two"><div><label class="f" for="wjS">Start</label><input id="wjS" type="date" value="${today()}"></div><div><label class="f" for="wjF">Finish (planned)</label><input id="wjF" type="date"></div></div>
       <label class="f" for="wjH">Holdback % <span class="small muted">· 0 if none; you can set it later</span></label><input id="wjH" inputmode="decimal" placeholder="Set from your contract" style="max-width:200px"></div></div>` : ''}`,
     [{ label: 'Cancel' }, { label: 'Make the job', cls: 'primary', run: async d => {
@@ -274,7 +274,7 @@ async function wonToJob(est) {
       if (asProj && ps && pf && pf < ps) return toast('The finish is before the start', 'bad');
       try { const jid = X.backend.newId('oneoffs'); await X.backend.set('oneoffs/' + jid, job); await saveEst(est, { status: 'Won', wonAt: Date.now(), job: jid, log: [...(est.log || []), { at: Date.now(), by: X.me(), t: 'Won: job made' + (asProj ? ' and managed as a project' : '') }] }, true);
         let r = null; if (asProj) { r = await X.makeProject({ est: { ...est, job: jid }, jobId: jid, start: ps, end: pf || '', holdPct: $('#wjH').value.trim() === '' ? null : +$('#wjH').value }); est.project = r.id; est.projNo = r.no; }
-        d.close(); toast(r ? `Job made, and project ${r.no} set up in Projects` : 'Job made in Jobs'); X.draw(); if (r && X.openProject) X.openProject(r.id); } catch (e) { toast(errText(e), 'bad'); }
+        d.close(); toast(r ? `Job made, and project ${r.no} set up in Project Management` : 'Job made in Jobs'); X.draw(); if (r && X.openProject) X.openProject(r.id); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   { const pb = $('#wjP'); if (pb) pb.onchange = () => { $('#wjPBox').hidden = !pb.checked; }; }
 }

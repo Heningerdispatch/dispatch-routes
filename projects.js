@@ -114,7 +114,7 @@ export function projectsTab(el) {
   if (P.cur) return projectView(el, P.list.find(x => x.id === P.cur.id) || P.cur);
   const q = P.q.toLowerCase(), shown = P.list.filter(p => (P.st === 'all' || (P.st === 'open' ? p.status !== 'Closed' : p.status === 'Closed')) && (!q || [p.no, p.name, p.client, p.jobCode].join(' ').toLowerCase().includes(q)));
   const act = P.list.filter(p => p.status === 'Active'), hs = act.map(health);
-  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0">🏗️ Projects</h2>
+  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><h2 style="margin:0">🏗️ Project Management</h2>
       <div class="row" style="gap:6px"><button class="btn primary" type="button" id="pjNew">+ New project</button></div></div>
     <div class="sdtiles" style="margin:10px 0"><div class="sdtile green"><b>${act.length}</b><span>Active</span></div><div class="sdtile"><b>${money(act.reduce((a, p) => a + revised(p), 0))}</b><span>Active contract value</span></div>
       <div class="sdtile ${hs.filter(h => h.level === 'red').length ? 'red' : ''}"><b>${hs.filter(h => h.level === 'red').length}</b><span>Need attention</span></div>
@@ -167,7 +167,7 @@ export async function createProject(o) {
 export function projectFromJob(job, done) {
   const est = job.est && job.est.id ? P.ests.find(e => e.id === job.est.id) : null, ppl = (CX.people ? CX.people() : []).filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name));
   dlg('Make it a project', `<p style="margin-top:0"><b>${esc(job.name)}</b>${job.jobCode ? ' · ' + esc(job.jobCode) : ''}</p>
-    <p class="small muted">${est ? `The budget, schedule and billing lines come from ${esc(est.no)}.` : 'No estimate is linked to this job, so the project starts with the contract price below and no budget lines. You can add phases on its Schedule tab.'} From now on this job is billed by progress bills in Projects, not “Ready to invoice” in Jobs.</p>
+    <p class="small muted">${est ? `The budget, schedule and billing lines come from ${esc(est.no)}.` : 'No estimate is linked to this job, so the project starts with the contract price below and no budget lines. You can add phases on its Schedule tab.'} From now on this job is billed by progress bills in Project Management, not “Ready to invoice” in Jobs.</p>
     <div class="two"><div><label class="f">Start</label><input id="pjS" type="date" value="${ymd()}"></div><div><label class="f">Finish (planned)</label><input id="pjF" type="date" value="${addD(ymd(), 14)}"></div></div>
     <div class="two"><div><label class="f">Project manager</label><select id="pjPM">${ppl.map(p => `<option value="${esc(p.id)}" ${p.id === me() ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div><div><label class="f">Foreman / lead hand</label><select id="pjFo"><option value="">–</option>${ppl.map(p => `<option value="${esc(p.id)}">${esc(p.name)}</option>`).join('')}</select></div></div>
     <div class="two"><div><label class="f">Contract price (before GST)</label><input id="pjV" inputmode="decimal" value="${est ? estTotals(est).price : (job.est && job.est.price) || ''}"></div><div><label class="f">Holdback % <span class="small muted">· 0 if none</span></label><input id="pjH" inputmode="decimal" placeholder="Set from your contract"></div></div>`,

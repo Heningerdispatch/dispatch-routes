@@ -284,7 +284,7 @@ const NAV = [
   { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END ? [['gift', '🎁 Gift run']] : [])] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
-  { k: 'proj', icon: '🏗️', label: 'Projects', tabs: [['proj', 'Projects']] },
+  { k: 'proj', icon: '🏗️', label: 'Project Management', tabs: [['proj', 'Projects']] },
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['porep', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
@@ -295,8 +295,8 @@ const NAV = [
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
 // Credit cards tab: only the Owner, CFO and Office Manager groups (and owners), whatever else a group can do.
 const cardsOk = () => { const p = meP(); return !!p && (isOwner(p) || ['owner', 'cfo', 'office'].includes(groupOf(S.gcfg || groupsCfg(null), p).id)); };
-// Projects: Jody (owner), Art and Ryan only, all with full access.
-const PROJ_PEOPLE = ['jody', 'art', 'ryan'];
+// Projects: Jody (owner), Art, Ryan and Dianna, all with full access.
+const PROJ_PEOPLE = ['jody', 'art', 'ryan', 'dianna'];
 const projOk = () => { const p = meP(); return !!p && (isOwner(p) || PROJ_PEOPLE.includes(S.me)); };
 const navMods = () => NAV.filter(m => modOk(m.mod) && (m.k !== 'proj' || projOk())).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'poacct' || cardsOk()) && (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
