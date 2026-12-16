@@ -513,7 +513,7 @@ function routeStats(r, vis, ev) {
   if (open && Date.now() - open.startMs > OPEN_FLAG_MS) flags.push(['red', `Open ${dur(Date.now() - open.startMs)}`]);
   const short = all.filter(v => v.status === 'done' && v.endMs - v.startMs < SHORT_MS).length; if (short) flags.push(['amber', `${short} under 5 min`]);
   const nogps = all.filter(v => v.status === 'done' && (!v.startGeo || !v.endGeo)).length; if (nogps) flags.push(['amber', `${nogps} no GPS`]);
-  const far = all.filter(v => { const s = S.sites[v.siteId]; const d = metres(s, v.startGeo); return d != null && d > FAR_M; }).length; if (far) flags.push(['amber', `${far} started far from site`]);
+  const far = all.filter(v => { const s = S.sites[v.siteId]; const d = metres(s, v.endGeo); return v.status === 'done' && d != null && d > FAR_M; }).length; if (far) flags.push(['amber', `${far} finished far from site`]);
   vis.filter(v => v.routeId === r.id && v.status === 'cancelled' && v.cancelWhy).forEach(v => flags.push(['red', `Cancelled at ${(S.sites[v.siteId] || {}).name || 'a site'}: ${v.cancelWhy}`]));
   const nextS = stops.find(s => !vOf(s).some(v => v.status === 'done') && !(open && open.siteId === s.siteId));
   return { list, stops, vOf, all, open, done, last, latest, flags, nextS };
@@ -1149,7 +1149,8 @@ function visitLine(v, site) {
   const fl = [];
   if (v.status === 'open') fl.push(`<span class="flag amber">open ${dur(Date.now() - v.startMs)}</span>`);
   if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) fl.push('<span class="flag amber">under 5 min</span>');
-  const d = metres(site, v.startGeo); if (d != null && d > FAR_M) fl.push(`<span class="flag amber">started ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from site</span>`);
+  // Start is tapped when leaving the last site (the drive counts against this one), so only where Complete was tapped is checked.
+  const d = v.status === 'done' ? metres(site, v.endGeo) : null; if (d != null && d > FAR_M) fl.push(`<span class="flag amber">finished ${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} from site</span>`);
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
   if (v.sanded === true) fl.push('<span class="flag green">🚛 sanded</span>'); else if (v.sanded === false) fl.push('<span class="flag">not sanded</span>');
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
@@ -2287,7 +2288,7 @@ const RTYPES = [
   ['day', 'By day', 'Everything done on a day or a range of days, across all events, route by route.'],
   ['billing', 'Billing by client', 'One month, for one client or all clients: services per site by type, what the contract includes, and extra billing.'],
   ['hours', 'Crew hours', 'Shifts by person (everyone or one person) over a date or range: sign-on, first and last site, time on site, totals. To check against time cards.'],
-  ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, started far from site, edited times.'],
+  ['problems', 'Problems', 'Complaints and customer call-backs, missed sites, still-open visits, under 5 min, no GPS, finished far from site, edited times.'],
   ['timing', 'Route timing', 'Planned hours against actual for each route in each event, to rebalance routes.'],
   ['flha', 'FLHAs', 'Every completed site visit over a date range with its hazard assessment: tasks, hazards and controls, who signed, and any visit missing one. Print the FLHAs from here.'],
   ['summary', 'Dispatch summary', 'Every site visited over a date range (a month, say): each visit by date with its services, crew and ice melt, then a count for the site. Filter by client and route type, sort, then print with the logo.'],
@@ -2324,7 +2325,7 @@ function vFlags(v, site, stop, svcs) {
   if (v.status === 'open') f.push('Still open');
   if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) f.push('Under 5 min');
   if (!v.startGeo || (v.status === 'done' && !v.endGeo)) f.push('No GPS');
-  const d = metres(site, v.startGeo); if (d != null && d > FAR_M) f.push(`Started ${d} m from site`);
+  const d = v.status === 'done' ? metres(site, v.endGeo) : null; if (d != null && d > FAR_M) f.push(`Finished ${d} m from site`);
   if (v.editedBy) f.push('Edited by ' + first(v.editedBy));
   if (v.crewTk) f.push(v.review === 'new' ? 'Entered by crew: not checked yet' : 'Entered by crew');
   for (const sv of svcs || []) f.push(svcText(sv) + (sv.extra ? ': EXTRA BILLING' : ''));
@@ -2512,7 +2513,7 @@ async function rpProblems() {
     if (v.status === 'open') add('Still open', `Started ${t12(v.startMs)}, never completed`);
     if (v.status === 'done' && v.endMs - v.startMs < SHORT_MS) add('Under 5 min', `${Math.round((v.endMs - v.startMs) / 60000)} min on site`);
     if (!v.startGeo || (v.status === 'done' && !v.endGeo)) add('No GPS', !v.startGeo ? 'No location at Start' : 'No location at Complete');
-    const d = metres(site, v.startGeo); if (d != null && d > FAR_M) add('Started far from site', `${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} away`);
+    const d = v.status === 'done' ? metres(site, v.endGeo) : null; if (d != null && d > FAR_M) add('Finished far from site', `${d > 1500 ? (d / 1000).toFixed(1) + ' km' : d + ' m'} away`);
     if (v.editedBy) add('Times edited', `By ${pname(v.editedBy)}${v.editedMs ? ' on ' + dayTime(v.editedMs) : ''}`);
   }
   for (const ev of S.events.filter(e => e.startMs >= from && e.startMs < to)) {
@@ -2526,7 +2527,7 @@ async function rpProblems() {
   rows.sort((a, b) => a.t - b.t);
   const count = p => rows.filter(x => x.c[4] === p).length;
   return { title: `Problems · ${RP.from} to ${RP.to}`, file: 'Problems ' + RP.from + ' to ' + RP.to,
-    notes: [['Complaint', 'Customer call-back', 'Missed', 'Not done yet', 'Still open', 'Under 5 min', 'No GPS', 'Started far from site', 'Times edited', 'Skipped', 'Moved'].map(p => [p, count(p)]).filter(x => x[1]).map(([p, n]) => `${p}: ${n}`).join(' · ') || 'Nothing flagged'],
+    notes: [['Complaint', 'Customer call-back', 'Missed', 'Not done yet', 'Still open', 'Under 5 min', 'No GPS', 'Finished far from site', 'Times edited', 'Skipped', 'Moved'].map(p => [p, count(p)]).filter(x => x[1]).map(([p, n]) => `${p}: ${n}`).join(' · ') || 'Nothing flagged'],
     cols: ['When', 'Event', 'Route', 'Site', 'Problem', 'Detail', 'Crew'], rows };
 }
 async function rpCalls() {

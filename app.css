@@ -1223,3 +1223,8 @@ dialog.docov.docdlg { width: 100vw; height: 100vh; height: 100dvh; max-width: no
 .meltask .mq { display: flex; flex-wrap: wrap; gap: 6px } .meltask .mq button { flex: 1 1 30%; min-width: 64px; padding: 12px 4px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font-weight: 700 }
 .meltask .mq button.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); border-color: var(--accent) }
 .meltask input { font-size: 1.2rem }
+/* One big button: setup buttons tucked away, the next action is the big one */
+.morebox { margin: 8px 0 2px } .morebox > summary { cursor: pointer; font-weight: 700; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; list-style: none; text-align: center }
+.morebox > summary::-webkit-details-marker { display: none } .morebox[open] > summary { margin-bottom: 6px }
+body.app-crew .btn.big1 { min-height: 64px; font-size: 1.2rem; font-weight: 800 }
+body.app-crew li.stop:not(.next):not(.onsite) .acts .link[data-alt] { font-size: .9rem; color: var(--muted) }

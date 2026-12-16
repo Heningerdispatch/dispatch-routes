@@ -923,8 +923,8 @@ function showRoute() {
       <div class="prog"><b>${doneN} of ${stops.length}${S.event.prio && !S.event.prioAll ? ' priority sites' : ''} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
       ${!checks && (others.length || bottomUp) ? `<div class="bubar ${bottomUp ? 'on' : ''}">${others.length ? `👥 <b>${esc(others.map(id => personName(id).split(' ')[0]).join(', '))}</b>${others.length > 1 ? '’ crews are' : '’s crew is'} also on this route. ` : ''}${bottomUp ? '<b>You’re working from the bottom of the list up.</b>' : 'They’re working from the top.'} <button class="btn sm" type="button" id="buTog">${bottomUp ? '⬇ Work from the top instead' : '⬆ Work from the bottom up'}</button></div>` : ''}
-      <div class="row rtbtns" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="swRoute">🔄 Change route</button></div>
-      <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
+      <details class="morebox"><summary>⋯ More: crew, route, directions</summary><div class="row rtbtns" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="swRoute">🔄 Change route</button></div>
+      <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div></details>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
     <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : checks ? shown : bottomUp ? tonight.slice().reverse() : tonight).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null, away, busyBy[s.siteId]) + (s.siteId === justDone ? driveNextHTML : '')).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
@@ -999,7 +999,8 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
       ${photosHTML(mine, true)}
       <div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>
       ${sandSite ? `<div class="sandq"><b>🚛 Did this lot need sanding?</b> <span class="small muted">If it did, did you sand it?</span><div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, I sanded it</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, it didn’t need it</button></div></div>` : ''}
-      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full" data-complete ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did this lot need sanding?' : '') || (S.event && S.event.touch ? 'Complete site check' : 'Complete site')}</button>
+      <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full big1" data-complete ${!checks && next && next.siteId !== s.siteId ? `data-andnext="${esc(next.siteId)}"` : ''} ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did this lot need sanding?' : '') || (!checks && next && next.siteId !== s.siteId ? `✓ Done · start ${esc(next.site.name)}` : S.event && S.event.touch ? '✓ Complete site check' : '✓ Complete site')}</button>
+      ${!checks && next && next.siteId !== s.siteId && !block && !needSand ? '<button type="button" class="link" data-finonly>Finish without starting the next site (break, fuel, end of shift)</button>' : ''}
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(v.endMs - v.startMs)}</div>`).join('');
@@ -1010,7 +1011,8 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
     const prev = !done.length && earlier.length ? `<div class="small muted" style="margin:4px 0">Done earlier this storm: ${earlier.slice(-2).map(v => `${esc(doneWhen(v.endMs))}${v.endBy ? ' by ' + esc(personName(v.endBy).split(' ')[0]) : ''}`).join('; ')}</div>` : '';
     act = prev + (lines ? `<div class="visits">${lines}</div>` : '') + (lastDone && S.event && lastDone.eventId === S.event.id ? photosHTML(lastDone, true) : '') +
       (done.length ? `<div class="acts"><button type="button" class="link" data-start ${holdV ? 'disabled' : ''}>${holdV ? blocked : '+ Start another visit'}</button></div>`
-        : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
+        : !checks && !holdV && !(next && next.siteId === s.siteId) ? `<div class="acts"><button type="button" class="link" data-start data-alt>Do this one next instead</button></div>`
+        : holdV && !checks ? '' : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go big1' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
     <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
@@ -1052,7 +1054,8 @@ function wireStops(stops, vOf, open) {
     const st = li.querySelector('[data-start]');
     if (st && !st.disabled) {
       const go = () => startVisit(s, vOf(s));
-      if (st.classList.contains('link')) twoTap(st, 'Tap again to start another visit', go);
+      if (st.hasAttribute('data-alt')) twoTap(st, 'Tap again to start this site now', go);
+      else if (st.classList.contains('link')) twoTap(st, 'Tap again to start another visit', go);
       else if (st.hasAttribute('data-wait')) twoTap(st, 'Crews aren’t done here yet. Tap again to check anyway', go);
       else st.onclick = go;
     }
@@ -1067,16 +1070,21 @@ function wireStops(stops, vOf, open) {
     const cb = li.querySelector('[data-complete]');
     const mb = li.querySelector('[data-meltbox]'); if (mb) wireMelt(mb);
     li.querySelectorAll('[data-sand]').forEach(b => b.onclick = () => save(backend.update(path, { sanded: b.dataset.sand === '1' })));
-    if (cb && !cb.disabled) twoTap(cb, 'Tap again to lock', async () => {
+    const finish = async andNext => {
       if (mb && (meltDraft(mine.id).amt == null || meltDraft(mine.id).amt === '')) { if (!(await askMelt(mine.id))) return; }
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
       const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};
       const melt = md.amt != null && md.amt !== '' && +md.amt >= 0 && (md.unit === 'bags' || md.unit === 'bins') ? { amt: +md.amt, unit: md.unit } : null;
       save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}) }));
       if (mine) { const all = lsGet(MELT, {}) || {}; delete all[mine.id]; lsSet(MELT, all); }
-      toast(`✓ ${s.site.name} done`);
-      setTimeout(() => { const nx = $('li.drivenext') || $('li.stop.next'); if (nx) nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 400);
-    });
+      // Done & start next: the next site's clock starts now, so the drive there counts against it (how the crews work).
+      const nxt = andNext && stops.find(x => x.siteId === andNext);
+      if (nxt) { toast(`✓ ${s.site.name} done · ${nxt.site.name} started. Drive there.`); setTimeout(() => startVisit(nxt, (S.visits || []).filter(v => v.siteId === nxt.siteId && v.eventId === S.event.id), true), 300); }
+      else toast(`✓ ${s.site.name} done`);
+      setTimeout(() => { const nx = $('li.stop.onsite') || $('li.drivenext') || $('li.stop.next'); if (nx) nx.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 900);
+    };
+    if (cb && !cb.disabled) twoTap(cb, cb.dataset.andnext ? 'Tap again: this site locks and the next one starts' : 'Tap again to lock', () => finish(cb.dataset.andnext));
+    { const fo = li.querySelector('[data-finonly]'); if (fo && cb && !cb.disabled) twoTap(fo, 'Tap again to finish here (next site not started)', () => finish(null)); }
     const cx = li.querySelector('[data-cancel]');
     // Cancelling right after starting is a quick two-tap. After 5 minutes on site it needs a reason, so a site can't be left without its photos unexplained.
     if (cx) { let armed = 0; const was = cx.textContent;
