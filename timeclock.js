@@ -228,7 +228,7 @@ export function clockInfo() { const person = CX && CX.person(); const user = !!(
 // (hourly, and salaried people with "Uses the time clock"). then() runs once they're on the clock; look() is the view-only way out.
 export function clockGate(then, opts = {}) {
   const ci = clockInfo();
-  if (!ci.user || ci.salary || ci.on) return then();
+  if (!ci.user || ci.salary || ci.on || ptime(CX.person()).noGate) return then();
   const o = C.punches.find(p => p.status === 'open');
   crewDlg('⏱ You’re not clocked in', `<p><b>Clock in before you start work.</b> ${esc(opts.what || 'This')} needs you on the clock.</p>
     <p class="small muted">It uses the same Face ID and location check as always, then takes you straight back to what you tapped.</p>`,
@@ -1072,6 +1072,7 @@ export function empTimeHTML(x) {
     <div class="two"><div><label class="f" for="ptPay">Pay</label><select id="ptPay"><option value="hourly">Hourly</option><option value="salary" ${t.pay === 'salary' ? 'selected' : ''}>Salary</option></select></div>
       <div><label class="f" for="ptHire">Hire date</label><input id="ptHire" type="date" value="${esc(t.hired || '')}"></div></div>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="ptUse" ${uses ? 'checked' : ''}> Uses the time clock in the crew app</label>
+    <label class="chk" style="margin-top:4px"><input type="checkbox" id="ptGate" ${t.noGate ? '' : 'checked'}> Must clock in before pre-use, repair requests and starting routes or sites</label>
     <p class="small muted" id="ptSalNote" style="margin:2px 0 0" ${t.pay === 'salary' ? '' : 'hidden'}>Salaried: their hours are tracked if they use the time clock, and overtime is paid only if you pick it below. No stat holiday pay unless they work the stat (then the hours worked are paid at 1.5×).</p>
     <label class="f" for="ptOt">Overtime</label><select id="ptOt">${Object.entries(OT_TXT).map(([k, l]) => `<option value="${k}" ${t.ot === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
     <p class="small muted" style="margin:2px 0 0">Banked: overtime goes into their bank 1 for 1 (written agreement needed), taken later as days off in lieu at 1× or paid out at 1.5× within 6 months.</p>
@@ -1107,7 +1108,7 @@ export function empTimeWire(x) {
 export function empTimeRead() {
   const days = $$('[data-wd]').filter(c => c.checked).map(c => +c.dataset.wd), start = $('#ptSt').value, pay = $('#ptPay').value;
   return { time: { pay, ot: $('#ptOt').value, clock: pay === 'salary' && $('#ptUse').checked, sched: days.length && start ? { days, start } : null, hired: $('#ptHire').value || '',
-    bankStart: Math.max(0, +$('#ptB').value || 0), bankAsOf: $('#ptBd').value || '', vacHrs: Math.max(0, +$('#ptV').value || 0), sickHrs: Math.max(0, +$('#ptSk').value || 0), statOk: $('#ptSO').checked, qbName: $('#ptQ').value.trim() },
+    bankStart: Math.max(0, +$('#ptB').value || 0), bankAsOf: $('#ptBd').value || '', vacHrs: Math.max(0, +$('#ptV').value || 0), sickHrs: Math.max(0, +$('#ptSk').value || 0), statOk: $('#ptSO').checked, qbName: $('#ptQ').value.trim(), noGate: !$('#ptGate').checked },
     uses: $('#ptUse').checked };
 }
 // Saves the pay & time settings and adds or removes them from the time clock users list.
