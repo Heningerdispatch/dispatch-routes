@@ -1218,3 +1218,8 @@ tr.tot td { border-top: 2px solid var(--line) }
 dialog.docov.docdlg { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; inset: 0 } dialog.docov.docdlg[open] { display: flex } dialog.docov.docdlg::backdrop { background: #fff }
 .docname[hidden], .docmsg[hidden] { display: none }
 .bubar { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #1d5fa8 10%, var(--panel)); font-size: .9rem; line-height: 1.4 } .bubar.on { background: color-mix(in srgb, #d08a1a 16%, var(--panel)) } .bubar .btn { margin-top: 6px }
+.dualflag { margin: 4px 0; padding: 5px 8px; border-radius: 8px; background: #fdecea; color: #8a1c12; font-size: .85rem } .dualflag .btn { margin-left: 4px; padding: 2px 8px }
+/* Ice melt pop-up before a site is completed */
+.meltask .mq { display: flex; flex-wrap: wrap; gap: 6px } .meltask .mq button { flex: 1 1 30%; min-width: 64px; padding: 12px 4px; border-radius: 999px; border: 1.5px solid var(--line); background: var(--panel); color: var(--fg); font-weight: 700 }
+.meltask .mq button.on { background: color-mix(in srgb, var(--accent) 22%, var(--panel)); border-color: var(--accent) }
+.meltask input { font-size: 1.2rem }

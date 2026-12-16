@@ -628,6 +628,8 @@ function dash(p) {
   };
   $$('[data-qadd]', p).forEach(b => b.onclick = () => addForm(S.routes.find(x => x.id === b.dataset.qadd), null, evById(b.dataset.ev)));
   $$('[data-crewf]', p).forEach(b => b.onclick = () => crewForm(b.dataset.crewf, b.dataset.ev));
+  $$('[data-sendhelp]', p).forEach(b => b.onclick = () => sendHelp(b.dataset.ev, b.dataset.sendhelp));
+  $$('[data-dualfix]', p).forEach(b => b.onclick = () => dualFix(b.dataset.dualfix));
   $$('[data-note]', p).forEach(b => b.onclick = () => noteForm(b.dataset.ev, b.dataset.note));
   $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-priedit]', p).forEach(b => b.onclick = () => priEdit(b.dataset.priedit));
@@ -660,6 +662,31 @@ function dashHits(list) {
       ${rows.length ? rows.join('') : `<div class="small muted">Not on ${list.length > 1 ? 'any running snow event’s' : 'this snow event’s'} routes.</div>`}</div>`;
   }).join('') + '</div>';
 }
+const siteNm = id => (S.sites[id] || {}).name || 'a site';
+// Anyone listed on two open sites at once (two crews on one route, a wrong crew list): flag it on the Live dashboard.
+function dualOpen() { const by = {};
+  for (const e of S.events.filter(x => x.active)) for (const v of visitsOf(e.id)) if (v.status === 'open') for (const id of new Set([v.startBy, ...(v.crew || [])].filter(Boolean))) (by[id] = by[id] || []).push({ ...v, ev: e });
+  return Object.fromEntries(Object.entries(by).filter(([, l]) => l.length > 1)); }
+function dualFix(pid) { const l = dualOpen()[pid] || []; if (!l.length) return toast('That’s already sorted');
+  const d = dialog(`${pname(pid)} is on ${l.length} open sites`, `<p class="small muted" style="margin-top:0">One person can’t be on two sites at once. Pick where they really are: they come off the others.</p>
+    ${l.map((v, i) => `<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="radio" name="dfx" value="${i}" ${v.startBy === pid ? 'checked' : ''} style="width:auto;margin-top:4px"><span><b>${esc(siteNm(v.siteId))}</b> · ${esc((routeById(v.routeId) || {}).label || '')}<br><span class="small muted">started ${esc(t12(v.startMs))} by ${esc(pname(v.startBy))} · crew ${esc((v.crew || []).map(first).join(', '))}</span></span></label>`).join('')}`,
+    [{ label: 'Cancel' }, { label: 'Take them off the others', cls: 'primary', run: async dd => { const k = +(($('[name=dfx]:checked', dd) || {}).value ?? -1); if (k < 0) return toast('Pick where they are', 'bad');
+      try { for (const [i, v] of l.entries()) if (i !== k && v.startBy !== pid) await backend.update('visits/' + v.id, { crew: (v.crew || []).filter(x => x !== pid), editedBy: S.me, editedMs: Date.now() }); dd.close(); toast(`${first(pid)} fixed`); }
+      catch (e) { toast(errText(e), 'bad'); } } }]); }
+// Send a crew that's finished (or anyone) over to help another running route: they stay their own crew and work it from the bottom up.
+function sendHelp(eid, rid) { const ev = evById(eid), r = routeById(rid); if (!ev || !r) return;
+  const ci = (S.crewsBy[eid] || {})[rid], have = (ci && ci.crew) || rteCrewIds(ev, r) || [];
+  const targets = S.events.filter(e => e.active).flatMap(e => (e.routes || []).map(id => ({ e, t: routeById(id) })).filter(x => x.t && !(x.e.id === eid && x.t.id === rid)));
+  const left = x => { const st = routeStats(x.t, visitsOf(x.e.id), x.e); return st.stops.length - st.done.length; };
+  const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (have.includes(b.id) - have.includes(a.id)) || a.name.localeCompare(b.name));
+  const d = dialog(`🤝 Send ${r.label}’s crew to help`, `<label class="f">Help which route?</label><select id="hlT">${targets.map((x, i) => `<option value="${i}">${esc(x.t.label)} · ${left(x)} sites left${x.e.id !== eid ? ' · ' + esc(x.e.name || '') : ''}</option>`).join('')}</select>
+    <label class="f">Who’s going <span class="small muted">· they stay one crew and work from the bottom of the list up</span></label><div class="checks" style="max-height:240px;overflow:auto">${ppl.map(p => `<label><input type="checkbox" value="${esc(p.id)}" ${have.includes(p.id) ? 'checked' : ''}> ${esc(p.name)}</label>`).join('')}</div>
+    <p class="small muted">Their phones buzz with “You’ve been sent to help”. The crew already on the route keeps going from the top.</p>`,
+    [{ label: 'Cancel' }, { label: 'Send them', cls: 'primary', run: async dd => { const x = targets[+$('#hlT', dd).value], crew = $$('.checks input:checked', dd).map(i => i.value);
+      if (!x) return toast('Pick a route', 'bad'); if (!crew.length) return toast('Tick who’s going', 'bad');
+      const m = { ...((x.e.mods || {})[x.t.id] || {}) }, help = [...(m.help || []).filter(h => !h.crew.some(id => crew.includes(id))), { crew, from: rid, fromEv: eid, by: S.me, byName: first(S.me), at: Date.now() }];
+      try { await backend.update('events/' + x.e.id, { mods: { ...(x.e.mods || {}), [x.t.id]: { ...m, help } } }); dd.close(); toast(`${crew.map(first).join(', ')} sent to help ${x.t.label}`); } catch (e) { toast(errText(e), 'bad'); } } }]); }
+
 function routeCard(r, ev) {
   const st = routeStats(r, visitsOf(ev.id), ev);
   const ci = (S.crewsBy[ev.id] || {})[r.id];
@@ -683,6 +710,8 @@ function routeCard(r, ev) {
   const extra = st.done.filter(s => svcFor(s.siteId, ev.id, r).some(x => x.extra)).length; if (extra) flags.push(['amber', `${extra} extra billing`]);
   const skipped = st.list.filter(s => s.skip).length, added = st.list.filter(s => s.added && !s.skip).length;
   const note = (ev.notes || {})[r.id];
+  const helps = ((ev.mods || {})[r.id] || {}).help || [], dual = live ? dualOpen() : {};
+  const duals = Object.keys(dual).filter(id => dual[id].some(v => v.ev.id === ev.id && v.routeId === r.id));
   return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><h3>${esc(r.label)}</h3><b>${st.done.length}/${st.stops.length}</b></div>
     ${routeSvcText(r) ? `<div class="svcline">${esc(routeSvcText(r))}</div>` : ''}<div class="crew">${crewLine}${mach ? ` <span class="muted">· ${esc(mach)}${ml && ml.length > 1 ? ' (swapped)' : ''}</span>` : ''}</div>
     <div class="prog"><div class="bar"><b style="width:${st.stops.length ? st.done.length / st.stops.length * 100 : 0}%"></b></div></div>
@@ -693,8 +722,10 @@ function routeCard(r, ev) {
     ${skipped || added ? `<div class="small muted">${added ? `+${added} added tonight` : ''}${added && skipped ? ' · ' : ''}${skipped ? `${skipped} skipped/moved` : ''}</div>` : ''}
     ${note ? `<div class="small" style="margin-top:3px;padding:4px 7px;border-radius:6px;background:color-mix(in srgb, var(--accent) 12%, transparent)">📝 ${esc(note.text)}</div>` : ''}
     <div class="small muted">${st.last ? 'Last activity ' + t12(st.last) + ' (' + dur(Date.now() - st.last) + ' ago)' : ''}</div>
+    ${helps.length ? `<div class="small" style="margin-top:3px">🤝 <b>Helping</b> (from the bottom up): ${helps.map(h => esc(h.crew.map(first).join(', '))).join(' · ')}</div>` : ''}
+    ${duals.map(id => `<div class="dualflag">⚠ <b>${esc(first(id))}</b> is on ${dual[id].length} open sites (${esc(dual[id].map(v => siteNm(v.siteId)).join(', '))}) <button class="btn sm" type="button" data-dualfix="${esc(id)}">Fix</button></div>`).join('')}
     <div>${flags.map(([c, t]) => `<span class="flag ${c}">${esc(t)}</span>`).join('')}</div>
-    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button><button class="btn sm" type="button" data-qadd="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add a site</button><button class="btn sm" type="button" data-note="${esc(r.id)}" data-ev="${esc(ev.id)}">📝 ${note ? 'Edit note' : 'Note'}</button>` : ''}</p></div>`;
+    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button><button class="btn sm" type="button" data-sendhelp="${esc(r.id)}" data-ev="${esc(ev.id)}">🤝 Send to help</button><button class="btn sm" type="button" data-qadd="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add a site</button><button class="btn sm" type="button" data-note="${esc(r.id)}" data-ev="${esc(ev.id)}">📝 ${note ? 'Edit note' : 'Note'}</button>` : ''}</p></div>`;
 }
 /* + Add crew on a running route: who's on it for this event, the machine, and its crew start time.
    Ticked people see the route at the top of their crew app. A normal route's usual crew doesn't change; a quick job's crew does. */
@@ -1122,7 +1153,7 @@ function visitLine(v, site) {
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
   if (v.sanded === true) fl.push('<span class="flag green">🚛 sanded</span>'); else if (v.sanded === false) fl.push('<span class="flag">not sanded</span>');
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
-    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
+    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : v.melt && +v.melt.amt === 0 ? ' · 🧂 no ice melt' : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
 }
 function upd(id, data, rid, eid) { backend.update('visits/' + id, data).then(() => { toast('Saved'); if (rid) setTimeout(() => routeDetail(rid, eid), 50); }).catch(e => toast(errText(e), 'bad')); }
 const toLocal = ms => { if (!ms) return ''; const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
@@ -2301,7 +2332,7 @@ function vFlags(v, site, stop, svcs) {
 }
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
 const qtrTxt = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); return (w ? String(w) : '') + ['', '¼', '½', '¾'][f] || '0'; };
-const meltText = v => { const m = v && v.melt; if (!m || m.amt == null) return '';
+const meltText = v => { const m = v && v.melt; if (!m || m.amt == null || +m.amt === 0) return '';   // 0 = crew said none used: nothing on tickets
   // Ice melt is billed by the kg: the crew's bags (50 lb each) are shown in kg too.
   const kg = b => `${(Math.round(b * meltBagKg() * 10) / 10).toLocaleString('en-CA')} kg`;
   if (m.unit === 'bags') return `${qtrTxt(m.amt)} bag${m.amt > 1 ? 's' : ''} (${kg(m.amt)})`;
