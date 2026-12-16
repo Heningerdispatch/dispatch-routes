@@ -1,6 +1,6 @@
 // Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
-import { busyWrap } from './common.js';
+import { busyWrap , svcText as routeSvcText, planSvcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
@@ -677,7 +677,7 @@ function routeCard(r, ev) {
   const skipped = st.list.filter(s => s.skip).length, added = st.list.filter(s => s.added && !s.skip).length;
   const note = (ev.notes || {})[r.id];
   return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><h3>${esc(r.label)}</h3><b>${st.done.length}/${st.stops.length}</b></div>
-    <div class="crew">${crewLine}${mach ? ` <span class="muted">· ${esc(mach)}${ml && ml.length > 1 ? ' (swapped)' : ''}</span>` : ''}</div>
+    ${routeSvcText(r) ? `<div class="svcline">${esc(routeSvcText(r))}</div>` : ''}<div class="crew">${crewLine}${mach ? ` <span class="muted">· ${esc(mach)}${ml && ml.length > 1 ? ' (swapped)' : ''}</span>` : ''}</div>
     <div class="prog"><div class="bar"><b style="width:${st.stops.length ? st.done.length / st.stops.length * 100 : 0}%"></b></div></div>
     ${st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(Date.now() - st.open.startMs)}</div>`
       : st.done.length === st.stops.length && st.stops.length ? `<div class="now" style="color:var(--ok)">✓ Route complete</div>`
@@ -1182,7 +1182,7 @@ function events(p) {
       <p class="small muted" style="margin-top:2px">This is the start time for all routes. To give a route its own time, pick it beside the route below. <button class="link" type="button" data-rcall-all>Use this time for every route</button></p>
       <label class="f" for="evNote">Note to every crew <span class="muted small">(optional: shows at the top of their route)</span></label><textarea id="evNote" rows="2" placeholder="e.g. Heavy drifting in Bearspaw: sand every entrance"></textarea>
       <label class="f">Routes going out</label>
-      ${plans.map(([pl, rs]) => `<details class="dgrp" data-grp="${pl}"><summary><b>${esc(PLANS[pl].label)}</b> <span class="small muted">${rs.length} route${rs.length === 1 ? '' : 's'}</span> <span class="tag blue" data-gcount="${pl}" hidden></span></summary>
+      ${plans.map(([pl, rs]) => `<details class="dgrp" data-grp="${pl}"><summary><b>${esc(PLANS[pl].label)}</b> ${planSvcText(pl) ? `<span class="svctag">${esc(planSvcText(pl))}</span>` : ''} <span class="small muted">${rs.length} route${rs.length === 1 ? '' : 's'}</span> <span class="tag blue" data-gcount="${pl}" hidden></span></summary>
         <div style="text-align:right"><button class="link" data-all="${pl}" type="button">Select all</button></div><div class="checks">${rs.map(r => `<div class="row" style="gap:6px;align-items:center"><label style="flex:1 1 220px;${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''} <span class="small muted">· ${routeTime(r)}</span>${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div></details>`).join('')}
       <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>

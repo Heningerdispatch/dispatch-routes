@@ -1,6 +1,6 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
-import { busyWrap } from './common.js';
+import { busyWrap , svcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, isPriSite } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
@@ -855,7 +855,7 @@ function showRoute() {
   app.innerHTML = `${searchHTML()}${touch ? '<div class="banner" style="background:#fdf0d8;border-color:#e3b25f;color:#6b3f00"><b>🧹 SITE CHECK & TOUCH-UP</b><br>Check each site and touch up anything that needs it (shovel, sand, salt). FLHA and at least 2 photos at every site, like a normal visit.</div>' : ''}${reasonBanner(S.event)}${callBanner(S.event, r.id)}${notesHTML(S.event, r)}${isHelping() ? `<div class="banner info helpbar"><span>You’re doing a site on <b>${esc(r.label)}</b>.</span>${homeR ? `<button class="btn sm" id="goHome" type="button">← Back to ${esc(homeR.label)}</button>` : ''}</div>` : ''}<div class="card rhead" style="--c:${esc(r.color || '#1d5fa8')}">
       <h2>${touch ? '🧹 Site check: ' : ''}${esc(r.label)}</h2>
       <div class="muted small">${esc(S.event.name || '')} · Crew: ${S.crew.map(id => esc(personName(id))).join(', ')}${machineOf(S.event, r) ? ' · 🚜 ' + esc(machineOf(S.event, r)) : ''}${(S.event.trig && S.event.trig[r.id]) || S.event.trigger ? ' · ❄ Trigger <b>' + esc((S.event.trig && S.event.trig[r.id]) || S.event.trigger) + '</b>' : ''}${callOf(S.event, r.id) ? ` · ⏰ Crew start <b>${esc(whenTxt(callOf(S.event, r.id)))}</b>` : ''}</div>
-      ${priRestCheck(stops)}${S.event.prio && !S.event.prioAll ? '<div class="prinote">⭐ <b>Priority sites first.</b> These are the priority sites on your route. The rest of your route shows up here when the office sends it out.</div>' : ''}
+      ${svcText(r) ? `<div class="svcline" style="margin:2px 0 8px">🧰 Tonight’s work: <b>${esc(svcText(r))}</b></div>` : ''}${priRestCheck(stops)}${S.event.prio && !S.event.prioAll ? '<div class="prinote">⭐ <b>Priority sites first.</b> These are the priority sites on your route. The rest of your route shows up here when the office sends it out.</div>' : ''}
       <div class="prog"><b>${doneN} of ${stops.length}${S.event.prio && !S.event.prioAll ? ' priority sites' : ''} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
       <div class="row rtbtns" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="swRoute">🔄 Change route</button></div>

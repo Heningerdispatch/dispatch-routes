@@ -699,3 +699,10 @@ export async function openFile(url, title = 'File') {
       box.appendChild(cv); await pg.render({ canvasContext: cv.getContext('2d'), viewport: v }).promise; }
   } catch (e) { box.innerHTML = `<p style="padding:20px">Couldn’t show it here (${esc(errText(e))}). Tap <b>Open / Save</b> above.</p>`; }
 }
+
+// What a route's crew is there to do, in words (shown on Dispatch, the Live dashboard and the crew's route).
+const SVC_WORD = { plow: 'plowing', sidewalk: 'sidewalks', sanding: 'sanding', melt: 'ice melt', checks: 'site check', other: 'other work', drivelanes: 'plowing (drive lanes)' };
+const PLAN_SVC = { plow: ['plow'], drivelanes: ['drivelanes'], sidewalk: ['sidewalk'], day: ['plow', 'sidewalk', 'sanding'], sanding: ['sanding'], checks: ['checks'], touch: ['checks'] };
+export const svcText = r => { if (!r) return ''; const k = r.plan === 'quick' ? (r.svcs && r.svcs.length ? r.svcs : r.svc ? [r.svc] : []) : PLAN_SVC[r.plan] || [];
+  const w = k.map(x => SVC_WORD[x] || x); return w.length ? w.join(' + ').replace(/^./, c => c.toUpperCase()) : ''; };
+export const planSvcText = pl => svcText({ plan: pl });

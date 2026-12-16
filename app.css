@@ -1165,3 +1165,6 @@ li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
 .grdone td { background: color-mix(in srgb, #2e8b57 9%, var(--panel)) } .grok { color: #2e7d4f; font-weight: 700 }
 .gdash { border-left: 5px solid #b3261e } .gdrow { display: grid; grid-template-columns: minmax(200px, 1.3fr) minmax(120px, 1fr) minmax(200px, 1.4fr); gap: 10px; align-items: center; padding: 7px 0; border-top: 1px solid var(--line) } .gdrow .grbar { max-width: none }
 @media (max-width: 700px) { .gdrow { grid-template-columns: 1fr } }
+
+.svctag { display: inline-block; font-size: .78rem; font-weight: 600; color: #1d4f7a; background: color-mix(in srgb, #1d5fa8 12%, var(--panel)); border-radius: 999px; padding: 1px 8px; margin: 0 4px }
+.svcline { font-size: .82rem; font-weight: 600; color: #1d4f7a; margin: -2px 0 4px }
