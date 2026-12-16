@@ -61,7 +61,8 @@ service cloud.firestore {
 
     match /meta/{id} {
       allow read: if isCrew();
-      allow write: if isAdmin();
+      // The Christmas gift run's routes: only Jody (or an owner login) may change them.
+      allow write: if isAdmin() && (id != 'giftrun' || isOwner() || me() == 'jody');
     }
 
     // Any office admin can start and end snow events, and make dispatch changes while one runs: crew, start times,

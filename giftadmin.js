@@ -1,23 +1,26 @@
 // HL Office → Dispatch & Jobs → 🎁 Gift run: see, edit and turn on/off the Christmas gift routes.
 // Stored in meta/giftrun only. It never touches dispatch, routes, visits, field tickets or billing.
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
-import { GIFT_DEFAULT, GIFT_SHOP, giftBestOrder, giftInsert, giftEst, giftBoxes } from './giftdata.js';
+import { GIFT_END, GIFT_DEFAULT, GIFT_SHOP, giftBestOrder, giftInsert, giftEst, giftBoxes } from './giftdata.js';
 
 let CX = null, DOC = null, OPEN = null, DONE = {};
 const clone = x => JSON.parse(JSON.stringify(x));
 const nid = () => Math.random().toString(36).slice(2, 9);
 const enc = encodeURIComponent;
 const cur = () => clone(DOC || GIFT_DEFAULT);
+const isJody = () => CX && CX.me() === 'jody';
+const doneMap = rid => Object.fromEntries(Object.entries(DONE).filter(([k, v]) => v && k.split('~')[0] === rid).map(([k, v]) => [k.split('~')[1], v]));
 const tm = t => new Date(t).toLocaleString('en-CA', { timeZone: 'America/Regina', weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const hm = m => `${Math.floor(m / 60)} hr${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
 
 export function startGift(ctx) {
   CX = ctx;
-  const u1 = ctx.backend.watch('meta/giftrun', d => { DOC = d || null; if (CX.view() === 'gift') CX.draw(); }, () => {});
-  const u2 = ctx.backend.watch('meta/giftdone', d => { DONE = d || {}; if (CX.view() === 'gift') CX.draw(); }, () => {});
+  const u1 = ctx.backend.watch('meta/giftrun', d => { DOC = d || null; if (['gift', 'dash'].includes(CX.view())) CX.draw(); }, () => {});
+  const u2 = ctx.backend.watch('meta/giftdone', d => { DONE = d || {}; if (['gift', 'dash'].includes(CX.view())) CX.draw(); }, () => {});
   return () => { try { u1(); u2(); } catch (e) {} };
 }
 async function save(doc, msg) {
+  if (!isJody()) { toast('Only Jody can change the gift run', 'bad'); return; }
   try { const rec = { routes: doc.routes, updBy: CX.me(), updAt: Date.now() }; await CX.backend.set('meta/giftrun', rec); DOC = rec; if (msg) toast(msg); CX.draw(); }
   catch (e) { toast(errText(e), 'bad'); }
 }
@@ -36,7 +39,7 @@ export function giftTab(el) {
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
       <div><h2 style="margin:0">🎁 Christmas gift run</h2><div class="small muted">Starts and ends at the shop. Crews only see routes that are <b>on</b>, and only the ones they’re assigned to (no one assigned = everyone). Nothing here touches dispatch, routes, field tickets or billing.</div></div>
       <div class="row" style="gap:6px"><a class="btn" href="./giftrun.html" target="_blank" rel="noopener">👀 Crew view</a><button class="btn" type="button" id="grAdd">+ Route</button></div></div></div>
-    ${R.map((r, ri) => { const e = giftEst(r.stops || []), open = OPEN === r.id || R.length <= 2, dm = Object.fromEntries(Object.entries(DONE).filter(([k, v]) => v && k.split('~')[0] === r.id).map(([k, v]) => [k.split('~')[1], v])), dn = (r.stops || []).filter(s => dm[s.id]).length, last = Math.max(0, ...(r.stops || []).map(s => (dm[s.id] || {}).at || 0));
+    ${R.map((r, ri) => { const e = giftEst(r.stops || []), open = OPEN === r.id || R.length <= 2, dm = doneMap(r.id), dn = (r.stops || []).filter(s => dm[s.id]).length, last = Math.max(0, ...(r.stops || []).map(s => (dm[s.id] || {}).at || 0));
       return `<div class="card grcard ${r.on ? '' : 'off'}"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center">
         <div class="row" style="gap:8px;align-items:center;flex:1;min-width:260px"><label class="grsw"><input type="checkbox" data-gon="${ri}" ${r.on ? 'checked' : ''}><span>${r.on ? 'On' : 'Off'}</span></label>
           <input data-gname="${ri}" value="${esc(r.name)}" style="flex:1;font-weight:700"></div>
@@ -59,6 +62,12 @@ export function giftTab(el) {
         : `<button class="link" type="button" data-gopen="${esc(r.id)}">Show the ${(r.stops || []).length} stops</button>`}</div>`; }).join('')}
     ${DOC ? `<p class="small muted">Last change ${esc(new Date(DOC.updAt || 0).toLocaleString('en-CA', { timeZone: 'America/Regina' }))}. <button class="link small" type="button" id="grReset">Reset to the original list</button></p>` : ''}`;
 
+  if (!isJody()) {
+    $$('[data-gon],[data-gname]', el).forEach(x => { x.disabled = true; });
+    $$('#grAdd,#grReset,[data-gup],[data-gdn],[data-ged],[data-gmv],[data-grm],[data-gbest],[data-gnew],[data-gcrew],[data-gdel],[data-gclr]', el).forEach(x => x.remove());
+    const h = $('.card .small.muted', el); if (h) h.insertAdjacentHTML('beforeend', ' <b>View only: only Jody can change or turn off the gift run.</b>');
+    return;
+  }
   const ix = v => v.split('.').map(Number);
   const edit = (fn, msg) => { const d = cur(); fn(d); save(d, msg); };
   $$('[data-gon]', el).forEach(c => c.onchange = () => edit(d => { d.routes[+c.dataset.gon].on = c.checked; }, `${R[+c.dataset.gon].name.split(' · ')[0]} turned ${c.checked ? 'on' : 'off'}`));
@@ -104,4 +113,15 @@ function crewForm(ri) {
   CX.dialog(`Who drives ${r.name.split(' · ')[0]}?`, `<p class="small muted" style="margin-top:0">Only these people see this route in the crew app. Leave everyone unticked and anyone can see it.</p>
     <div class="pripl">${ppl.map(p => `<label class="chk"><input type="checkbox" data-gc="${esc(p.id)}" ${on.has(p.id) ? 'checked' : ''} style="width:auto"> ${esc(p.name)}</label>`).join('')}</div>`,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dlg => { dlg.close(); const d2 = cur(); d2.routes[ri].crew = $$('[data-gc]').filter(c => c.checked).map(c => c.dataset.gc); save(d2, 'Driver saved'); } }]);
+}
+
+// Live dashboard card: each gift route that's on, who's driving and how far along. Everyone sees it; only Jody changes it (Gift run tab).
+export function giftDashHTML() {
+  if (!CX || Date.now() >= GIFT_END) return '';
+  const R = (cur().routes || []).filter(r => r.on && (r.stops || []).length); if (!R.length) return '';
+  const ppl = CX.people() || [], pn = id => ((ppl.find(p => p.id === id) || {}).name || id).split(' ')[0];
+  return `<div class="card gdash"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><h3 style="margin:0">🎁 Christmas gift run</h3><button class="btn sm" type="button" id="gdGo">Open gift run</button></div>
+    ${R.map(r => { const dm = doneMap(r.id), n = r.stops.length, dn = r.stops.filter(s => dm[s.id]).length, next = r.stops.find(s => !dm[s.id]), last = Math.max(0, ...r.stops.map(s => (dm[s.id] || {}).at || 0));
+      return `<div class="gdrow"><div class="gdname"><b>${esc(r.name.split(' · ')[0])}</b> <span class="small muted">${esc(r.name.split(' · ')[1] || '')}${(r.crew || []).length ? ' · 👤 ' + esc(r.crew.map(pn).join(', ')) : ''}</span></div>
+        <span class="grbar"><i style="width:${dn / n * 100}%"></i></span><span class="small"><b>${dn === n ? '✅ All delivered' : `${dn} of ${n} delivered`}</b>${last ? ` · last ${tm(last)}` : ''}${next && dn ? ` · next: ${esc(next.n)}` : ''}</span></div>`; }).join('')}</div>`;
 }

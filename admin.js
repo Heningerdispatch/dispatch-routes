@@ -42,8 +42,9 @@ import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
 import { initEstimates } from './estimates.js';
 import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
-import { startGift, giftTab } from './giftadmin.js';
-import { GIFT_END } from './giftdata.js';
+import { startGift, giftTab, giftDashHTML } from './giftadmin.js';
+import { GIFT_END, giftBestOrder } from './giftdata.js';
+const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; };
 import { initIncidents, incidentsHTML, wireIncidents, notifyIncident } from './incidents.js';
 import { contractsView, setContractsView, contractInvState, fuelAvgOf, oneOffReady, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
@@ -590,14 +591,14 @@ function dash(p) {
   const callsCard = '';   // client call logging was taken out (too slow for dispatch); a job's Reason covers call-backs and complaints
   if (!list.length) {
     const lastEv = S.events[0];
-    p.innerHTML = `<div class="card"><h2>No snow event running</h2><p>Start one on the <b>Dispatch</b> tab. Crews see their routes as soon as it starts.</p>
+    p.innerHTML = giftDashHTML() + `<div class="card"><h2>No snow event running</h2><p>Start one on the <b>Dispatch</b> tab. Crews see their routes as soon as it starts.</p>
       ${lastEv ? `<p><button class="link" id="seeLast" type="button">See the last one: ${esc(lastEv.name)}</button></p>` : ''}</div>${callsCard}`;
     const sl = $('#seeLast'); if (sl) sl.onclick = () => { S.viewEventId = lastEv.id; ensureVisits(lastEv.id); drawNow(); };
-    wireCalls(p);
+    wireCalls(p); wireGiftDash(p);
     return;
   }
   const long = Object.entries(S.shift).map(([id, t]) => [id, Date.now() - t]).filter(([, ms]) => ms > SHIFT_WARN).sort((a, b) => b[1] - a[1]);
-  p.innerHTML = (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
+  p.innerHTML = (view ? '' : giftDashHTML()) + (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
     (long.length && !view ? `<div class="banner warn" style="margin-bottom:10px">⚠ Long shifts: ${long.map(([id, ms]) => `<b>${esc(pname(id))}</b> ${dur(ms)}`).join(' · ')} <span class="small">(${dur(SHIFT_WARN)}+ since their last 6-hour break)</span></div>` : '') +
     `<div class="card noprint" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:center"><input id="dashFind" style="flex:1" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off">${view ? '' : '<button class="btn" type="button" id="whereAll">👥 Where’s everyone</button>'}</div><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
     const rs = evRoutes(ev), vis = visitsOf(ev.id), live = ev.active === true, allNote = (ev.notes || {})['*'];
@@ -625,7 +626,7 @@ function dash(p) {
   $$('[data-priedit]', p).forEach(b => b.onclick = () => priEdit(b.dataset.priedit));
   $$('[data-prirest]', p).forEach(b => twoTap(b, 'Tap again: send the rest of every route', async () => { try { await backend.update('events/' + b.dataset.prirest, { prioAll: Date.now(), prioAllBy: S.me }); toast('The rest of the routes are out'); } catch (e) { toast(errText(e), 'bad'); } }));
   const f = $('#dashFind'); f.oninput = () => { dashFind = f.value; $('#dashHits').innerHTML = dashHits(list); wire(); };
-  wire(); wireCalls(p);
+  wire(); wireCalls(p); wireGiftDash(p);
 }
 // Where is a site tonight? Status on every route it's on in the shown snow event(s), with who did it and when.
 let dashFind = '';
@@ -1405,7 +1406,7 @@ function qjListHTML() {
   if (!QJ.sites.length) return '<p class="small muted">No sites added yet.</p>';
   // The order here is the order the crew goes in: move a site with ▲ ▼.
   const n = QJ.sites.length;
-  return `<p class="small muted" style="margin:6px 0 2px">The crew goes in this order. Use ▲ ▼ to change it.</p><div class="qjseq">${QJ.sites.map((id, i) => { const s = S.sites[id] || { name: id };
+  return `<div class="row" style="justify-content:space-between;align-items:center;gap:6px;margin:6px 0 2px"><p class="small muted" style="margin:0">The crew goes in this order. Use ▲ ▼ to change it${n >= 3 ? ', or put them in the best driving order from the shop' : ''}.</p>${n >= 3 ? '<button class="btn sm" type="button" id="qjBest">⚡ Best order</button>' : ''}</div><div class="qjseq">${QJ.sites.map((id, i) => { const s = S.sites[id] || { name: id };
     return `<div class="qjrow"><span class="qjn">${i + 1}</span><div class="qjs"><b>${esc(s.name)}</b><div class="small muted">${addrList(s.addresses).map(esc).join(' / ')}</div></div>
       <button class="btn sm" data-qjmv="${i}" data-d="-1" type="button" ${i === 0 ? 'disabled' : ''} aria-label="Move ${esc(s.name)} up">▲</button><button class="btn sm" data-qjmv="${i}" data-d="1" type="button" ${i === n - 1 ? 'disabled' : ''} aria-label="Move ${esc(s.name)} down">▼</button>
       <button class="btn sm danger" data-qjrm="${i}" type="button" aria-label="Remove ${esc(s.name)}">✕</button></div>`; }).join('')}</div>`;
@@ -1425,6 +1426,8 @@ function wireQuickJob(p) {
     $('#qjHits').innerHTML = qjHitsHTML(); $('#qjList').innerHTML = qjListHTML(); { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); }
     $$('[data-qjadd]', p).forEach(b => b.onclick = () => { QJ.sites.push(b.dataset.qjadd); refresh(); });
     $$('[data-qjrm]', p).forEach(b => b.onclick = () => { QJ.sites.splice(+b.dataset.qjrm, 1); refresh(); });
+    { const bb = $('#qjBest', p); if (bb) bb.onclick = () => { const pts = QJ.sites.map(id => ({ id, lat: (S.sites[id] || {}).lat, lon: (S.sites[id] || {}).lon })); const noPin = pts.filter(x => x.lat == null || x.lon == null).length;
+      QJ.sites = giftBestOrder(pts).map(x => x.id); refresh(); toast(noPin ? `Best order from the shop. ${noPin} site${noPin > 1 ? 's have' : ' has'} no map pin, so ${noPin > 1 ? 'they stay' : 'it stays'} at the end.` : 'Put in the best driving order from the shop'); }; }
     $$('[data-qjmv]', p).forEach(b => b.onclick = () => { const i = +b.dataset.qjmv, j = i + +b.dataset.d; if (j < 0 || j >= QJ.sites.length) return; [QJ.sites[i], QJ.sites[j]] = [QJ.sites[j], QJ.sites[i]]; refresh(); const nb = $(`[data-qjmv="${j}"][data-d="${b.dataset.d}"]`, p); (nb && !nb.disabled ? nb : $(`[data-qjmv="${j}"]`, p))?.focus(); });
   };
   const syncQjName = () => { const i = $('#qjName', p); if (i && QJ.auto) i.value = qjAuto(); };
