@@ -624,7 +624,7 @@ function dash(p) {
   $$('[data-note]', p).forEach(b => b.onclick = () => noteForm(b.dataset.ev, b.dataset.note));
   $$('[data-evd]', p).forEach(b => b.onclick = () => eventForm(b.dataset.evd));
   $$('[data-priedit]', p).forEach(b => b.onclick = () => priEdit(b.dataset.priedit));
-  $$('[data-prirest]', p).forEach(b => twoTap(b, 'Tap again: send the rest of every route', async () => { try { await backend.update('events/' + b.dataset.prirest, { prioAll: Date.now(), prioAllBy: S.me }); toast('The rest of the routes are out'); } catch (e) { toast(errText(e), 'bad'); } }));
+  $$('[data-prirest]', p).forEach(b => b.onclick = () => sendRest(b.dataset.prirest));
   const f = $('#dashFind'); f.oninput = () => { dashFind = f.value; $('#dashHits').innerHTML = dashHits(list); wire(); };
   wire(); wireCalls(p); wireGiftDash(p);
 }
@@ -4025,6 +4025,46 @@ function dupDialog(dups, done) {
 
 // Priority pass: the quickest order through just the ⭐ sites of a route (for tonight only: the saved route isn't touched).
 // Starts at the route's first ⭐ site, then always the nearest ⭐ site not done yet. Sites without a map pin keep their route order at the end.
+// Priority pass → "Send out the rest": the rest of each route can start from where that crew is now (their last site),
+// from the yard (they're back), or keep the route's saved order. Tonight only (mods[rid].order); the saved route never changes.
+function restPath(start, pts) {
+  const d = (a, b) => { const R = 6371, dl = (b.lat - a.lat) * Math.PI / 180, dn = (b.lon - a.lon) * Math.PI / 180, h = Math.sin(dl / 2) ** 2 + Math.cos(a.lat * Math.PI / 180) * Math.cos(b.lat * Math.PI / 180) * Math.sin(dn / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(h)); };
+  const P = [start, ...pts], len = t => t.reduce((x, k, i) => i ? x + d(P[t[i - 1]], P[k]) : x, 0);
+  let t = [0]; const left = new Set(pts.map((_, i) => i + 1));
+  while (left.size) { const last = P[t[t.length - 1]]; let best = null; for (const k of left) if (best == null || d(last, P[k]) < d(last, P[best])) best = k; t.push(best); left.delete(best); }
+  for (let imp = true; imp;) { imp = false; for (let i = 1; i < t.length - 1; i++) for (let k = i + 1; k < t.length; k++) { const nt = [...t.slice(0, i), ...t.slice(i, k + 1).reverse(), ...t.slice(k + 1)]; if (len(nt) < len(t) - 1e-9) { t = nt; imp = true; } } }
+  return t.slice(1).map(k => P[k]);
+}
+function restOrder(ev, r, from) {
+  const all = evStops({ ...ev, prioAll: 1 }, r, S.sites).filter(x => !x.skip), vis = visitsOf(ev.id).filter(v => v.routeId === r.id);
+  const when = id => Math.min(...vis.filter(v => v.siteId === id).map(v => v.startMs || 0));
+  const done = all.filter(x => vis.some(v => v.siteId === x.siteId)).sort((a, b) => when(a.siteId) - when(b.siteId)), rest = all.filter(x => !done.includes(x));
+  const lastV = vis.slice().sort((a, b) => (b.startMs || 0) - (a.startMs || 0))[0], lastS = lastV && S.sites[lastV.siteId];
+  const start = from === 'here' && lastS && lastS.lat != null ? lastS : baseOf(r);
+  const pinned = rest.filter(x => x.site.lat != null && x.site.lon != null).map(x => ({ id: x.siteId, lat: x.site.lat, lon: x.site.lon })), noPin = rest.filter(x => x.site.lat == null || x.site.lon == null).map(x => x.siteId);
+  return { order: [...done.map(x => x.siteId), ...restPath(start, pinned).map(x => x.id), ...noPin], from: start === baseOf(r) ? baseOf(r).short : lastS.name, n: rest.length };
+}
+function sendRest(eid) {
+  const ev = evById(eid); if (!ev) return;
+  const rs = (ev.routes || []).map(routeById).filter(Boolean), anyOut = rs.some(r => visitsOf(eid).some(v => v.routeId === r.id));
+  dialog('Send out the rest of the routes', `<p style="margin-top:0">Each crew gets the rest of their route after their ⭐ priority sites. Where should the rest start from?</p>
+    <div class="qjbill" role="radiogroup">
+      <label class="qjb on"><input type="radio" name="rsFrom" value="here" checked><span><b>From where each crew is now</b><span class="small muted">The best order from their last site. Use this when they’re still out.</span></span></label>
+      <label class="qjb"><input type="radio" name="rsFrom" value="shop"><span><b>From the shop</b><span class="small muted">They’re already back at the yard: the best order from there.</span></span></label>
+      <label class="qjb"><input type="radio" name="rsFrom" value="keep"><span><b>Keep the normal route order</b><span class="small muted">The saved route order, skipping what’s already done.</span></span></label></div>
+    ${anyOut ? '' : '<p class="small muted">No crew has done a site yet, so “where they are now” starts from the yard.</p>'}
+    <p class="small muted">Tonight only: your saved routes don’t change. Crews see the new order on their route right away.</p>`,
+    [{ label: 'Cancel' }, { label: 'Send out the rest', cls: 'primary', run: async d => {
+      const from = ($('[name=rsFrom]:checked', d) || {}).value || 'here', mods = { ...(ev.mods || {}) }, notes = [];
+      for (const r of rs) { const m = { ...(mods[r.id] || {}) };
+        if (from === 'keep') { const done = new Set(visitsOf(eid).filter(v => v.routeId === r.id).map(v => v.siteId)), all = evStops({ ...ev, prioAll: 1, mods: { ...mods, [r.id]: { ...m, order: [] } } }, r, S.sites).filter(x => !x.skip).map(x => x.siteId);
+          m.order = [...all.filter(id => done.has(id)), ...all.filter(id => !done.has(id))]; }
+        else { const o = restOrder(ev, r, from); m.order = o.order; if (o.n) notes.push(`${r.label || r.name || r.id}: from ${o.from}`); }
+        mods[r.id] = m; }
+      try { await backend.update('events/' + eid, { prioAll: Date.now(), prioAllBy: S.me, prioRestFrom: from, mods }); d.close(); toast('The rest of the routes are out' + (from === 'keep' ? '' : ' in the best order')); } catch (e) { toast(errText(e), 'bad'); }
+    } }]);
+  $$('[name=rsFrom]').forEach(x => x.onchange = () => $$('#dlg .qjb').forEach(l => l.classList.toggle('on', l.contains($('[name=rsFrom]:checked')))));
+}
 function priOrder(r, set = null) {
   if (!r) return [];
   const pts = (r.stops || []).map(st => S.sites[st.siteId]).filter(x => x && (set ? set.includes(x.id) : x.priority));
