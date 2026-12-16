@@ -1,7 +1,7 @@
 // Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
 import { busyWrap , svcText as routeSvcText, planSvcText } from './common.js';
-import { svcKinds, doneElsewhere, DUP_H } from './common.js';
+import { svcKinds, doneElsewhere, DUP_H, dayKinds } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
@@ -147,7 +147,7 @@ function start() {
     reportTypes: () => rtypes().map(r => [r[0], r[1], r[2]]),
     // What a completed visit was, for Month-end billing: the job's name, its services and how the dispatcher said to bill it.
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
-      return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: ['plow', 'sidewalk', 'sanding'], drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
+      return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: dayKinds(v.startMs), drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   S.unsubs.push(startGift({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab }));
   initEstimates({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
@@ -555,7 +555,7 @@ const BILL_NOTE = { extra: 'Extra service: billed separately', nocharge: 'No cha
 // A quick job can have more than one task (e.g. plow and sand): r.svcs, with r.svc = the first one for older screens.
 const qjSvcs = r => r && r.svcs && r.svcs.length ? r.svcs : r && r.svc ? [r.svc] : [];
 // oc: an on-call contract also counts quick jobs billed "Not on a contract – on call".
-const kindsOf = (r, oc) => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none') ? qjSvcs(r).filter(k => SVC[k]) : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] }[r.plan] || []);
+const kindsOf = (r, oc, ms) => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none') ? qjSvcs(r).filter(k => SVC[k]) : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: dayKinds(ms) }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
 function svcInfo(siteId, eid, kind, vis = S.monthVis, oc = false) {   // vis: that month's visits (reports pass older months)
   const evs = {};   // eventId -> { t: first completed visit, full: had more than drive lanes }
@@ -563,7 +563,7 @@ function svcInfo(siteId, eid, kind, vis = S.monthVis, oc = false) {   // vis: th
     if (v.siteId !== siteId || v.status !== 'done' || !evById(v.eventId)) continue;
     const r = S.routes.find(x => x.id === v.routeId), ev0 = evById(v.eventId);
     // Site checks (follow-behind, or site checks & touch-ups on any route) count as a sanding service only when the crew said they sanded.
-    const ks = ev0.touch || (r && r.plan === 'checks') ? [...kindsOf(r, oc).filter(k => k !== 'sanding'), ...(v.sanded ? ['sanding'] : [])] : kindsOf(r, oc);
+    const ks = ev0.touch || (r && r.plan === 'checks') ? [...kindsOf(r, oc, v.startMs).filter(k => k !== 'sanding'), ...(v.sanded ? ['sanding'] : [])] : kindsOf(r, oc, v.startMs);
     if (!ks.includes(kind)) continue;
     const e = evs[v.eventId] = evs[v.eventId] || { t: Infinity, full: false };
     e.t = Math.min(e.t, v.startMs || 0); if (kind !== 'plow' || r.plan !== 'drivelanes') e.full = true;
@@ -577,7 +577,7 @@ function svcInfo(siteId, eid, kind, vis = S.monthVis, oc = false) {   // vis: th
   return { k: kind, no, count: n, max, extra: !!(max && no && no > max), dates };
 }
 // This visit's service number for each type its route does.
-const svcFor = (siteId, eid, r, vis) => kindsOf(r).map(k => svcInfo(siteId, eid, k, vis)).filter(x => x.no);
+const svcFor = (siteId, eid, r, vis) => kindsOf(r, false, (evById(eid) || {}).startMs).map(k => svcInfo(siteId, eid, k, vis)).filter(x => x.no);
 const svcText = x => `${SVC[x.k]} ${x.no} this month${x.max ? ` (${x.max} incl.)` : ''}`;
 // Month so far for a site, all three types.
 const svcSummary = siteId => Object.keys(SVC).map(k => svcInfo(siteId, null, k)).filter(x => x.count || x.max)
@@ -2010,7 +2010,7 @@ function jobCodesCard() {
 /* ---------- Field tickets: one page per site per visit, as proof of service (insurance, customers, with invoices) ----------
    Company name, address and logo come from Import & backup → Company details (settings/company). */
 const SVC_LONG = { landscape: 'Landscape maintenance', construction: 'Construction', touch: 'Site check & touch-up', plow: 'Snow plowing', drivelanes: 'Snow plowing (drive lanes)', sidewalk: 'Sidewalk snow clearing', sanding: 'Sanding / ice control', checks: 'Site inspection', melt: 'Ice melt application', other: 'Other work' };
-const svcLines = r => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? [SVC_LONG.plow, SVC_LONG.sidewalk, SVC_LONG.sanding]
+const svcLines = (r, ms) => !r ? [] : r.plan === 'drivelanes' ? [SVC_LONG.drivelanes] : r.plan === 'checks' ? [SVC_LONG.checks] : r.plan === 'day' ? dayKinds(ms).map(k => SVC_LONG[k])
   : r.plan === 'quick' ? (qjSvcs(r).length ? qjSvcs(r).map(k => SVC_LONG[k] || k) : ['Snow & ice service']) : [SVC_LONG[r.plan] || PLANS[r.plan] && PLANS[r.plan].label || 'Snow & ice service'];
 /* One ticket per site per day. Ticket number: FT-date-site code, e.g. FT-261129-K7Q2 = field ticket, Nov 29 2026, that site.
    The site code is made from the site’s ID, so the same site always gets the same code, and the number is the same every time it’s printed. */
@@ -2088,7 +2088,7 @@ function ticketHTML(vs) {
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th class="cst" style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
       ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
-        return `<tr><td><b>${(ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
+        return `<tr><td><b>${(ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r, v.startMs) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[r.bill] ? `<div class="m">${esc(BILL_NOTE[r.bill])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
     </tbody></table>
@@ -2691,7 +2691,7 @@ async function rpShifts() {
 }
 // Dispatch summary: one block per site, each visit by date, then the site's counts.
 const SVC_SHORT = { 'Snow plowing': 'Plow', 'Snow plowing (drive lanes)': 'Drive lanes', 'Sidewalk snow clearing': 'Sidewalks', 'Sanding / ice control': 'Sanding', 'Site inspection': 'Site checks', 'Site check & touch-up': 'Touch-ups', 'Ice melt application': 'Ice melt', 'Snow & ice service': 'Snow & ice' };
-const visitSvcs = v => { const ev = evById(v.eventId), r = routeById(v.routeId); return (ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(x => SVC_SHORT[x] || x); };
+const visitSvcs = v => { const ev = evById(v.eventId), r = routeById(v.routeId); return (ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r, v.startMs) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(x => SVC_SHORT[x] || x); };
 async function rpSummary() {
   if (RP.dTo < RP.dFrom) RP.dTo = RP.dFrom;
   const from = dayMs(RP.dFrom), to = nextDay(RP.dTo), L = await loadVisits(from, to), q = (RP.sq || '').toLowerCase().split(/\s+/).filter(Boolean);

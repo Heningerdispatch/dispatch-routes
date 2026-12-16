@@ -19,7 +19,7 @@ export const PLANS = {
 // Site checks and touch-ups never count: they go back on purpose.
 export const DUP_H = 12;
 export const svcKinds = r => { if (!r) return []; if (r.plan === 'quick') { const k = (r.svcs && r.svcs.length ? r.svcs : r.svc ? [r.svc] : []).map(x => x === 'melt' ? 'sidewalk' : x); return [...new Set(k.filter(x => ['plow', 'sidewalk', 'sanding'].includes(x)))]; }
-  return ({ plow: ['plow'], drivelanes: ['plow'], sidewalk: ['sidewalk'], sanding: ['sanding'], day: ['plow', 'sidewalk', 'sanding'] })[r.plan] || []; };
+  return ({ plow: ['plow'], drivelanes: ['plow'], sidewalk: ['sidewalk'], sanding: ['sanding'], day: ['plow', 'sidewalk'] })[r.plan] || []; };
 export const covers = (had, need) => need.length > 0 && need.every(k => had.includes(k));
 // The visit (if any) that already did this site for this route's kind of work: done on another route, within DUP_H hours before `atMs` (or since).
 export function doneElsewhere(siteId, r, atMs, pool, routeOf) {
@@ -204,6 +204,8 @@ let toastT;
 export function toast(msg, kind) {
   let t = $('#toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.setAttribute('role', 'status'); document.body.appendChild(t); }
+  // A message shown while a pop-up is open has to sit inside it, or the pop-up hides it (that's how a crew's "Send" could look like it did nothing).
+  { const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body; if (t.parentNode !== host) host.appendChild(t); }
   t.textContent = msg; t.className = 'show' + (kind ? ' ' + kind : '');
   clearTimeout(toastT); toastT = setTimeout(() => { t.className = ''; }, 3500);
 }
@@ -702,7 +704,11 @@ export async function openFile(url, title = 'File') {
 
 // What a route's crew is there to do, in words (shown on Dispatch, the Live dashboard and the crew's route).
 const SVC_WORD = { plow: 'plowing', sidewalk: 'sidewalks', sanding: 'sanding', melt: 'ice melt', checks: 'site check', other: 'other work', drivelanes: 'plowing (drive lanes)' };
-const PLAN_SVC = { plow: ['plow'], drivelanes: ['drivelanes'], sidewalk: ['sidewalk'], day: ['plow', 'sidewalk', 'sanding'], sanding: ['sanding'], checks: ['checks'], touch: ['checks'] };
+const PLAN_SVC = { plow: ['plow'], drivelanes: ['drivelanes'], sidewalk: ['sidewalk'], day: ['plow', 'sidewalk'], sanding: ['sanding'], checks: ['checks'], touch: ['checks'] };
 export const svcText = r => { if (!r) return ''; const k = r.plan === 'quick' ? (r.svcs && r.svcs.length ? r.svcs : r.svc ? [r.svc] : []) : PLAN_SVC[r.plan] || [];
   const w = k.map(x => SVC_WORD[x] || x); return w.length ? w.join(' + ').replace(/^./, c => c.toUpperCase()) : ''; };
 export const planSvcText = pl => svcText({ plan: pl });
+
+// Day crew routes did plowing + sidewalks + sanding until Dec 15, 2026; from Dec 16 they're plowing + sidewalks only (sanding goes out as its own job).
+export const DAY_SAND_UNTIL = new Date('2026-12-16T00:00:00-06:00').getTime();
+export const dayKinds = ms => (ms || Date.now()) < DAY_SAND_UNTIL ? ['plow', 'sidewalk', 'sanding'] : ['plow', 'sidewalk'];

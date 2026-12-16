@@ -323,14 +323,25 @@ export function calTab(p) {
       <button class="btn sm primary" type="button" id="ceAdd">+ Event</button></div>
     <div class="row" style="gap:4px;flex-wrap:wrap;margin-top:8px">${Object.entries(SRC).map(([k, [l, c]]) => `<label class="chk small calsrc"><input type="checkbox" data-src="${k}" ${M.off[k] ? '' : 'checked'}> <span class="mddot" style="background:${c}"></span>${esc(l)}</label>`).join('')}</div></div>
   <div class="card calcard"><div class="calgrid">${['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map(d => `<div class="calh">${d}</div>`).join('')}
-    ${days.map(k => { const l = by[k] || []; return `<button type="button" class="calday ${k.slice(0, 7) !== base ? 'other' : ''} ${k === t ? 'today' : ''} ${k === sel ? 'sel' : ''}" data-day="${k}"><span class="caln">${+k.slice(8)}</span>
-      ${l.slice(0, 3).map(i => `<span class="calchip" style="background:${SRC[i.src][1]}">${esc(i.title)}</span>`).join('')}${l.length > 3 ? `<span class="small muted">+${l.length - 3} more</span>` : ''}</button>`; }).join('')}</div></div>
+    ${days.map(k => { const l = by[k] || []; return `<div role="button" tabindex="0" class="calday ${k.slice(0, 7) !== base ? 'other' : ''} ${k === t ? 'today' : ''} ${k === sel ? 'sel' : ''}" data-day="${k}" title="Open ${esc(k)}"><span class="caln">${+k.slice(8)}</span><span class="caladd" data-addday="${k}" title="Add an event on this day">＋</span>
+      ${l.slice(0, 3).map((i, n) => `<span class="calchip" data-chip="${k}|${n}" style="background:${SRC[i.src][1]}" title="${esc(i.title)}">${esc(i.title)}</span>`).join('')}${l.length > 3 ? `<span class="small muted">+${l.length - 3} more</span>` : ''}</div>`; }).join('')}</div>
+    <p class="small muted" style="margin:6px 2px 0">Tap a day to see everything on it, tap an item to open it, or tap ＋ on a day to add an event.</p></div>
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc(new Date(sel + 'T12:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }))}</h3><button class="btn sm" type="button" id="ceAddDay">+ Event this day</button></div>
     ${selL.length ? `<ul class="mdcal">${selL.map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span>${i.time ? '<b>' + esc(i.time) + '</b> ' : ''}${esc(i.title)} <span class="small muted">${esc(SRC[i.src][0])}</span></span>${i.id ? ` <button class="link small" type="button" data-ev="${i.id}">edit</button> <button class="link small" type="button" data-ics="${i.id}">📅 add to my calendar</button>` : i.go ? ` <button class="link small" type="button" data-go="${esc(i.go)}">open ›</button>` : ''}</li>`).join('')}</ul>` : '<p class="muted small">Nothing this day.</p>'}</div>`;
   const mv = n => { const d = new Date(base + '-15T12:00'); d.setMonth(d.getMonth() + n); M.mon = ymd(d).slice(0, 7); X.draw(); };
   $('#cmP', p).onclick = () => mv(-1); $('#cmN', p).onclick = () => mv(1); $('#cmT', p).onclick = () => { M.mon = null; M.sel = ''; X.draw(); };
   $$('[data-src]', p).forEach(c => c.onchange = () => { M.off[c.dataset.src] = !c.checked; try { localStorage.setItem('hl-cal-off', JSON.stringify(M.off)); } catch (e) {} X.draw(); });
-  $$('[data-day]', p).forEach(b => b.onclick = () => { M.sel = b.dataset.day; X.draw(); });
+  // Open one item: an office event opens its form; anything else goes to where it lives (time off, safety, fleet…).
+  const openItem = i => { if (!i) return; if (i.id && i.src === 'ev') return evForm(M.ev.find(e => e.id === i.id)); if (i.id) { const e = M.ev.find(x => x.id === i.id); if (e) return evForm(e); } if (i.go) return X.go(i.go); dayDlg(i.date); };
+  const dayDlg = k => { const l = by[k] || [];
+    const d = X.dialog(new Date(k + 'T12:00').toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric' }), l.length ? `<div class="caldlg">${l.map((i, n) => `<button type="button" class="caldi" data-dli="${n}"><span class="mddot" style="background:${SRC[i.src][1]}"></span><span>${i.time ? '<b>' + esc(i.time) + '</b> ' : ''}${esc(i.title)} <span class="small muted">${esc(SRC[i.src][0])}</span></span><span class="small muted">${i.id ? 'Edit ›' : i.go ? 'Open ›' : ''}</span></button>`).join('')}</div>` : '<p class="muted">Nothing on this day.</p>',
+      [{ label: 'Close' }, { label: '+ Event this day', cls: 'primary', run: dd => { dd.close(); evForm(null, k); } }]);
+    $$('[data-dli]', d).forEach(b => b.onclick = () => { const i = l[+b.dataset.dli]; if (!i.id && !i.go) return; d.close(); openItem(i); }); };
+  $$('[data-day]', p).forEach(b => { b.onclick = e => { const k = b.dataset.day;
+      const ad = e.target.closest('[data-addday]'); if (ad) { M.sel = k; return evForm(null, k); }
+      const ch = e.target.closest('[data-chip]'); if (ch) { const [dk, n] = ch.dataset.chip.split('|'); return openItem((by[dk] || [])[+n]); }
+      M.sel = k; dayDlg(k); setTimeout(() => X.draw(), 0); };
+    b.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); b.click(); } }; });
   $('#ceAdd', p).onclick = () => evForm(null, sel); $('#ceAddDay', p).onclick = () => evForm(null, sel);
   $$('[data-ev]', p).forEach(b => b.onclick = () => evForm(M.ev.find(e => e.id === b.dataset.ev)));
   $$('[data-ics]', p).forEach(b => b.onclick = () => ics(M.ev.find(e => e.id === b.dataset.ics)));
