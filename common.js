@@ -593,11 +593,12 @@ if (typeof document !== 'undefined') document.addEventListener('click', e => { c
 export function docWin(title = '') {
   if (!phoneDocs()) return window.open('', '_blank');
   const ios = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  const ov = document.createElement('div'); ov.className = 'docov';
+  // Opened from inside a pop-up (e.g. a route's Details & fixes)? Then it has to be a pop-up itself, or it shows up behind that one.
+  const onTop = !!document.querySelector('dialog[open]'), ov = document.createElement(onTop ? 'dialog' : 'div'); ov.className = 'docov' + (onTop ? ' docdlg' : '');
   ov.innerHTML = `<div class="docbar"><button type="button" data-dx>‹ Back</button><b class="docttl"></b><button type="button" data-ds>📤 Share / Save</button>${ios ? '' : '<button type="button" data-dp>🖨 Print</button>'}</div>
     <div class="docname" hidden><label>File name <input type="text" data-dn autocomplete="off"></label><span>.pdf</span><button type="button" data-dgo>📤 Share</button></div>
     <div class="docmsg" hidden></div><div class="docwrap"><div class="docsz"><iframe title="Report" scrolling="no"></iframe></div></div>`;
-  document.body.appendChild(ov); const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
+  document.body.appendChild(ov); if (onTop) { ov.showModal(); ov.addEventListener('cancel', e => { e.preventDefault(); ov.querySelector('[data-dx]').click(); }); } const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
   const fr = ov.querySelector('iframe'), sz = ov.querySelector('.docsz'), wrap = ov.querySelector('.docwrap'), msg = ov.querySelector('.docmsg'), w = fr.contentWindow, d = w.document, realPrint = w.print.bind(w), ow = d.write.bind(d);
   const PAGE = 816;   // the report is laid out at letter width (8.5 in) and shrunk to fit the phone, like looking at the page
   let shut = false, pdf = null, busy = false, gen = null, quiet = null, fitT = null;

@@ -1,7 +1,7 @@
 // Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
 import { busyWrap , svcText as routeSvcText, planSvcText } from './common.js';
-import { svcKinds, doneElsewhere, DUP_H, dayKinds } from './common.js';
+import { svcKinds, doneElsewhere, DUP_H, dayKinds, isPriSite } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
@@ -983,7 +983,7 @@ function routeDetail(rid, eid) {
     const acts = live ? (s.skip
         ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
         : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}`).replace(/ · $/, '') : '';
-    return `<div class="stoprow" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${s.n ?? '–'}</span><div><b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
+    return `<div class="stoprow" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${s.n ?? '–'}</span><div>${ev.prio && isPriSite(ev, s.siteId, s.site) ? '<span class="pristar" title="Priority site">⭐</span> ' : ''}<b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
       ${s.added ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
