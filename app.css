@@ -1232,3 +1232,10 @@ body.app-crew li.stop:not(.next):not(.onsite) .acts .link[data-alt] { font-size:
 #dlgH { position: relative; padding-right: 44px }
 #dlgH .dlgx { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; border-radius: 8px; background: transparent; color: inherit; font-size: 1.25rem; cursor: pointer; line-height: 1 }
 #dlgH .dlgx:hover { background: color-mix(in srgb, currentColor 10%, transparent) }
+/* Date & time picker with Save (office) */
+dialog.dtpick { width: min(360px, 94vw); padding: 0 } dialog.dtpick .dh { position: relative; padding-right: 44px }
+dialog.dtpick .dh .dlgx { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 36px; height: 36px; border: 0; background: transparent; font-size: 1.2rem; cursor: pointer; color: inherit }
+dialog.dtpick .dtrow { gap: 6px; align-items: center; flex-wrap: nowrap } dialog.dtpick .dtrow select { width: auto; min-width: 64px; font-size: 1.05rem }
+dialog.dtpick .dtap { display: inline-flex } dialog.dtpick .dtap button { padding: 8px 12px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 700; cursor: pointer }
+dialog.dtpick .dtap button[aria-pressed=true] { background: var(--accent, #1d5fa8); color: #fff; border-color: var(--accent, #1d5fa8) }
+dialog.dtpick input[type=date] { font-size: 1.05rem }

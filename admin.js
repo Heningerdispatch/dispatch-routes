@@ -2,6 +2,8 @@
 import { backend } from './backend.js';
 import { busyWrap , svcText as routeSvcText, planSvcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, dayKinds, isPriSite } from './common.js';
+import { installDTPicker } from './common.js';
+installDTPicker();
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,

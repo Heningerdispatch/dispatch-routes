@@ -713,3 +713,53 @@ export const planSvcText = pl => svcText({ plan: pl });
 // Day crew routes did plowing + sidewalks + sanding until Dec 15, 2026; from Dec 16 they're plowing + sidewalks only (sanding goes out as its own job).
 export const DAY_SAND_UNTIL = new Date('2026-12-16T00:00:00-06:00').getTime();
 export const dayKinds = ms => (ms || Date.now()) < DAY_SAND_UNTIL ? ['plow', 'sidewalk', 'sanding'] : ['plow', 'sidewalk'];
+
+/* ---------- Date & time picker with a Save button (office) ----------
+   The browser's own calendar for date-and-time boxes has no Save button, so people think they have to press Enter.
+   Clicking (or tapping) a date-and-time box opens this small pop-up instead: a calendar, hour / minute / AM-PM, and Save.
+   Typing straight into the box still works, and the box gets the same value and change events as before. */
+export function installDTPicker() {
+  if (window.__dtpick) return; window.__dtpick = true;
+  const pad = n => String(n).padStart(2, '0');
+  const open = inp => {
+    const now = new Date(), v = inp.value ? new Date(inp.value) : null, base = v && !isNaN(v) ? v : now;
+    let h = base.getHours(), m = base.getMinutes();
+    const host = [...document.querySelectorAll('dialog[open]')].pop() || document.body;
+    const d = document.createElement('dialog'); d.className = 'dtpick';
+    const hrs = Array.from({ length: 12 }, (_, i) => i + 1), mins = Array.from({ length: 60 }, (_, i) => i);
+    d.innerHTML = `<div class="dh">${esc((inp.closest('label') && inp.closest('label').childNodes[0] && inp.closest('label').childNodes[0].textContent.trim()) || (inp.id && document.querySelector(`label[for="${CSS.escape(inp.id)}"]`) || {}).textContent || 'Pick a date and time')}<button type="button" class="dlgx" aria-label="Close" data-x>✕</button></div>
+      <div class="db"><label class="f">Date<input type="date" data-d value="${base.getFullYear()}-${pad(base.getMonth() + 1)}-${pad(base.getDate())}"${inp.min ? ` min="${esc(inp.min.slice(0, 10))}"` : ''}${inp.max ? ` max="${esc(inp.max.slice(0, 10))}"` : ''}></label>
+      <label class="f" style="margin-top:8px">Time</label>
+      <div class="row dtrow"><select data-h aria-label="Hour">${hrs.map(x => `<option value="${x}" ${x === (h % 12 || 12) ? 'selected' : ''}>${x}</option>`).join('')}</select><b>:</b>
+        <select data-m aria-label="Minute">${mins.map(x => `<option value="${x}" ${x === m ? 'selected' : ''}>${pad(x)}</option>`).join('')}</select>
+        <div class="seg2 dtap"><button type="button" data-ap="AM" aria-pressed="${h < 12}">AM</button><button type="button" data-ap="PM" aria-pressed="${h >= 12}">PM</button></div></div>
+      <div class="row" style="gap:6px;margin-top:8px;flex-wrap:wrap"><button type="button" class="btn sm" data-now>Now</button><button type="button" class="btn sm" data-q="-15">− 15 min</button><button type="button" class="btn sm" data-q="15">+ 15 min</button>${inp.value && !inp.required ? '<button type="button" class="btn sm" data-clr>Clear</button>' : ''}</div></div>
+      <div class="df"><button type="button" class="btn" data-x>Cancel</button><button type="button" class="btn primary" data-ok>Save</button></div>`;
+    host.appendChild(d); d.showModal();
+    const $d = s => d.querySelector(s);
+    let ap = h >= 12 ? 'PM' : 'AM';
+    const setAll = dt => { $d('[data-d]').value = `${dt.getFullYear()}-${pad(dt.getMonth() + 1)}-${pad(dt.getDate())}`; $d('[data-h]').value = String(dt.getHours() % 12 || 12); $d('[data-m]').value = String(dt.getMinutes()); ap = dt.getHours() >= 12 ? 'PM' : 'AM'; paintAp(); };
+    const paintAp = () => d.querySelectorAll('[data-ap]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.ap === ap)));
+    const cur = () => { const dv = $d('[data-d]').value; if (!dv) return null; const hh = (+$d('[data-h]').value % 12) + (ap === 'PM' ? 12 : 0); const [Y, M, D] = dv.split('-').map(Number); return new Date(Y, M - 1, D, hh, +$d('[data-m]').value); };
+    d.querySelectorAll('[data-ap]').forEach(b => b.onclick = () => { ap = b.dataset.ap; paintAp(); });
+    $d('[data-now]').onclick = () => setAll(new Date());
+    d.querySelectorAll('[data-q]').forEach(b => b.onclick = () => { const c = cur() || new Date(); setAll(new Date(c.getTime() + +b.dataset.q * 60e3)); });
+    const close = () => { d.close(); d.remove(); };
+    d.querySelectorAll('[data-x]').forEach(b => b.onclick = close);
+    d.addEventListener('cancel', e => { e.preventDefault(); close(); });
+    const put = val => { inp.value = val; inp.dispatchEvent(new Event('input', { bubbles: true })); inp.dispatchEvent(new Event('change', { bubbles: true })); close(); };
+    if ($d('[data-clr]')) $d('[data-clr]').onclick = () => put('');
+    $d('[data-ok]').onclick = () => { const c = cur(); if (!c) { toast('Pick a date', 'bad'); return; }
+      put(`${c.getFullYear()}-${pad(c.getMonth() + 1)}-${pad(c.getDate())}T${pad(c.getHours())}:${pad(c.getMinutes())}`); };
+  };
+  // A click on the box (or its calendar icon) opens the pop-up; keyboard typing is left alone.
+  document.addEventListener('click', e => {
+    const inp = e.target.closest && e.target.closest('input[type="datetime-local"]');
+    if (!inp || inp.disabled || inp.readOnly || inp.dataset.native != null) return;
+    e.preventDefault(); open(inp);
+  }, true);
+  document.addEventListener('keydown', e => {
+    const inp = e.target.closest && e.target.closest('input[type="datetime-local"]');
+    if (inp && (e.key === ' ' || (e.altKey && e.key === 'ArrowDown'))) { e.preventDefault(); open(inp); }
+  }, true);
+}
