@@ -332,7 +332,7 @@ service cloud.firestore {
     }
     // PO and work order numbers: anyone signed in takes the next number.
     match /meta/{id} {
-      allow write: if isCrew() && id in ['poSeq', 'woSeq'];
+      allow write: if isCrew() && id in ['poSeq', 'woSeq', 'giftdone'];
     }
     // The Shop Foreman (crew app) can fix a completed field ticket: times, ice melt, crew and the ticket note, with a reason kept.
     match /visits/{id} {

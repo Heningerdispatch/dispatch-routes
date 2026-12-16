@@ -18,29 +18,48 @@ main{max-width:720px;margin:0 auto;padding:12px}
 .pk{display:block;width:100%;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:10px;font:inherit;color:var(--fg);cursor:pointer}.pk b{font-size:1.05rem}.pk span{display:block;color:var(--mut);font-size:.9rem;margin-top:3px}.sw{background:none;border:0;color:#fff;text-decoration:underline;font:inherit;font-size:.85rem;cursor:pointer;padding:0;margin-left:6px}.box{display:inline-block;font-weight:700;background:var(--line);border-radius:6px;padding:1px 7px;margin-right:4px}.box.many{background:#f3c74b;color:#1b1b1b}</style></head><body><header><div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><h1 id="ttl">🎁 Christmas gift run</h1><a id="bk" href="./index.html" style="color:#fff;font-weight:600;text-decoration:none;font-size:.9rem">‹ Back to app</a></div><div class="sub" id="sum"></div><div class="bar"><i id="pb"></i></div></header><main>
 <div id="pick"></div><div id="run"><p class="note" style="margin-top:4px">Starts and ends at the shop (4605 1 St SE). Stops are in driving order. Tap <b>Navigate</b> for one stop, or open a leg below to get several stops in Google Maps at once.</p>
 <div class="legs" id="legs"></div><div id="list"></div><div class="home">🏁 Back to the shop · 4605 1 Street SE</div>
-<p class="note">Ticks are saved on this phone only. This page is separate from routes, visits, field tickets and billing; nothing here is recorded anywhere else.</p></div></main>
-<script>
-if (window.top !== window.self) document.getElementById("bk").style.display="none"; // inFrame
-const SHOP="4605 1 Street SE, Calgary, AB";
-const R=[{"name": "Route 1 \u00b7 Downtown, North & NE", "km": 82, "min": 175, "stops": [{"n": "Youth Singers of Calgary", "a": "1371 Hastings Crescent SE, Calgary, AB T2G 4C8", "lat": 51.026, "lon": -114.038, "r": ["Keith Heilman"], "b": 1}, {"n": "Earls Barlow", "a": "3030 23 Street NE, Calgary, AB T2E 8R7", "lat": 51.077, "lon": -114.031, "r": ["Laura Bonyai"], "b": 1}, {"n": "Freestone Produce", "a": "3065 29 Street NE, Calgary, AB T1Y 5J4", "lat": 51.076, "lon": -114.02, "r": ["Ali Soufan"], "b": 1}, {"n": "Wajax Equipment (CrossIron)", "a": "291242 CrossIron Drive, Rocky View County, AB T4A 0T5", "lat": 51.199, "lon": -113.993, "r": ["Craig Gibson", "Adam Pronk", "Samantha Pfiefer"], "b": 3}, {"n": "TKD Investment Corp.", "a": "7687 110 Avenue NW, Calgary, AB T3R 1R8", "lat": 51.155, "lon": -114.23, "r": ["Kari Meggs"], "b": 1}, {"n": "Earls Dalhousie", "a": "5005 Dalhousie Drive NW, Calgary, AB T3A 5R8", "lat": 51.104, "lon": -114.161, "r": ["Victor Garcia"], "b": 1}, {"n": "Earls 16th Avenue", "a": "1110 16 Avenue NW, Calgary, AB T2M 0K8", "lat": 51.0675, "lon": -114.088, "r": ["Virginia Cyr"], "b": 1}, {"n": "Spartacus Properties", "a": "1417 Kensington Road NW, Calgary, AB T2N 3R1", "lat": 51.053, "lon": -114.096, "r": ["Heather Beach"], "b": 1}, {"n": "Earls Bankers Hall", "a": "315 8 Avenue SW, Calgary, AB T2P 4K1", "lat": 51.046, "lon": -114.068, "r": ["Megan Kolmatiski"], "b": 1}]}, {"name": "Route 2 \u00b7 SE, South & Beltline", "km": 57, "min": 165, "stops": [{"n": "Earls Tin Palace", "a": "2401 4 Street SW, Calgary, AB T2S 1X5", "lat": 51.0305, "lon": -114.069, "r": ["Diana Alvira", "Sara Hubenig"], "b": 1}, {"n": "Riverpark Properties", "a": "999 8 Street SW, Calgary, AB T2R 1J5", "lat": 51.043, "lon": -114.081, "r": ["Natalie Moore (Suite 445)"], "b": 1}, {"n": "Cadillac Fairview (Chinook)", "a": "6455 Macleod Trail SW, Calgary, AB T2H 0K8", "lat": 50.998, "lon": -114.073, "r": ["Chris Smith (Suite B1)", "CF Chinook Team"], "b": 2}, {"n": "Avenue Living", "a": "1201 Glenmore Trail SW, Calgary, AB T2V 4Y8", "lat": 50.984, "lon": -114.08, "r": ["Darcie Smith (Suite 400)"], "b": 1}, {"n": "Earls Southcentre", "a": "Southcentre Mall, 100 Anderson Road SE, Calgary, AB", "lat": 50.9575, "lon": -114.068, "r": ["Gareth Smith", "Grant Rauser", "Casey Simmons"], "b": 1}, {"n": "Big 5 Condo", "a": "6 Shawbrooke Place SW, Calgary, AB T2Y 3B8", "lat": 50.903, "lon": -114.075, "r": ["Bernice Lesiuk"], "b": 1}, {"n": "Earls 130th Ave + CRAFT Shepard (2 deliveries)", "a": "5155 130 Avenue SE, Calgary, AB T2Z 0N3", "lat": 50.93, "lon": -113.983, "r": ["Nicole Kirkwood (Earls, #200)", "Sara Copeland (CRAFT, #100)"], "b": 2}, {"n": "Brunswick Lift Rentals", "a": "10403 50 Street SE, Calgary, AB T2C 3E3", "lat": 50.95, "lon": -113.99, "r": ["Brad Turton"], "b": 1}, {"n": "All Floors", "a": "4950 110 Avenue SE, Calgary, AB T2C 5H2", "lat": 50.944, "lon": -113.993, "r": ["Douglas Houssin"], "b": 1}, {"n": "EECOL Electric", "a": "11004 48 Street SE, Calgary, AB T2C 3E1", "lat": 50.943, "lon": -113.996, "r": ["Daina Wasdal", "Cliff & Team"], "b": 1}, {"n": "Wajax Power Systems", "a": "4343 114 Avenue SE, Calgary, AB T2Z 3M5", "lat": 50.94, "lon": -114.003, "r": ["Tony Hodgins", "Isabel Caldera Semprun", "Steven Thomas", "Kevin Wakeford"], "b": 1}, {"n": "Fleet Products Building", "a": "3319 114 Avenue SE, Calgary, AB T2Z 3X2", "lat": 50.94, "lon": -114.018, "r": ["Ryan Miller"], "b": 1}, {"n": "Lehan Holdings", "a": "9937 Fairmount Drive SE, Calgary, AB T2J 0S2", "lat": 50.955, "lon": -114.058, "r": ["Kathryn Edmunds"], "b": 1}, {"n": "Fidelity Manufacturing", "a": "6620 36 Street SE, Calgary, AB T2C 2G4", "lat": 50.987, "lon": -114.013, "r": ["Michael Benzaquen"], "b": 1}]}];
-const get=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))??d}catch(e){return d}},put=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let ri=get("giftrun:pick",null),done={};
-const enc=encodeURIComponent,gm=a=>"https://www.google.com/maps/dir/?api=1&travelmode=driving&destination="+enc(a);
-const $=id=>document.getElementById(id);
-function pick(){$("run").style.display="none";$("pick").style.display="";$("ttl").textContent="🎁 Christmas gift run";$("pb").style.width="0";
- $("sum").textContent="Pick your route";
- $("pick").innerHTML=R.map((r,i)=>{const g=r.stops.reduce((a,s)=>a+s.b,0),dn=Object.keys(get("giftrun:"+i,{})).length;
-  return `<button class="pk" data-r="${i}"><b>${r.name}</b><span>${r.stops.length} stops · ${g} boxes · about ${Math.floor(r.min/60)} hr ${r.min%60?(r.min%60)+" min":""} · ~${r.km} km${dn?` · ${dn} delivered`:""}</span><span>${r.stops.map(s=>s.n).join(" · ")}</span></button>`}).join("");
- document.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{ri=+b.dataset.r;put("giftrun:pick",ri);run()})}
-function run(){const r=R[ri],S=r.stops;done=get("giftrun:"+ri,{});$("pick").style.display="none";$("run").style.display="";$("ttl").textContent="🎁 "+r.name.split(" · ")[0];
- const L=[],n=5;for(let i=0;i<S.length;i+=n){const g=S.slice(i,i+n),o=i?S[i-1].a:SHOP,last=i+n>=S.length;const pts=last?[...g.map(s=>s.a),SHOP]:g.map(s=>s.a),dest=pts.pop();
-  L.push(`<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${enc(o)}&destination=${enc(dest)}${pts.length?"&waypoints="+enc(pts.join("|")):""}">Stops ${i+1}–${Math.min(i+n,S.length)}${last?" + home":""}</a>`)}
- $("legs").innerHTML=L.join("");draw()}
-function draw(){const S=R[ri].stops,gifts=S.reduce((a,s)=>a+s.b,0),dn=S.filter((s,i)=>done[i]).length;
- $("sum").innerHTML=`${R[ri].name.split(" · ")[1]} · ${S.length} stops · ${gifts} boxes · ${dn} of ${S.length} delivered <button class="sw" id="sw">Switch route</button>`;$("sw").onclick=pick;
- $("pb").style.width=(dn/S.length*100)+"%";
- $("list").innerHTML=S.map((s,i)=>`<div class="stop ${done[i]?"done":""}"><div class="num"><span>${i+1}</span></div><div class="body"><div class="nm">${s.n}</div><div class="ad">${s.a}</div>
- <div class="who"><span class="box${s.b>1?" many":""}">📦 ${s.b} box${s.b>1?"es":""}</span> Attn: ${s.r.join(", ")}</div><div class="btns"><a class="go" target="_blank" rel="noopener" href="${gm(s.a)}">Navigate</a><button class="ok" data-i="${i}">${done[i]?"Undo":"✓ Delivered"}</button></div></div></div>`).join("");
- document.querySelectorAll("[data-i]").forEach(b=>b.onclick=()=>{const i=b.dataset.i;if(done[i])delete done[i];else done[i]=Date.now();put("giftrun:"+ri,done);draw()})}
-ri==null||!R[ri]?pick():run();
+<p class="note">Ticks are saved on this phone only. This page is separate from routes, visits, field tickets and billing.</p></div></main>
+<script type="module">
+import { backend } from './backend.js';
+import { GIFT_DEFAULT, GIFT_SHOP, giftFor, giftBoxes, giftEst } from './giftdata.js';
+const $ = id => document.getElementById(id), enc = encodeURIComponent, esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+if (window.top !== window.self) $('bk').style.display = 'none';
+const me = new URLSearchParams(location.search).get('me') || '';
+const get = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } }, put = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const gm = s => 'https://www.google.com/maps/dir/?api=1&travelmode=driving&destination=' + enc(s.a);
+let R = [], rid = get('giftrun:pickid', null), SV = {};
+const doneOf = id => { const loc = get('giftrun:' + id, {}), out = { ...loc }; for (const k in SV) { const [r0, s0] = k.split('~'); if (r0 !== id) continue; if (SV[k]) out[s0] = SV[k].at || 1; else delete out[s0]; } return out; };
+function pick() {
+  $('run').style.display = 'none'; $('pick').style.display = ''; $('ttl').textContent = '🎁 Christmas gift run'; $('pb').style.width = '0';
+  $('sum').textContent = R.length ? (R.length > 1 ? 'Pick your route' : '') : '';
+  $('pick').innerHTML = R.map(r => { const e = giftEst(r.stops), dn = r.stops.filter(s => doneOf(r.id)[s.id]).length;
+    return `<button class="pk" data-r="${esc(r.id)}"><b>${esc(r.name)}</b><span>${r.stops.length} stops · ${giftBoxes(r.stops)} boxes · about ${Math.floor(e.min / 60)} hr ${e.min % 60 ? e.min % 60 + ' min' : ''}${dn ? ` · ${dn} delivered` : ''}</span><span>${r.stops.map(s => esc(s.n)).join(' · ')}</span></button>`; }).join('')
+    || '<p class="note" style="font-size:1rem">No gift routes are turned on for you right now.</p>';
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { rid = b.dataset.r; put('giftrun:pickid', rid); run(); });
+}
+function run() {
+  const r = R.find(x => x.id === rid); if (!r) return pick(); const S = r.stops;
+  $('pick').style.display = 'none'; $('run').style.display = ''; $('ttl').textContent = '🎁 ' + r.name.split(' · ')[0];
+  const L = [], n = 5;
+  for (let i = 0; i < S.length; i += n) { const g = S.slice(i, i + n), o = i ? S[i - 1].a : GIFT_SHOP.a, last = i + n >= S.length, pts = last ? [...g.map(s => s.a), GIFT_SHOP.a] : g.map(s => s.a), dest = pts.pop();
+    L.push(`<a target="_blank" rel="noopener" href="https://www.google.com/maps/dir/?api=1&travelmode=driving&origin=${enc(o)}&destination=${enc(dest)}${pts.length ? '&waypoints=' + enc(pts.join('|')) : ''}">Stops ${i + 1}–${Math.min(i + n, S.length)}${last ? ' + home' : ''}</a>`); }
+  $('legs').innerHTML = L.join(''); draw();
+}
+function draw() {
+  const r = R.find(x => x.id === rid), S = r.stops, done = doneOf(r.id), dn = S.filter(s => done[s.id]).length;
+  $('sum').innerHTML = `${esc(r.name.split(' · ')[1] || '')} · ${S.length} stops · ${giftBoxes(S)} boxes · ${dn} of ${S.length} delivered ${R.length > 1 ? '<button class="sw" id="sw">Switch route</button>' : ''}`;
+  if ($('sw')) $('sw').onclick = pick;
+  $('pb').style.width = (S.length ? dn / S.length * 100 : 0) + '%';
+  $('list').innerHTML = S.map((s, i) => `<div class="stop ${done[s.id] ? 'done' : ''}"><div class="num"><span>${i + 1}</span></div><div class="body"><div class="nm">${esc(s.n)}</div><div class="ad">${esc(s.a)}</div>
+    <div class="who"><span class="box${(+s.b || 1) > 1 ? ' many' : ''}">📦 ${+s.b || 1} box${(+s.b || 1) > 1 ? 'es' : ''}</span>${(s.r || []).length ? ' Attn: ' + esc(s.r.join(', ')) : ''}</div>${s.note ? `<div class="ad">📝 ${esc(s.note)}</div>` : ''}
+    <div class="btns"><a class="go" target="_blank" rel="noopener" href="${gm(s)}">Navigate</a><button class="ok" data-i="${esc(s.id)}">${done[s.id] ? 'Undo' : '✓ Delivered'}</button></div></div></div>`).join('');
+  document.querySelectorAll('[data-i]').forEach(b => b.onclick = () => { const sid = b.dataset.i, was = !!doneOf(r.id)[sid], d = get('giftrun:' + r.id, {}), v = was ? null : { at: Date.now(), by: me || 'office' };
+    if (v) d[sid] = v.at; else delete d[sid]; put('giftrun:' + r.id, d); SV = { ...SV, [r.id + '~' + sid]: v }; draw();
+    backend.set('meta/giftdone', { [r.id + '~' + sid]: v }, { merge: true }).catch(() => {}); });
+}
+const show = doc => { R = giftFor(doc, me); if (rid && R.some(r => r.id === rid)) run(); else if (R.length === 1) { rid = R[0].id; run(); } else pick(); };
+let got = false; $('sum').textContent = 'Loading…'; $('run').style.display = 'none';
+const fb = setTimeout(() => { if (!got) show(GIFT_DEFAULT); }, 3000);
+try { backend.watch('meta/giftdone', d => { SV = d || {}; if (rid && $('run').style.display !== 'none') draw(); else if ($('pick').style.display !== 'none') pick(); }, () => {}); } catch (e) {}
+try { backend.watch('meta/giftrun', d => { got = true; clearTimeout(fb); show(d || GIFT_DEFAULT); }, () => { if (!got) { got = true; clearTimeout(fb); show(GIFT_DEFAULT); } }); } catch (e) { show(GIFT_DEFAULT); }
 </script></body></html>

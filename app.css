@@ -1155,3 +1155,11 @@ li.stop.dupdone { opacity: .7 } li.stop.dupdone .num { background: #5b7fa6 }
 #evPriPick { margin: -4px 0 10px }
 .wfcrew { font-size: .88rem; font-weight: 700; color: var(--fg); margin-top: 1px }
 .autoname { background: color-mix(in srgb, var(--line) 30%, var(--panel)); font-weight: 700; cursor: default }
+
+/* Gift run (office) */
+.grcard.off { opacity: .75; border-style: dashed }
+.grsw { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; cursor: pointer } .grsw input { width: auto; transform: scale(1.3) }
+.grt td { vertical-align: top } .grbtns { white-space: nowrap; text-align: right } .grbtns select { width: auto; font-size: .85rem; padding: 4px }
+.grshop td { background: color-mix(in srgb, var(--line) 35%, var(--panel)); } .grmany { background: #f3c74b; color: #1b1b1b; border-radius: 6px; padding: 1px 7px }
+.grprog { display: flex; gap: 10px; align-items: center; margin: 6px 0 2px } .grbar { display: block; flex: 1; max-width: 320px; height: 10px; border-radius: 6px; background: color-mix(in srgb, var(--line) 55%, var(--panel)); overflow: hidden } .grbar i { display: block; height: 100%; background: #2e8b57 }
+.grdone td { background: color-mix(in srgb, #2e8b57 9%, var(--panel)) } .grok { color: #2e7d4f; font-weight: 700 }
