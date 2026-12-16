@@ -7,7 +7,7 @@ import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaRate, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
 } from './common.js';
-import { startClock, stopClock, periodOf, payAnchor } from './timeclock.js';
+import { startClock, stopClock, periodOf, payAnchor, clockGate } from './timeclock.js';
 import { initWorkflow, workflowHTML, wireWorkflow, myRole } from './workflow.js';
 import { notifyIncident } from './incidents.js';
 import { startCrewSign } from './safetyforms.js';
@@ -650,7 +650,7 @@ function homeAct(k) {
   if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());
-  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return preuseForm(); if (k === 'rep') return reportForm(); if (k === 'myrr') return myRepairs(); if (k === 'gift') { location.href = './giftrun.html?me=' + encodeURIComponent(myId() || ''); return; } if (k === 'mywo') return myWorkOrders(); if (k === 'proj') return crewProjects(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
+  if (k === 'tk') return S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now()) ? crewTicket() : toast('The office has field tickets turned off: use your route', 'bad'); if (k === 'pre') return clockGate(() => preuseForm(), { what: 'A pre-use inspection' }); if (k === 'rep') return clockGate(() => reportForm(), { what: 'A repair request' }); if (k === 'myrr') return myRepairs(); if (k === 'gift') { location.href = './giftrun.html?me=' + encodeURIComponent(myId() || ''); return; } if (k === 'mywo') return myWorkOrders(); if (k === 'proj') return crewProjects(); if (k === 'wo') return crewList(); if (k === 'msgs') return crewMsgs(); if (k === 'minsp') return crewInsp();
   if (k === 'where') return crewBoard();
   if (k === 'inc') return crewIncident(ctx); if (k === 'docs') return $('#docBtn').onclick && $('#docBtn').onclick(); if (k === 'po') return crewPOs();
 }
@@ -667,7 +667,7 @@ function preReminder() {
   document.body.appendChild(ov);
   ov.onclick = e => { const b = e.target.closest('[data-pr]'); if (!b) return; const k = b.dataset.pr; ov.remove();
     if (k === 'ok') { lsSet(key, Date.now()); backend.set(`preack/${myId()}_${day}`, { pid: myId(), day, at: Date.now(), route: routeInfo().label || '' }).catch(() => {}); toast('Thanks: pre-use inspection checked off for today'); }
-    if (k === 'do') preuseForm(); };
+    if (k === 'do') clockGate(() => preuseForm(), { what: 'A pre-use inspection' }); };
 }
 function crewMods() {
   const me = S.people.find(p => p.id === myId()), ok = mod => !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, mod);
@@ -821,7 +821,8 @@ function showCrew() {
   };
   // Someone who isn't on this route's crew (a supervisor checking routes) is asked first, so they don't sign on by mistake.
   const usual = crewOf(S.event, r);
-  $('#crewGo').onclick = () => {
+  $('#crewGo').onclick = () => clockGate(() => crewGoNow(), { what: 'Starting your route', look, lookLabel: '👀 Just looking (don’t sign on)' });
+  const crewGoNow = () => {
     if (helping || sent || !usual.length || usual.includes(me)) return go();
     const d = document.createElement('dialog'); d.className = 'podlg';
     d.innerHTML = `<div class="dh">Sign on to this route?</div><div class="db"><p>You’re not on <b>${esc(r.label)}</b>’s crew (${esc(usual.map(personName).join(', '))}).</p><p class="small muted">If you just want to see it, pick <b>Just looking</b>. Signing on tells the office your crew is doing this route.</p></div>
@@ -1107,7 +1108,8 @@ function cancelWhy(path, name) {
     if (i == null) return toast('Pick a reason', 'bad'); if (+i === R.length - 1 && !note) return toast('Say what happened', 'bad');
     save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: myId(), cancelWhy: R[+i] + (note ? ': ' + note : '') })); d.close(); toast('Visit cancelled'); };
 }
-async function startVisit(s, vs, ok) {
+async function startVisit(s, vs, ok, clocked) {
+  if (!clocked) return clockGate(() => startVisit(s, vs, ok, true), { what: 'Starting a site' });
   // One person can't be on two sites at once: if someone ticked as "with you" is on an open site with another crew, ask first.
   if (!ok) { const me = myId(), seen = new Set(), all = [...S.visits, ...recent].filter(v => !seen.has(v.id) && seen.add(v.id));
     const clash = (S.crew || []).filter(id => id !== me).map(id => ({ id, v: all.find(v => v.status === 'open' && v.startBy !== me && !(S.crew || []).includes(v.startBy) && (v.crew || []).includes(id)) })).filter(x => x.v);
@@ -1115,8 +1117,8 @@ async function startVisit(s, vs, ok) {
       d.innerHTML = `<div class="dh">Is everyone really with you?</div><div class="db">${clash.map(x => `<p>⚠ <b>${esc(personName(x.id))}</b> is on site at <b>${esc((S.sites[x.v.siteId] || {}).name || 'another site')}</b> with ${esc(personName(x.v.startBy).split(' ')[0])}’s crew.</p>`).join('')}
         <p class="small muted">Untick them so this site only lists the people in your truck.</p></div><div class="df"><button class="btn" type="button" data-keep>They’re with me</button><button class="btn primary" type="button" data-un>Untick and start</button></div>`;
       document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove());
-      d.querySelector('[data-keep]').onclick = () => { d.close(); startVisit(s, vs, true); };
-      d.querySelector('[data-un]').onclick = () => { d.close(); S.crew = S.crew.filter(id => !clash.some(x => x.id === id)); lsSet(crewKey(), S.crew); lsSet('dr-lastcrew', S.crew); startVisit(s, vs, true); };
+      d.querySelector('[data-keep]').onclick = () => { d.close(); startVisit(s, vs, true, true); };
+      d.querySelector('[data-un]').onclick = () => { d.close(); S.crew = S.crew.filter(id => !clash.some(x => x.id === id)); lsSet(crewKey(), S.crew); lsSet('dr-lastcrew', S.crew); startVisit(s, vs, true, true); };
       return; } }
   const btn = $(`li.stop[data-site="${CSS.escape(s.siteId)}"] [data-start]`);
   if (btn) { btn.disabled = true; btn.textContent = 'Starting… getting your location'; }

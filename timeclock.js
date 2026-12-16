@@ -224,7 +224,51 @@ function todayMine() { const k = dayKey(Date.now()); return C.punches.filter(p =
 let lastCI = '';
 export function clockInfo() { const person = CX && CX.person(); const user = !!(C.on && person && (C.cfg.users || []).includes(person.id)); const o = user ? openPunch() : null;
   return { user, salary: user && ptime(person).pay === 'salary' && !ptime(person).clock, on: !!o, since: o ? o.inMs : 0 }; }
+// Crew app: work (pre-use inspection, starting a route or site, a repair request) needs a clock-in first, for everyone who punches
+// (hourly, and salaried people with "Uses the time clock"). then() runs once they're on the clock; look() is the view-only way out.
+export function clockGate(then, opts = {}) {
+  const ci = clockInfo();
+  if (!ci.user || ci.salary || ci.on) return then();
+  const o = C.punches.find(p => p.status === 'open');
+  crewDlg('⏱ You’re not clocked in', `<p><b>Clock in before you start work.</b> ${esc(opts.what || 'This')} needs you on the clock.</p>
+    <p class="small muted">It uses the same Face ID and location check as always, then takes you straight back to what you tapped.</p>`,
+    [...(opts.look ? [{ label: opts.lookLabel || 'Just looking', run: d => { d.close(); opts.look(); } }] : [{ label: 'Cancel' }]),
+     { label: '⏱ Clock in now', cls: 'primary', run: d => { d.close(); clockIn(); const t0 = Date.now();
+        const w = setInterval(() => { if (clockInfo().on) { clearInterval(w); then(); } else if (Date.now() - t0 > 180e3 || (!document.querySelector('dialog[open]') && Date.now() - t0 > 20e3 && !clockInfo().on)) clearInterval(w); }, 600); } }]);
+}
+// Still on the clock 14+ hours (forgot to clock out): ask before anything else. "Still working" snoozes it for 4 hours on this phone.
+// "I forgot" clocks them out now with the finish time they give; the office fixes the time before payroll, and they can clock straight back in.
+const STALE_H = 14, SNOOZE = 'hl-stale-snooze';
+function checkStale() {
+  const o = openPunch(); if (!o || !CX || !clockInfo().user || clockInfo().salary) return;
+  const age = Date.now() - o.inMs; if (age < STALE_H * HR) return;
+  let sn = {}; try { sn = JSON.parse(localStorage.getItem(SNOOZE) || '{}'); } catch (e) {}
+  if (sn[o.id] && Date.now() < sn[o.id]) return;
+  if (document.querySelector('#tcDlg[open]')) return;
+  const dflt = new Date(Math.min(Date.now(), o.inMs + 10 * HR));
+  crewDlg('⏱ Did you forget to clock out?', `<p>You’ve been on the clock since <b>${esc(t12(o.inMs))} ${esc(day(o.inMs))}</b>. That’s <b>${esc(hm(age))}</b>.</p>
+    <label class="f" for="stF">What time did you finish?</label><input id="stF" type="datetime-local" data-native value="${dtVal(dflt.getTime())}" max="${dtVal(Date.now())}">
+    <label class="f" for="stN">Note for the office</label><textarea id="stN" rows="2" placeholder="e.g. Forgot after the Strathmore sites, finished at the shop"></textarea>
+    <p class="small muted">You can clock back in right away. The office fixes the time before payroll.</p>`,
+    [{ label: 'I’m still working', run: d => { sn[o.id] = Date.now() + 4 * HR; try { localStorage.setItem(SNOOZE, JSON.stringify(sn)); } catch (e) {} d.close(); toast('OK. It’ll ask again in 4 hours.'); } },
+     { label: 'Clock out with this time', cls: 'primary', run: d => {
+        const f = $('#stF').value, note = $('#stN').value.trim(), fin = f ? new Date(f).getTime() : NaN;
+        if (!f || isNaN(fin)) return toast('Enter the time you finished', 'bad');
+        if (fin <= o.inMs || fin > Date.now()) return toast('Pick a time after you clocked in and not in the future', 'bad');
+        if (!note) return toast('Add a short note for the office', 'bad');
+        d.close(); forgotOut(o, fin, note);
+      } }]);
+}
+async function forgotOut(o, fin, note) {
+  const now = Date.now(), g = await getGeo().catch(() => null), n = nearest(g, places('out'));
+  const d2 = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed', outDev: devId(),
+    outReq: { why: ['forgot'], note, finish: fin, ok: null, m: n ? n.d : null, near: n ? n.name : '' } };
+  C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock();
+  try { await CX.backend.update('punches/' + o.id, d2); toast(`Clocked out. You said you finished at ${t12(fin)}. The office will fix the time. You can clock in now.`); try { window.dispatchEvent(new Event('hlclockout')); } catch (e) {} }
+  catch (e) { C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); }
+}
 function drawClock() {
+  setTimeout(checkStale, 0);
   const ci = clockInfo(), ck = JSON.stringify(ci); if (ck !== lastCI) { lastCI = ck; try { window.dispatchEvent(new Event('hlclock')); } catch (e) {} }
   const el = $('#clock'); if (!el || !C.on || !CX) return;
   const person = CX.person(); if (!person || !(C.cfg.users || []).includes(person.id)) { el.innerHTML = ''; return; }
@@ -622,6 +666,8 @@ export function initTime(ctx) {
   OX = ctx; const be = ctx.backend, fail = e => toast(errText(e), 'bad');
   ctx.unsubs.push(be.watch('meta/time', d => { T.raw = d; T.cfg = timeCfg(d); if (!T.P) setPeriod(periodOf(Date.now(), T.cfg.anchor)); redraw(); }, () => { if (!T.P) setPeriod(periodOf(Date.now(), T.cfg.anchor)); }));
   ctx.unsubs.push(be.watchList('punches', [['status', '==', 'open']], ps => { T.open = ps; redraw(); }, fail));
+  // The last 16 days whatever pay period is showing, so a clock-out waiting for the office from the end of last period still shows.
+  ctx.unsubs.push(be.watchList('punches', [['inMs', '>=', Date.now() - 16 * DAY]], ps => { T.recent = ps; redraw(); }, fail));
   ctx.unsubs.push(be.watchList('tsheets', [], ts => { T.tsheets = ts; redraw(); }, fail));
   // Wage rates live apart from people records (crews can read people; only the office reads pay rates).
   ctx.unsubs.push(be.watchList('payrates', [], rs => { T.rates = Object.fromEntries(rs.map(r => [r.id, r])); }, () => {}));
@@ -764,7 +810,7 @@ export function timeTab(p, view = 'dash') {
   const noGps = id => T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.personId === id && p.inMs > Date.now() - 30 * DAY && p.status !== 'deleted' && (!p.inGeo || (p.outMs && !p.outGeo))).length;
   const gpsTag = id => { const k = noGps(id); return k >= 2 ? ` <span class="tag ${k >= 3 ? 'red' : 'amber'}">${k} times with no GPS in 30 days</span>` : ''; };
   const reqs = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.req && p.req.ok == null && p.status !== 'deleted');
-  const outs = T.punches.filter(outPending);
+  const outs = T.punches.concat(T.recent || []).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(outPending);
   const stale = T.open.filter(o => Date.now() - o.inMs > 14 * HR);
   const qs = sheets.filter(r => openQ(r.ts));
   const onNow = T.open.filter(o => Date.now() - o.inMs <= 14 * HR).sort((a, b) => a.inMs - b.inMs);
@@ -777,7 +823,9 @@ export function timeTab(p, view = 'dash') {
     ...reqs.map(r => `<li>${r.selfie ? `<img class="sfth" data-sf="${r.id}" alt="Selfie" title="Selfie at clock-in">` : ''}<b>${esc(pn(r.personId))}</b> clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${(r.req.why || []).includes('nogps') ? gpsTag(r.personId) : ''}${r.inM != null && (r.req.why || []).includes('far') ? ` (${esc(far(r.inM))} from ${r.inAt ? esc(r.inAt) : 'the nearest shop or site'})` : ''}. <i>“${esc(r.req.note || '')}”</i>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ok" data-id="${r.id}" type="button">OK as clocked</button>${r.req.why.includes('early') && r.reqStart ? `<button class="btn sm" data-rq="start" data-id="${r.id}" type="button">OK from start time ${esc(t12(r.reqStart))}</button>` : ''}${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change times</button><button class="btn sm danger" data-rq="no" data-id="${r.id}" type="button">Not OK</button></div></li>`),
     ...T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from)).map(reqLine),
-    ...outs.map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' + gpsTag(r.personId) : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
+    ...outs.filter(r => (r.outReq.why || []).includes('forgot')).map(r => `<li>⏱ <b>${esc(pn(r.personId))}</b> forgot to clock out. Clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}; says they finished <b>${esc(day(r.outReq.finish))} ${esc(t12(r.outReq.finish))}</b> (${h2(Math.max(0, (r.outReq.finish - payIn(r)) / HR))} h). <i>“${esc(r.outReq.note || '')}”</i>
+      <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="fin" data-id="${r.id}" type="button">OK: out at ${esc(t12(r.outReq.finish))}</button>${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change clock-out time</button></div>${askHTML(r)}</li>`),
+    ...outs.filter(r => !(r.outReq.why || []).includes('forgot')).map(r => `<li><b>${esc(pn(r.personId))}</b> clocked out ${esc(day(r.outMs))} ${esc(t12(r.outMs))} ${r.outReq.why.includes('outnogps') ? 'with no GPS location' + gpsTag(r.personId) : `${esc(far(r.outReq.m || r.outM || 0))} from the nearest shop or job site${r.outReq.near ? ' (' + esc(r.outReq.near) + ')' : ''}`} (${h2(hoursOf(r))} h shift). <i>“${esc(r.outReq.note || '')}”</i>
       <div class="row" style="gap:6px;margin-top:4px"><button class="btn sm primary" data-rq="ook" data-id="${r.id}" type="button">OK as clocked</button>${askBtn(r)}<button class="btn sm" data-rq="edit" data-id="${r.id}" type="button">Change clock-out time</button></div>${askHTML(r)}</li>`),
     ...stale.map(o => `<li><b>${esc(pn(o.personId))}</b> clocked in ${esc(day(o.inMs))} ${esc(t12(o.inMs))} and never clocked out. ${askBtn(o)}<button class="btn sm" data-rq="edit" data-id="${o.id}" type="button">Set clock-out</button>${askHTML(o)}</li>`),
     ...(canOps() ? qs.map(r => `<li>Question about <b>${esc(r.x.name)}</b>’s timesheet: <i>“${esc(r.ts.notes[r.ts.notes.length - 1].text)}”</i> <button class="btn sm" data-sheet="${r.x.id}" type="button">Open</button></li>`) : [])
@@ -1096,9 +1144,11 @@ function showSelfie(id) {
     ${r ? `<p class="small muted">Clocked in ${esc(day(r.inMs))} ${esc(t12(r.inMs))}${r.inAt ? ' at ' + esc(r.inAt) : ''}${r.devLabel ? ' · ' + esc(r.devLabel) : ''}.</p>` : ''}`, [{ label: 'Close' }]);
 }
 async function request(kind, id) {
-  const r = T.punches.concat(T.open).find(x => x.id === id); if (!r) return;
+  const r = T.punches.concat(T.open, T.recent || []).find(x => x.id === id); if (!r) return;
   if (kind === 'edit') return punchForm(r);
   if (locked(r.personId, r.inMs)) return toast('That timesheet is approved or the pay period is closed.', 'bad');
+  if (kind === 'fin') { const fin = r.outReq && r.outReq.finish; if (!fin) return;
+    try { await OX.backend.update('punches/' + id, { outMs: fin, outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() }, edits: [...(r.edits || []), { by: OX.me(), at: Date.now(), note: `Forgot to clock out: set to their finish time ${t12(fin)} (${r.outReq.note || ''})` }] }); toast('OK’d with their finish time'); } catch (e) { toast(errText(e), 'bad'); } return; }
   if (kind === 'ook') { try { await OX.backend.update('punches/' + id, { outReq: { ...r.outReq, ok: true, by: OX.me(), at: Date.now() } }); toast('OK’d'); } catch (e) { toast(errText(e), 'bad'); } return; }
   const req = { ...r.req, ok: kind !== 'no', by: OX.me(), at: Date.now() }, data = { req };
   if (kind === 'start') data.payIn = r.reqStart;
@@ -1109,7 +1159,7 @@ function punchForm(r, dayK) {
   if (r && locked(r.personId, r.inMs)) return toast('That timesheet is approved or the pay period is closed.', 'bad');
   OX.dialog(isNew ? 'Add a missed punch' : `Change times: ${pn(r.personId)}`, `${isNew ? `<label class="f" for="pfP">Person</label><select id="pfP">${people().filter(x => ptime(x).pay !== 'salary' || ptime(x).clock || T.sheet === x.id).map(x => `<option value="${x.id}" ${T.sheet === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>` : ''}
     <div class="two"><div><label class="f" for="pfI">Clock in</label><input id="pfI" type="datetime-local" value="${r ? dtVal(payIn(r)) : dayK ? dayK + 'T07:00' : ''}"></div>
-      <div><label class="f" for="pfO">Clock out</label><input id="pfO" type="datetime-local" value="${r && r.outMs ? dtVal(r.outMs) : ''}"></div></div>
+      <div><label class="f" for="pfO">Clock out</label><input id="pfO" type="datetime-local" value="${r && r.outReq && r.outReq.finish && r.outReq.ok == null ? dtVal(r.outReq.finish) : r && r.outMs ? dtVal(r.outMs) : ''}"></div></div>
     ${r && r.payIn ? `<p class="small muted">Clocked in on the phone at ${esc(t12(r.inMs))}; paid from ${esc(t12(r.payIn))}.</p>` : ''}
     ${r && (r.inAt || r.outAt || r.outReq) ? `<p class="small muted">Phone: in at ${esc(r.inAt || 'unknown place')}${r.outMs ? `, out ${r.outAt ? 'at ' + esc(r.outAt) : r.outM != null ? far(r.outM) + ' from the nearest shop or job site' : 'with no GPS'}` : ''}.${r.outReq ? ` Their note: “${esc(r.outReq.note)}”` : ''}</p>` : ''}
     <label class="f" for="pfN">Reason (kept with the record)</label><input id="pfN" placeholder="e.g. forgot to clock out, confirmed with Art">
@@ -1386,7 +1436,7 @@ function printSheets(rows) {
 export function timeFlags() {
   if (!T.P) return null;
   const reqs = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(p => p.req && p.req.ok == null && p.status !== 'deleted').length;
-  const outs = T.punches.filter(outPending).length, stale = T.open.filter(o => Date.now() - o.inMs > 14 * HR).length;
+  const outs = T.punches.concat(T.recent || []).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).filter(outPending).length, stale = T.open.filter(o => Date.now() - o.inMs > 14 * HR).length;
   const faces = T.faces.filter(f => f.desc && !f.checked).length, devs = T.devs.filter(d => d.ask && d.ask.id !== d.dev).length, lreq = T.lreq.filter(r => r.status === 'pending').length;
   return { review: reqs + outs + faces + devs, stale, lreq, onNow: T.open.filter(o => Date.now() - o.inMs <= 14 * HR).length };
 }
