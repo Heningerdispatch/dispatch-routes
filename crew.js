@@ -831,7 +831,7 @@ function showRoute() {
   // Only visits I started, or that someone on my own crew (as ticked on this phone) started, count as mine: another crew that listed me by mistake can't lock my route.
   const myCrew = lsGet(crewKey(), null) || [me];
   const isMineV = v => v.startBy === me || ((v.crew || []).includes(me) && myCrew.includes(v.startBy));
-  const open = S.visits.find(v => v.routeId === r.id && v.status === 'open' && isMineV(v));
+  const open = S.visits.find(v => v.routeId === r.id && v.status === 'open' && v.startBy === me) || S.visits.find(v => v.routeId === r.id && v.status === 'open' && isMineV(v));   // the site I started comes first, so I can always close my own
   const away = open ? null : S.visits.find(v => v.status === 'open' && isMineV(v) && v.routeId !== r.id);
   const busyBy = {}; S.visits.filter(v => v.routeId === r.id && v.status === 'open' && !isMineV(v)).forEach(v => { busyBy[v.siteId] = v; });
   if (svcKinds(r).length) watchRecent(true);
