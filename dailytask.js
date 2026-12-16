@@ -126,15 +126,15 @@ const first = id => pn(id).split(' ')[0];
 const osite = id => (OX.sites() || {})[id] || {};
 const visitsOn = (t, k) => OV.filter(v => v.daily === t.id && dayKey(v.startMs) === k).sort((a, b) => a.startMs - b.startMs);
 // Today's status for one task: on site, done (with the ticket), not started, or late.
-function statusHTML(t, k = dayKey()) {
+function statusHTML(t, k = dayKey(), dash = false) {
   const vs = visitsOn(t, k), o = vs.find(v => v.status === 'open'), dn = vs.filter(v => v.status === 'done');
   if (o) return `<span class="tag amber">● ${esc(first(o.startBy))} on site since ${t12(o.startMs)}</span>`;
-  if (dn.length) return `<span class="tag green">✓ Done ${dn.map(v => `${t12(v.startMs)}–${t12(v.endMs)}`).join(', ')} · ${esc(first(dn[0].startBy))}</span> <button class="btn sm" type="button" data-dtss="${esc(dn.map(v => v.id).join(','))}">📄 Slip</button><button class="btn sm" type="button" data-dttk="${esc(dn.map(v => v.id).join(','))}">🧾 Ticket</button>`;
+  if (dn.length) return `<span class="tag green">✓ Done ${dn.map(v => `${t12(v.startMs)}–${t12(v.endMs)}`).join(', ')} · ${esc(first(dn[0].startBy))}</span> <button class="btn sm" type="button" data-dtss="${esc(dn.map(v => v.id).join(','))}">📄 Slip</button>${dash ? '' : `<button class="btn sm" type="button" data-dttk="${esc(dn.map(v => v.id).join(','))}">🧾 Ticket</button>`}`;
   if (!onDay(t, k)) return '<span class="muted small">Not today</span>';
   return Date.now() > dueMs(t, k) ? `<span class="tag red">⚠ Not done by ${esc(dueTxt(t.due))}</span>` : `<span class="tag">Not started · due ${esc(dueTxt(t.due))}</span>`;
 }
 const rowHTML = (t, i, k = dayKey()) => `<div class="dtrow"><div><b>${esc(t.icon || '🗑️')} ${esc(t.name)}</b> <span class="small muted">· ${esc(osite(t.siteId).name || 'No site')} · 👤 ${esc(whoOn(t, k).map(first).join(', ') || 'nobody')}${t.cover && t.cover[k] ? ' <b>(covering)</b>' : ''}</span></div>
-  <div class="row" style="gap:6px;align-items:center">${statusHTML(t, k)}${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">${t.cover && t.cover[k] ? 'Change cover' : 'Someone else today'}</button>` : ''}</div></div>`;
+  <div class="row" style="gap:6px;align-items:center">${statusHTML(t, k, true)}${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">${t.cover && t.cover[k] ? 'Change cover' : 'Someone else today'}</button>` : ''}</div></div>`;
 // Live dashboard (all year, snow or not): today's daily tasks and where they're at.
 export function dailyDashHTML() {
   if (!OX) return ''; const k = dayKey(), ts = tasksOf(ODOC).map((t, i) => [t, i]).filter(([t]) => onDay(t, k)); if (!ts.length) return '';
