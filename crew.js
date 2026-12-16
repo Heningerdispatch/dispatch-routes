@@ -744,7 +744,12 @@ function showPreview() {
 function showCrew() {
   const r = S.route, me = myId();
   const helping = isHelping();
-  const pre = new Set(helping ? [me] : [me, ...crewOf(S.event, r)]);
+  // Another crew already working this route (two crews on one route): don't pre-tick the whole assigned list, or this phone's sites would list the other crew too.
+  // My own crew: who was with me last time I signed on, or else the crew of my other route tonight, or else this route's usual crew.
+  const lastCrew = lsGet('dr-lastcrew', null), home = S.active.flatMap(ev => evRoutes(ev).filter(x => x.id !== r.id && crewOf(ev, x).includes(me)).flatMap(x => crewOf(ev, x)));
+  const mates = lastCrew || (home.length ? home : r.members || []);
+  const otherOn = S.visits.some(v => v.routeId === r.id && v.eventId === S.event.id && v.startBy && v.startBy !== me && !mates.includes(v.startBy));
+  const pre = new Set(helping ? [me] : otherOn ? [me, ...mates] : [me, ...crewOf(S.event, r)]);
   const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || a.name.localeCompare(b.name));
   $('#title').textContent = r.label;
   app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
@@ -757,7 +762,8 @@ function showCrew() {
   if ($('#crewLook')) $('#crewLook').onclick = look;
   const go = () => {
     const ids = [me, ...$$('.checks input:checked').map(i => i.value).filter(v => v !== me)];
-    lsSet(crewKey(), ids);
+    lsSet(crewKey(), ids); lsSet('dr-lastcrew', ids);
+    if (!helping && otherOn) lsSet(`bu:${S.event.id}:${r.id}`, true);   // the second crew on a route starts from the bottom
     // Tell the office who's out on this route tonight (shows on the dashboard before the first site).
     if (!helping) save(backend.set(`crews/${S.event.id}__${r.id}`, { eventId: S.event.id, routeId: r.id, crew: ids, by: me, at: Date.now() }));
     render();
@@ -822,7 +828,9 @@ function showRoute() {
   const vOf = s => vi[r.id + '|' + s.siteId] || [];
   // One open site per crew, not per route: a crew that comes over to help can start any site that isn't done or being worked,
   // while each crew still has to finish its own open site (FLHA, addresses, photos) before starting another anywhere.
-  const isMineV = v => v.startBy === me || (v.crew || []).includes(me);
+  // Only visits I started, or that someone on my own crew (as ticked on this phone) started, count as mine: another crew that listed me by mistake can't lock my route.
+  const myCrew = lsGet(crewKey(), null) || [me];
+  const isMineV = v => v.startBy === me || ((v.crew || []).includes(me) && myCrew.includes(v.startBy));
   const open = S.visits.find(v => v.routeId === r.id && v.status === 'open' && isMineV(v));
   const away = open ? null : S.visits.find(v => v.status === 'open' && isMineV(v) && v.routeId !== r.id);
   const busyBy = {}; S.visits.filter(v => v.routeId === r.id && v.status === 'open' && !isMineV(v)).forEach(v => { busyBy[v.siteId] = v; });
@@ -839,7 +847,10 @@ function showRoute() {
   // With no crew work around (a check on its own), every site is ready.
   const crewsOut = checks && (stops.some(s => crewWork(s.siteId).length) || S.active.some(e => evRoutes(e).some(x => x.plan !== 'checks' && evStops(e, x, S.sites).some(y => !y.skip && stops.some(s => s.siteId === y.siteId)))));
   const ready = s => !checks || !crewsOut || crewDone(s);
-  const next = stops.filter(s => !isDone(s) && !(open && open.siteId === s.siteId) && !busyBy[s.siteId] && ready(s)).sort((a, b) => crewsOut ? doneAt(a) - doneAt(b) : 0)[0];
+  // Two crews on one route: the second works from the bottom of the list up (set when they sign on, or with the button).
+  const buKey = `bu:${S.event.id}:${r.id}`, bottomUp = !checks && !!lsGet(buKey, false);
+  const others = [...new Set(S.visits.filter(v => v.routeId === r.id && fresh(v) && !isMineV(v)).map(v => v.startBy))];
+  const next = (bottomUp ? stops.slice().reverse() : stops).filter(s => !isDone(s) && !(open && open.siteId === s.siteId) && !busyBy[s.siteId] && ready(s)).sort((a, b) => crewsOut ? doneAt(a) - doneAt(b) : 0)[0];
   const readyN = stops.filter(s => ready(s) && !isDone(s)).length, waitN = stops.filter(s => !ready(s) && !isDone(s)).length;
   // Ready to check: in the order the crews finished them, so the checker follows behind.
   const shown = !checks || checkFilter === 'all' ? stops : checkFilter === 'done' ? stops.filter(s => ready(s) && !isDone(s)).sort((a, b) => doneAt(a) - doneAt(b)) : stops.filter(s => !ready(s) && !isDone(s));
@@ -860,15 +871,17 @@ function showRoute() {
       ${svcText(r) ? `<div class="svcline" style="margin:2px 0 8px">🧰 Tonight’s work: <b>${esc(svcText(r))}</b></div>` : ''}${priRestCheck(stops)}${S.event.prio && !S.event.prioAll ? '<div class="prinote">⭐ <b>Priority sites first.</b> These are the priority sites on your route. The rest of your route shows up here when the office sends it out.</div>' : ''}
       <div class="prog"><b>${doneN} of ${stops.length}${S.event.prio && !S.event.prioAll ? ' priority sites' : ''} done</b> <span class="muted small">${open ? '· On site: ' + esc(S.sites[open.siteId] ? S.sites[open.siteId].name : '') : next ? '· Next: ' + esc(next.site.name) : '· Route complete'}</span>
         <div class="bar"><b style="width:${stops.length ? doneN / stops.length * 100 : 0}%"></b></div></div>
+      ${!checks && (others.length || bottomUp) ? `<div class="bubar ${bottomUp ? 'on' : ''}">${others.length ? `👥 <b>${esc(others.map(id => personName(id).split(' ')[0]).join(', '))}</b>${others.length > 1 ? '’ crews are' : '’s crew is'} also on this route. ` : ''}${bottomUp ? '<b>You’re working from the bottom of the list up.</b>' : 'They’re working from the top.'} <button class="btn sm" type="button" id="buTog">${bottomUp ? '⬇ Work from the top instead' : '⬆ Work from the bottom up'}</button></div>` : ''}
       <div class="row rtbtns" style="gap:6px;margin:8px 0 4px"><button class="btn sm" type="button" id="cbOpen">📍 Where’s everyone</button><button class="btn sm" type="button" id="swCrew">👥 Change crew</button><button class="btn sm" type="button" id="swRoute">🔄 Change route</button></div>
       <div class="legs">${legs(stops.map(s => s.site), baseOf(r)).map((l, i) => `<a class="btn sm" target="_blank" rel="noopener" href="${esc(l.url)}">Directions ${l.from === 0 ? baseOf(r).short : l.from}–${l.to} ↗</a>`).join('')}</div>
     </div>
     ${doneN === stops.length && stops.length ? '<div class="banner ok">✓ All stops done. Head back to the yard.</div>' : ''}${checkBar}
-    <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : checks ? shown : tonight).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null, away, busyBy[s.siteId]) + (s.siteId === justDone ? driveNextHTML : '')).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
+    <ol class="stops" style="--c:${esc(r.color || '#1d5fa8')}">${(checks && !crewsOut ? stops : checks ? shown : bottomUp ? tonight.slice().reverse() : tonight).map(s => stopHTML(s, vOf(s), open, next, checks ? { crewsOut, ready: ready(s) } : null, away, busyBy[s.siteId]) + (s.siteId === justDone ? driveNextHTML : '')).join('') || `<p class="muted" style="padding:10px">${checkFilter === 'done' ? 'Nothing ready yet. Your phone buzzes when crews finish one of your sites.' : 'No sites in this list right now.'}</p>`}</ol>
     <div class="yardrow"><span class="num">Y</span><span>Back to ${esc(YARD.name)}</span></div>
     ${mapBox(lsGet('dr-map-bottom', true), checks && crewsOut ? 'checks' : true)}`;
   window.scrollTo(0, keepScroll);
   wireStops(stops, vOf, open); wireSearch(); wireSiteMaps();
+  { const bt = $('#buTog'); if (bt) bt.onclick = () => { lsSet(buKey, !bottomUp); render(); }; }
   { const i = next ? stops.indexOf(next) : -1; prefetchMaps([open && open.siteId, ...(i >= 0 ? stops.slice(i, i + 3) : []).map(x => x.siteId)].filter(Boolean)); }
   $$('[data-cf]').forEach(b => b.onclick = () => { checkFilter = b.dataset.cf; lsSet('dr-check-filter', checkFilter); render(); });
   wireMap(stops.map(s => ({ ...s, state: open && open.siteId === s.siteId ? 'onsite' : isDone(s) ? 'done' : next && next.siteId === s.siteId ? 'next' : !ready(s) ? 'wait' : '' })), 'run-' + r.id, r.color, true, baseOf(r));

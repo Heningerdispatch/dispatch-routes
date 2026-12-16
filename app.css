@@ -1217,3 +1217,4 @@ tr.tot td { border-top: 2px solid var(--line) }
 .otadd { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px } .otadd #otT { flex: 1 1 100% } .otadd select, .otadd input[type=date] { flex: 1 1 120px; min-width: 0; width: auto; font-size: .9rem }
 dialog.docov.docdlg { width: 100vw; height: 100vh; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; inset: 0 } dialog.docov.docdlg[open] { display: flex } dialog.docov.docdlg::backdrop { background: #fff }
 .docname[hidden], .docmsg[hidden] { display: none }
+.bubar { margin: 6px 0; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, #1d5fa8 10%, var(--panel)); font-size: .9rem; line-height: 1.4 } .bubar.on { background: color-mix(in srgb, #d08a1a 16%, var(--panel)) } .bubar .btn { margin-top: 6px }
