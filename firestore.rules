@@ -72,7 +72,7 @@ service cloud.firestore {
       allow read: if isCrew();
       allow create: if isAdmin();
       allow update: if isOwner() || (isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'endMs', 'endedBy', 'notes', 'mods', 'assign', 'callBy', 'callMs', 'trig', 'machines', 'snowCm']));
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['active', 'endMs', 'endedBy', 'notes', 'mods', 'assign', 'callBy', 'callMs', 'trig', 'machines', 'snowCm', 'name', 'prioSet', 'prioAll', 'prioAllBy', 'prioRestFrom']));
       allow delete: if isOwner();
     }
 
