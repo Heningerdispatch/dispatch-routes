@@ -243,7 +243,7 @@ export function myDayTab(p) {
   p.innerHTML = `<div class="card mdhead"><div><h2 style="margin:0">Good ${hr < 12 ? 'morning' : hr < 17 ? 'afternoon' : 'evening'}${first ? ', ' + esc(first) : ''}</h2><p class="small muted" style="margin:2px 0 0">${esc(new Date().toLocaleDateString('en-CA', { weekday: 'long', month: 'long', day: 'numeric', year: 'numeric' }))}${td.length ? ` · ${left ? `${left} task${left > 1 ? 's' : ''} left today` : 'all of today’s tasks done ✓'}` : ''}</p></div></div>
   ${noticesHTML()}
   ${X.urgent ? X.urgent() : ''}
-  ${forecastHTML()}
+  ${mine().noWx ? '' : forecastHTML().replace('<h3 style="margin:0">🌤 7-day forecast', '<h3 style="margin:0"><button type="button" class="link small" id="wxHide" title="Hide the forecast from your My day" style="float:right;margin-left:8px">Hide</button>🌤 7-day forecast')}
   ${disp}
   ${M.tErr ? `<div class="banner warn">Tasks from others couldn’t load: ${esc(M.tErr)}. Close the app fully and open it again; if it keeps happening, the database rules may need publishing.</div>` : ''}
   <div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Needs you</h3><button class="link small" type="button" id="pnEdit">✎ Shortcuts</button></div>${flags.length ? `<div class="sdtiles" style="margin-top:10px">${flags.map(f => `<button type="button" class="sdtile ${f.color || 'amber'}" data-go="${esc(f.go || '')}"><b>${esc(String(f.n))}</b><span>${esc(f.label)}</span></button>`).join('')}</div>` : '<p class="muted" style="margin:10px 0 0">Nothing waiting on you right now. 👍</p>'}
@@ -274,14 +274,16 @@ export function myDayTab(p) {
       : `<ul class="mdtasks">${gl.map(gRow).join('') || '<li class="small muted">Nothing open.</li>'}</ul>${fin.length ? `<details class="tkfoot"><summary class="small muted">${fin.length} done</summary><ul class="mdtasks">${fin.map(gRow).join('')}</ul></details>` : ''}<p class="small muted" style="margin:6px 0 0">Tap a task to see each person, comments and remove.</p>`}
       </div></div><div class="mdcol"><div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">This week</h3><button class="btn sm" type="button" data-go="cal">Calendar ›</button></div>
       ${week.length ? Object.entries(byDay).map(([d, L]) => `<div class="calday-h">${d === today() ? 'Today' : esc(dLong(d))}</div><ul class="mdcal">${L.map(i => `<li><span class="mddot" style="background:${SRC[i.src][1]}"></span><span style="flex:1">${esc(i.title)}</span>${i.time ? `<span class="small muted">${esc(i.time)}</span>` : ''}</li>`).join('')}</ul>`).join('') : '<p class="muted small">Nothing on the calendar this week.</p>'}</div></div></div>`; })()}${X.workflow ? X.workflow() : ''}${notebookHTML()}
-`;
+${mine().noWx ? '<p class="small muted" style="margin:10px 2px"><button type="button" class="link small" id="wxShow">🌤 Show the forecast</button></p>' : ''}`;
   $$('[data-go]', p).forEach(b => b.onclick = () => b.dataset.go && X.go(b.dataset.go));
   $$('[data-ttab]', p).forEach(b => b.onclick = () => { M.ttab = b.dataset.ttab; lsSet('md-ttab', M.ttab); X.draw(); });
   $$('[data-gx]', p).forEach(b => b.onclick = e => { if (e.target.closest('[data-atx],.link')) return; M.gexp = { ...(M.gexp || {}), [b.dataset.gx]: !(M.gexp || {})[b.dataset.gx] }; X.draw(); });
   if (X.wireAlerts) X.wireAlerts(p);
   if (X.wireWorkflow) X.wireWorkflow(p);
   wireNotices(p);
-  wireForecast(p);
+  if (!mine().noWx) wireForecast(p);
+  { const h = $('#wxHide', p); if (h) h.onclick = () => { saveMine({ noWx: true }); toast('Forecast hidden. Bring it back with “Show the forecast” at the bottom of My day.'); }; }
+  { const sh = $('#wxShow', p); if (sh) sh.onclick = () => saveMine({ noWx: false }); }
   wireNotebook(p);
   $('#tkAdd', p).onclick = () => taskForm(null);
   $$('[data-seen]', p).forEach(b => b.onclick = async () => { b.disabled = true; try { await X.backend.update('atasks/' + b.dataset.seen, { seenAt: Date.now() }); } catch (e) { toast(errText(e), 'bad'); b.disabled = false; } });
