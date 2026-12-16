@@ -22,6 +22,7 @@ import { startMsgs, crewMsgs, msgUnread } from './messages.js';
 import { startPO, crewPOs, poBadge, poBackHTML, wirePoBack } from './purchasing.js';
 import { myPinHTML, wireMyPin } from './workorders.js';
 import { GIFT_DEFAULT, GIFT_END, giftFor } from './giftdata.js';
+import { startCrewDaily, myDailyTasks, crewTask } from './dailytask.js';
 import { startProjects, crewProjects, myProjects } from './projects.js';
 import { startAssets } from './assets.js';
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
@@ -137,12 +138,13 @@ function startWatches() {
     changed: () => { const n = poBadge(); $('#poBtn').textContent = n ? `🧾 POs (${n})` : '🧾 POs'; if (view === 'home' && S.user) { const k = poBackHTML(); if (k !== lastBack) { lastBack = k; showHome(); } } } }));
   // Time clock: dispatched snow routes give a start time (the route's crew start time, or any time once the event is running with none set).
   S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
+  S.unsubs.push(startCrewDaily({ backend, me: myId, sites: () => S.sites || {}, clockGate, changed: () => { if (view === 'home' && S.user) showHome(); } }));
   S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people, flha: () => soloFlha() }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
+    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, daily: myDailyTasks(), gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
   // My workflow on Home for the Shop Foreman and the Safety Officer (the office sets the lists; Open goes to the crew app screen).
   const WFGO = { wo: 'wo', minsp: 'minsp', po: 'po', msgs: 'msgs', sdash: 'docs', sforms: 'docs', flha: 'docs' };
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
@@ -647,6 +649,7 @@ function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(
 function homeAct(k) {
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
+  if (k.startsWith('dt:')) return crewTask(k.slice(3));
   if (k === 'clock' && view !== 'home') { closeHomePanel(); view = 'home'; render(); }
   if (k === 'clock') { const el = $('#clock'); if (!el) return; window.scrollTo({ top: 0, behavior: 'smooth' }); el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); return; }
   if (k === 'wkopen') return openTimeItem(runningWork()); if (k === 'wkstop') return stopFlow(runningWork());

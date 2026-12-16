@@ -624,7 +624,7 @@ async function runBilling() {
   try {
     const [y, m] = C.month.split('-').map(Number), a = new Date(y, m - 1, 1).getTime(), b = new Date(y, m, 1).getTime();
     const seasonStart = new Date(m >= 7 ? y : y - 1, 6, 1).getTime();   // season counts from July 1
-    const all = await CX.loadVisits(seasonStart, b), vis = all.filter(v => v.startMs >= a && v.startMs < b), before = all.filter(v => v.startMs < a);
+    const all = (await CX.loadVisits(seasonStart, b)).filter(v => !v.daily && !v.incl), vis = all.filter(v => v.startMs >= a && v.startMs < b), before = all.filter(v => v.startMs < a);
     C.vis = vis; C.outMonth = C.month;
     C.out = C.list.filter(c => c.type === 'oncall' || activeIn(c, C.month)).map(c => { const n = countsFor(c, vis), su = countsFor(c, before), xj = extraJobs(c, vis); return { c, n, xj, b: billOf(c, C.month, n, su, xj, 'contract'), m: billOf(c, C.month, n, su, xj, 'extras') }; });
   } catch (e) { toast(errText(e), 'bad'); C.out = null; }

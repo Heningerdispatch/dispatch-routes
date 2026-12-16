@@ -37,6 +37,7 @@ export function showHome(el) {
     ${r.running && r.picked && !inPanel ? `<button type="button" class="banner info chcont" data-ch="route">▶ <b>Continue: ${esc(r.label)}</b> <span class="small">your sites and FLHAs</span></button>` : ''}
     ${group('Today', [
       ck.user ? (ck.salary ? tile('clock', '🌴', 'Time off', 'Vacation, sick day, time off') : tile('clock', '⏱️', 'Time clock', ck.on ? 'On the clock since ' + t12(ck.since) : 'Clock in, my hours, time off', ck.on ? 'hot' : '')) : '',
+      ...(c.daily || []).map(t => tile('dt:' + t.id, t.icon || '🗑️', t.name, (((H.sites && H.sites()) || {})[t.siteId] || {}).name || 'Today', 'hot')),
       tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
       c.tk ? tile('tk', '🧾', 'Field ticket', 'Record work off your route') : '',
       tile('where', '👥', 'Where’s everyone', r.running ? 'Every route, live' : 'No snow event running', r.running ? '' : ''),

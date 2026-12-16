@@ -47,8 +47,9 @@ import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
 import { startProjects, projectsTab, createProject, projectFromJob, openProjectId } from './projects.js';
 const goProject = id => { openProjectId(id); S.tab = 'proj'; window.scrollTo(0, 0); drawNow(); };
 import { startGift, giftTab, giftDashHTML } from './giftadmin.js';
+import { startOfficeDaily, dailyDashHTML, dailyTab, wireDailyDash } from './dailytask.js';
 import { GIFT_END, giftBestOrder } from './giftdata.js';
-const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; };
+const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; wireDailyDash(p); };
 import { initIncidents, incidentsHTML, wireIncidents, notifyIncident } from './incidents.js';
 import { contractsView, setContractsView, contractInvState, fuelAvgOf, oneOffReady, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
@@ -153,6 +154,7 @@ function start() {
     job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: dayKinds(v.startMs), drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   S.unsubs.push(startGift({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab }));
+  S.unsubs.push(startOfficeDaily({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab, flhaCfg: () => S.flha, openTickets: (vs, title) => openTickets(vs, title), go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   S.unsubs.push(startProjects({ openJob: id => openOneOff(id), backend, app: 'office', me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {}, pos: () => allPOs(), company: () => S.company || {}, draw, view: () => S.tab }));
   initEstimates({ canProj: () => projOk(), makeProject: o => createProject(o), openProject: goProject, backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, pname, dialog, draw, company: () => S.company || {}, view: () => S.tab === 'contracts' ? contractsView() : '' });
   initWeather({ sites: () => S.sites || {} });
@@ -261,7 +263,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 const RP_MOD = { 'Fleet & shop': 'assets', Purchasing: 'po', Time: 'time', Safety: 'sforms' };
 // Reports that also show under another module's Reports tab (Safety gets field tickets and FLHAs without the Reports module).
 const RP_ALSO = { event: ['Safety'], site: ['Safety'], day: ['Safety'], flha: ['Safety'] };
@@ -283,7 +285,7 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
   { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar'], ['msgs', 'Messages']] },
-  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END ? [['gift', '🎁 Gift run']] : [])] },
+  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['daily', '🗓️ Daily tasks'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END ? [['gift', '🎁 Gift run']] : [])] },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'proj', icon: '🏗️', label: 'Project Management', tabs: [['proj', 'Projects']] },
@@ -376,7 +378,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, proj: projectsTab, gift: giftTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, proj: projectsTab, gift: giftTab, daily: dailyTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -601,14 +603,14 @@ function dash(p) {
   const callsCard = '';   // client call logging was taken out (too slow for dispatch); a job's Reason covers call-backs and complaints
   if (!list.length) {
     const lastEv = S.events[0];
-    p.innerHTML = giftDashHTML() + `<div class="card"><h2>No snow event running</h2><p>Start one on the <b>Dispatch</b> tab. Crews see their routes as soon as it starts.</p>
+    p.innerHTML = giftDashHTML() + dailyDashHTML() + `<div class="card"><h2>No snow event running</h2><p>Start one on the <b>Dispatch</b> tab. Crews see their routes as soon as it starts.</p>
       ${lastEv ? `<p><button class="link" id="seeLast" type="button">See the last one: ${esc(lastEv.name)}</button></p>` : ''}</div>${callsCard}`;
     const sl = $('#seeLast'); if (sl) sl.onclick = () => { S.viewEventId = lastEv.id; ensureVisits(lastEv.id); drawNow(); };
     wireCalls(p); wireGiftDash(p);
     return;
   }
   const long = Object.entries(S.shift).map(([id, t]) => [id, Date.now() - t]).filter(([, ms]) => ms > SHIFT_WARN).sort((a, b) => b[1] - a[1]);
-  p.innerHTML = (view ? '' : giftDashHTML()) + (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
+  p.innerHTML = (view ? '' : giftDashHTML() + dailyDashHTML()) + (view ? `<p class="noprint"><button class="link" id="backLive" type="button">← Back to the running snow events</button></p>` : '') +
     (long.length && !view ? `<div class="banner warn" style="margin-bottom:10px">⚠ Long shifts: ${long.map(([id, ms]) => `<b>${esc(pname(id))}</b> ${dur(ms)}`).join(' · ')} <span class="small">(${dur(SHIFT_WARN)}+ since their last 6-hour break)</span></div>` : '') +
     `<div class="card noprint" style="padding:10px 12px"><div class="row" style="gap:8px;align-items:center"><input id="dashFind" style="flex:1" type="search" placeholder="🔍 Find a site: name, client or address" value="${esc(dashFind)}" autocomplete="off">${view ? '' : '<button class="btn" type="button" id="whereAll">👥 Where’s everyone</button>'}</div><div id="dashHits">${dashHits(list)}</div></div>` + (view ? '' : callsCard) + list.map(ev => {
     const rs = evRoutes(ev), vis = visitsOf(ev.id), live = ev.active === true, allNote = (ev.notes || {})['*'];
@@ -2755,7 +2757,7 @@ async function rpSummary() {
     if (RP.gclient && clientOf(g.st) !== lastClient) { lastClient = clientOf(g.st); rows.push({ sub: true, c: [{ t: lastClient || 'No client', b: true }, '', '', '', '', ''] }); }
     rows.push({ sub: true, c: [{ t: g.st.name + (g.st.jobCode ? ` (${g.st.jobCode})` : ''), b: true }, clientOf(g.st), '', '', '', ''] });
     g.vs.forEach(v => { const ev = evById(v.eventId), r = routeById(v.routeId);
-      rows.push({ v, c: [day(v.startMs), [ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '), visitSvcs(v).join(', '), (v.crew || [v.startBy]).map(pname).join(', '), meltText(v), { t: ticketNo(v), vid: v.id }] }); });
+      rows.push({ v, c: [day(v.startMs), [ev ? ev.name : '', r ? r.label : v.daily ? '🗓️ Daily task' : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '), visitSvcs(v).join(', '), (v.crew || [v.startBy]).map(pname).join(', '), meltText(v), { t: ticketNo(v), vid: v.id }] }); });
     rows.push({ c: [{ t: 'Count', b: true }, '', { t: cntTxt(cnt(g.vs)), b: true }, '', '', ''] });
   }
   const all = cnt(vs);
@@ -2800,7 +2802,7 @@ function summaryPrint(o) {
   const site = g => { const k = D.cnt(g.vs), c = D.clientOf(g.st), ad = addrList(g.st.addresses || []);
     return `<div class="sm-site"><div class="sm-sh"><div><b>${esc(g.st.name)}</b>${g.st.jobCode ? ` <span style="color:#4a5a68">· Job ${esc(g.st.jobCode)}</span>` : ''}<div style="font-size:10px;color:#4a5a68">${esc(ad.join(' / '))}</div></div><div class="m">${esc(c)}${g.st.billTo && g.st.billTo !== g.st.owner ? '<br>Bill to: ' + esc(g.st.billTo) : ''}</div></div>
       <table class="sm-t"><thead><tr><th style="width:15%">Date</th><th style="width:24%">Event · route</th><th>Services</th><th style="width:17%">Crew</th><th style="width:10%">Ice melt</th><th style="width:14%">Ticket</th></tr></thead><tbody>
-      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody>
+      ${g.vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId); return `<tr><td>${esc(day(v.startMs))}</td><td>${esc([ev ? ev.name : '', r ? r.label : v.daily ? '🗓️ Daily task' : v.crewTk ? 'Crew field ticket' : 'Manual ticket'].filter(Boolean).join(' · '))}</td><td>${esc(visitSvcs(v).join(', '))}</td><td>${esc((v.crew || [v.startBy]).map(pname).join(', '))}</td><td>${esc(meltText(v))}</td><td style="white-space:nowrap;font-size:9.5px">${esc(ticketNo(v))}</td></tr>`; }).join('')}</tbody>
 </table>
       <div class="sm-cnt"><span class="lb">Summary for ${esc(g.st.name)}:</span><span class="sm-pill k">${k.n} visit${k.n === 1 ? '' : 's'}</span>${Object.entries(k.c).map(([x, n]) => `<span class="sm-pill">${esc(x)} ${n}</span>`).join('')}<span class="sm-pill${k.kg ? ' k' : ''}">Ice melt ${k.kg ? k.kg.toLocaleString('en-CA') + ' kg' : 'none'}</span></div></div>`; };
   let lc = null;
@@ -2824,7 +2826,7 @@ async function rpTickets() {
   const { vs, sub } = await pickVisits(true), per = {};
   vs.forEach(v => (v.crew || [v.startBy]).forEach(id => { per[id] = (per[id] || 0) + 1; }));
   const rows = vs.map(v => { const site = S.sites[v.siteId] || { name: v.siteName || v.siteId }, r = routeById(v.routeId), ev = evById(v.eventId);
-    return { v, c: [day(v.startMs), t12(v.startMs), { t: site.name, b: true }, site.jobCode || '', [ev ? ev.name : '', r ? r.label : v.manual ? 'Manual ticket' : ''].filter(Boolean).join(' · '), (v.crew || [v.startBy]).map(pname).join(', '),
+    return { v, c: [day(v.startMs), t12(v.startMs), { t: site.name, b: true }, site.jobCode || '', [ev ? ev.name : '', r ? r.label : v.daily ? '🗓️ Daily task' : v.manual ? 'Manual ticket' : ''].filter(Boolean).join(' · '), (v.crew || [v.startBy]).map(pname).join(', '),
       v.endMs ? Math.round((v.endMs - v.startMs) / 60000) : '', flhaOk(v.flha) ? 'Yes' : (r || {}).plan === 'checks' ? 'Not needed' : { t: 'No', b: true }, { t: ticketNo(v), vid: v.id }] }; });
   const sites = new Set(vs.map(v => v.siteId));
   return { title: 'Field tickets · ' + sub, file: `Field tickets ${RP.dFrom} to ${RP.dTo}`,

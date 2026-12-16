@@ -1239,3 +1239,24 @@ dialog.dtpick .dtrow { gap: 6px; align-items: center; flex-wrap: nowrap } dialog
 dialog.dtpick .dtap { display: inline-flex } dialog.dtpick .dtap button { padding: 8px 12px; border: 1.5px solid var(--line); background: var(--panel); font-weight: 700; cursor: pointer }
 dialog.dtpick .dtap button[aria-pressed=true] { background: var(--accent, #1d5fa8); color: #fff; border-color: var(--accent, #1d5fa8) }
 dialog.dtpick input[type=date] { font-size: 1.05rem }
+/* Daily tasks */
+dialog.dtdlg { width: min(480px, 96vw); padding: 0 } dialog.dtdlg .dh { position: relative; padding-right: 44px; font-size: 1.15rem }
+dialog.dtdlg .dh .dlgx { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 40px; height: 40px; border: 0; background: transparent; font-size: 1.3rem; color: inherit; cursor: pointer }
+.dtsite { padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; font-size: 1.05rem }
+.dtfla { margin-top: 10px; padding: 10px 12px; border: 2px solid #1e7b45; border-radius: 12px; background: color-mix(in srgb, #1e7b45 6%, var(--panel, #fff)) }
+.dtflh { font-weight: 800; margin-bottom: 4px } .dtfl { margin: 4px 0 6px; padding-left: 18px } .dtfl li { margin: 2px 0 } .dtfl li span { color: var(--muted, #667) }
+.dtbig { min-height: 66px; font-size: 1.25rem; font-weight: 800; margin-top: 12px }
+.dton { margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #1d5fa8 10%, var(--panel, #fff)); font-size: 1.05rem }
+.dtrow { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 8px 0 }
+dialog.dtdlg[open] { display: flex; flex-direction: column; max-height: 92vh } dialog.dtdlg .db { overflow: auto; flex: 1 1 auto }
+dialog.dtdlg .dtfoot { flex: 0 0 auto; padding: 10px 14px 14px; border-top: 1px solid var(--line); background: var(--panel, #fff); display: flex; flex-direction: column; align-items: stretch }
+dialog.dtdlg .dtfoot .dtbig { margin-top: 0 } dialog.dtdlg .dtfoot .link { text-align: center }
+dialog.dtdlg .dtfl { font-size: .95rem }
+.dtcal { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; margin: 8px 0 6px }
+.dtwd { font-size: .75rem; font-weight: 700; text-align: center; color: var(--muted, #667) }
+.dtc { position: relative; min-height: 52px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel, #fff); padding: 3px 4px; text-align: left; font: inherit; display: flex; flex-direction: column; gap: 1px; color: inherit }
+.dtc b { font-size: .8rem } .dtc span { font-size: .72rem; font-weight: 700 } .dtc em { font-size: .68rem; font-style: normal; color: #7c3aed } .dtc i { position: absolute; right: 4px; top: 2px; font-style: normal; font-size: .75rem }
+.dtc.pad { border: 0; background: transparent } .dtc.off { opacity: .45 } .dtc.due { border-style: dashed }
+.dtc.ok { background: #e7f6ec; border-color: #1e7b45; color: #14532d; cursor: pointer } .dtc.ok:hover { background: #d3efdc }
+.dtc.miss { background: #fdecec; border-color: #b91c1c; color: #7f1d1d }
+html[data-theme=dark] .dtc.ok { background: #14361f; color: #c8f0d4 } html[data-theme=dark] .dtc.miss { background: #3b1515; color: #f6caca }
