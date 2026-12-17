@@ -632,7 +632,7 @@ function timeOff() {
 function askForm(pre) {
   const person = CX.person(), t = ptime(person), today = ymd(new Date()), bank = bankInfo(person, C.tsheets, C.cfg.anchor), v = vacInfo(person, C.leave);
   const soonest = ymd(addDays(new Date(), +C.cfg.notice || 0));
-  const free = bankFree(person, C.tsheets, C.leave, C.cfg.anchor);
+  const free = bankFree(person, C.tsheets, C.leave, C.cfg.anchor), reqId = CX.backend.newId();
   const kinds = Object.entries(ASK).filter(([k]) => CREW_ASK.includes(k) && (k !== 'banked' || t.ot === 'bank' || free > 0));
   const lab = (k, l) => k === 'banked' ? `Day off in lieu, from my bank (${h2(free)} h banked)` : k === 'vacation' && v.per ? `Vacation (${h2(v.left)} h left)` : l;
   crewDlg('Ask for time off', `<label class="f" for="aK">What for</label><select id="aK">${kinds.map(([k, l]) => `<option value="${k}" ${pre.kind === k ? 'selected' : ''}>${esc(lab(k, l))}</option>`).join('')}</select>
@@ -649,7 +649,7 @@ function askForm(pre) {
       if (!(hrs > 0)) return toast('Enter the hours for each day', 'bad');
       const days = reqDays(from, to, wk); if (!days.length) return toast('No work days in those dates', 'bad'); if (days.length > 31) return toast('Ask for at most 31 days at a time', 'bad');
       if (from < soonest) return toast(`Time off needs ${C.cfg.notice} days’ notice. For anything sooner, call Operations.`, 'bad');
-      const id = CX.backend.newId(), data = { personId: CX.me(), kind, from, to, wk, days, hrs, note: $('#aN').value.trim(), status: 'pending', at: Date.now() };
+      const id = reqId, data = { personId: CX.me(), kind, from, to, wk, days, hrs, note: $('#aN').value.trim(), status: 'pending', at: Date.now() };   // same id if they tap Send again
       try { await CX.backend.set('leavereq/' + id, data); C.lreq = [...C.lreq.filter(r => r.id !== id), { id, ...data }]; toast('Sent to the office'); timeOff(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   const sum = () => {

@@ -1,5 +1,7 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
+import { installBusyGuard } from './common.js';
+installBusyGuard(backend);
 import { busyWrap , svcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, isPriSite } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
@@ -265,7 +267,7 @@ function soloFlha() {
   d.querySelector('#sfN').onclick = () => {
     const sv = d.querySelector('#sfS').value, other = d.querySelector('#sfO').value.trim(), site = S.sites[sv];
     if (!sv) return toast('Pick where you are', 'bad'); if (sv === '__other' && !other) return toast('Type where you are', 'bad');
-    const where = sv === '__yard' ? 'Shop / yard' : sv === '__other' ? other : site.name, id = backend.newId('flhas');
+    const where = sv === '__yard' ? 'Shop / yard' : sv === '__other' ? other : site.name, id = d._sfId || (d._sfId = backend.newId('flhas'));   // one FLHA per form
     flhaForm({ id }, { crew, where, onSave: (F, sigImgs) => {
       const sigs = Object.entries(sigImgs).map(([pid, x]) => ({ id: pid, name: personName(pid), img: x.img, at: x.at }));
       const doc = JSON.parse(JSON.stringify({ by: myId(), at: Date.now(), crew, where, siteId: site ? site.id : '', jobCode: (site && site.jobCode) || '', flha: { ...F, at: Date.now(), by: myId() }, sigs }));
@@ -322,7 +324,7 @@ function crewTicket() {
     if (!svcs.length) return toast('Pick what you did', 'bad'); if (!why) return toast('Say why you’re entering it here', 'bad');
     const go = d.querySelector('#ctGo'); go.disabled = true; go.textContent = 'Sending…';
     const geo = await Promise.race([getGeo(), new Promise(r => setTimeout(() => r(null), 6000))]).catch(() => null);
-    const id = backend.newId('visits'), m = +F.melt || 0, me = myId();
+    const id = d._ctId || (d._ctId = backend.newId('visits')), m = +F.melt || 0, me = myId();   // same ticket if they tap Send again
     const v = JSON.parse(JSON.stringify({ eventId: null, routeId: null, siteId: site ? site.id : '', ...(site ? {} : { siteName: F.other.trim() }), n: 1, status: 'done', crew: F.crew, startMs: a, endMs: b, startBy: me, endBy: me,
       svc: svcs.join(' + '), melt: m ? { amt: m, unit: 'bags' } : null, tkNote: F.note.trim(), oneoff: true, crewTk: true, review: 'new', manual: { by: me, at: Date.now(), why, crew: true }, ...(geo ? { startGeo: geo } : {}) }));
     save(backend.set('visits/' + id, v));

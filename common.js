@@ -763,3 +763,36 @@ export function installDTPicker() {
     if (inp && (e.key === ' ' || (e.altKey && e.key === 'ArrowDown'))) { e.preventDefault(); open(inp); }
   }, true);
 }
+
+/* ---------- Busy buttons: no double submits ----------
+   1) A quick second tap on a submit-type button (primary / go / danger / full-width / pop-up footer) within 0.8 s is ignored.
+      A two-tap button that's armed ("Tap again…") still takes its second tap.
+   2) When a tap starts saving (any backend write within 12 s of it), that button greys out with "Saving…" and ignores taps
+      until every save from it is done. After 6 s it says "Waiting for signal…". */
+export function installBusyGuard(be) {
+  if (!be || be.__busy) return; be.__busy = true;
+  const SUBMIT = '.primary, .go, .danger, .btn.full, .df button, button[type=submit], [data-done], [data-start], [data-complete]';
+  let last = null;
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button, .btn');
+    if (!b) return;
+    if (b.classList.contains('busy')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    const now = Date.now();
+    if (b.matches(SUBMIT) && !b.classList.contains('arm') && b._tapAt && now - b._tapAt < 800) { e.stopImmediatePropagation(); e.preventDefault(); return; }
+    b._tapAt = now; last = { el: b, t: now };
+  }, true);
+  const track = (el, p) => {
+    el._busyN = (el._busyN || 0) + 1; el.classList.add('busy'); el.setAttribute('aria-busy', 'true');
+    clearTimeout(el._busySlow); el._busySlow = setTimeout(() => el.classList.add('slow'), 6000);
+    const done = () => { el._busyN = Math.max(0, (el._busyN || 1) - 1); if (el._busyN) return;
+      clearTimeout(el._busyOff); el._busyOff = setTimeout(() => { if (el._busyN) return; clearTimeout(el._busySlow); el.classList.remove('busy', 'slow'); el.removeAttribute('aria-busy'); }, 400); };
+    Promise.resolve(p).then(done, done);
+  };
+  for (const m of ['set', 'update', 'batch', 'del']) {
+    if (typeof be[m] !== 'function') continue;
+    const orig = be[m].bind(be);
+    be[m] = (...a) => { const p = orig(...a);
+      try { const el = last && Date.now() - last.t < 12000 && last.el.isConnected ? last.el : null; if (el && el.matches(SUBMIT)) track(el, p); } catch (e) {}
+      return p; };
+  }
+}

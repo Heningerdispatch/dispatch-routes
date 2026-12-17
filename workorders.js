@@ -171,7 +171,7 @@ export function equipMenu() {
 
 /* ---------- Pre-use inspection ---------- */
 export function preuseForm(unit) {
-  const rec = recentUnits();
+  const rec = recentUnits(), formId = CX.backend.newId(); let madeWo = null;   // one record per form: tapping Submit again (or Try again) can't make a second one
   dlg('Pre-use inspection', `<label class="f">Which unit?</label>${unitPick('puU', unit)}
     <div id="puBody"></div>`, [{ label: 'Cancel', run: () => equipBack() }, { label: 'Submit', cls: 'primary', run: () => submit() }]);
   let asset = null, kind = null, ans = {};
@@ -207,9 +207,9 @@ export function preuseForm(unit) {
     if (meter != null && (truck ? asset.odo : asset.hours) != null && meter < +(truck ? asset.odo : asset.hours)) return toast(`That’s lower than the last reading (${truck ? asset.odo : asset.hours}). Check it.`, 'bad');
     const btn = $$('#woDlg .df .btn.primary')[0]; if (btn) { btn.disabled = true; btn.textContent = 'Saving…'; }
     try {
-      const photos = $('#puP').files.length ? await photosFrom($('#puP'), asset.unit, 2) : [], geo = await getGeo(), id = CX.backend.newId(), now = Date.now();
-      let wo = null;
-      if (fails.length || status !== 'Operational') wo = await createWO({ assetId: asset.id, unit: asset.unit, kind: 'repair', src: 'preuse', pri: status === 'Non Operational' ? 'urgent' : 'normal',
+      const photos = $('#puP').files.length ? await photosFrom($('#puP'), asset.unit, 2) : [], geo = await getGeo(), id = formId, now = Date.now();
+      let wo = madeWo;
+      if (!wo && (fails.length || status !== 'Operational')) wo = madeWo = await createWO({ assetId: asset.id, unit: asset.unit, kind: 'repair', src: 'preuse', pri: status === 'Non Operational' ? 'urgent' : 'normal',
         title: fails.length ? 'Pre-use defects: ' + fails.join(', ') : 'Pre-use: ' + status, desc: defects, astat: status, repairs: fails.map(f => ({ t: f, done: false })), photos, preuseId: id });
       await CX.backend.set('preuse/' + id, { assetId: asset.id, unit: asset.unit, kind, day: ymd(new Date(now)), at: now, by: me(), geo: geo || null, job: $('#puJ').value.trim(), meter, meterKind: truck ? 'km' : 'hrs',
         items: items.map((it, i) => ({ t: it, ok: ans[i] })), fails, defects, status, woId: wo ? wo.id : null, woNo: wo ? wo.no : null });
@@ -220,7 +220,7 @@ export function preuseForm(unit) {
       rememberUnit(asset.unit);
       toast(wo ? `Saved. ${wo.no} opened for the shop.` : `${asset.unit} inspected: all OK`);
       equipBack();
-    } catch (e) { toast(errText(e), 'bad'); if (btn) { btn.disabled = false; btn.textContent = 'Submit'; } }
+    } catch (e) { toast('Couldn’t save: ' + String(errText(e)).replace(/\.\s*$/, '') + '. Tap Try again.', 'bad'); if (btn) { btn.disabled = false; btn.textContent = 'Try again'; } }
   }
 }
 const equipBack = () => $('#woDlg').close();   // back to wherever they came from (the crew app's home screen has the buttons)
@@ -236,7 +236,7 @@ const rrPeople = () => { const list = W.gmeta && Array.isArray(W.gmeta.rrWho) ? 
 export const mapUrl = l => l ? `https://www.google.com/maps/search/?api=1&query=${l.lat},${l.lon}` : '';
 export function reportForm(unit) {
   let last = []; try { last = JSON.parse(localStorage.getItem(RR_WHO) || '[]'); } catch (e) {}
-  const ppl = rrPeople(); let loc = null, locBusy = false;
+  const ppl = rrPeople(); let loc = null, locBusy = false, madeWo = null;   // Send again after an error reuses the work order already opened
   dlg('Repair request', `<label class="f">Which unit?</label>${unitPick('rpU', unit)}
     <label class="f">Where will it be fixed?</label>
     <div class="seg2" id="rpW"><button type="button" data-rw="field" aria-pressed="false">🚧 Field repair<br><span class="small">fix it where it is, now</span></button><button type="button" data-rw="shop" aria-pressed="false">🏭 Shop repair<br><span class="small">bring it in to the shop</span></button></div>
@@ -254,8 +254,8 @@ export function reportForm(unit) {
       const notify = $$('[data-rn]').filter(c => c.checked).map(c => c.dataset.rn);
       try {
         const photos = $('#rpP').files.length ? await photosFrom($('#rpP'), a.unit, 3) : [];
-        const wo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', where, ...(where === 'field' && loc ? { loc } : {}), notify, pri: where === 'field' || st === 'Non Operational' ? 'urgent' : 'normal',
-          title: `${where === 'field' ? 'Field repair' : 'Shop repair'}: ${desc.split('\n')[0].slice(0, 70)}`, desc, astat: st, photos });
+        const wo = madeWo || (madeWo = await createWO({ assetId: a.id, unit: a.unit, kind: 'repair', src: 'report', where, ...(where === 'field' && loc ? { loc } : {}), notify, pri: where === 'field' || st === 'Non Operational' ? 'urgent' : 'normal',
+          title: `${where === 'field' ? 'Field repair' : 'Shop repair'}: ${desc.split('\n')[0].slice(0, 70)}`, desc, astat: st, photos }));
         // (opening the work order already took the unit out of service)   // crew can’t change a unit’s status; the shop does it from the work order
         rememberUnit(a.unit); try { localStorage.setItem(RR_WHO, JSON.stringify(notify)); } catch (e) {}
         const to = CX.people().filter(p => notify.includes(p.id)), phones = to.map(p => String(p.phone || '').replace(/[^0-9+]/g, '')).filter(Boolean);

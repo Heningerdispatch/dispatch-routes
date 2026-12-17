@@ -1260,3 +1260,7 @@ dialog.dtdlg .dtfl { font-size: .95rem }
 .dtc.ok { background: #e7f6ec; border-color: #1e7b45; color: #14532d; cursor: pointer } .dtc.ok:hover { background: #d3efdc }
 .dtc.miss { background: #fdecec; border-color: #b91c1c; color: #7f1d1d }
 html[data-theme=dark] .dtc.ok { background: #14361f; color: #c8f0d4 } html[data-theme=dark] .dtc.miss { background: #3b1515; color: #f6caca }
+/* Busy buttons (installBusyGuard): saving, ignore taps */
+.btn.busy, button.busy { opacity: .75; cursor: progress; pointer-events: none; position: relative }
+.btn.busy::after, button.busy::after { content: ' ⏳ Saving…'; font-weight: 600; font-size: .9em }
+.btn.busy.slow::after, button.busy.slow::after { content: ' ⏳ Waiting for signal…' }
