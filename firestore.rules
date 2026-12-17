@@ -253,6 +253,8 @@ service cloud.firestore {
       // Anyone opening a work order (repair request, pre-use) takes the unit out of service. Only that: putting it back is the shop's job.
       allow update: if isCrew() && request.resource.data.status == 'Non Operational'
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'statusAt', 'statusNote', 'oosWo', 'log']);
+      // A pre-use inspection records the unit's km or hours reading (and a log line). Only that.
+      allow update: if isCrew() && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['odo', 'hours', 'log']);
       allow delete: if isAdmin();
     }
     match /wos/{id} {

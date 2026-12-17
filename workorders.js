@@ -215,7 +215,8 @@ export function preuseForm(unit) {
         items: items.map((it, i) => ({ t: it, ok: ans[i] })), fails, defects, status, woId: wo ? wo.id : null, woNo: wo ? wo.no : null });
       const ch = {}; if (meter != null) ch[truck ? 'odo' : 'hours'] = meter;
       if (!wo && status !== (asset.status || 'Operational') && (status !== 'Operational' || !W.wos.some(w => w.assetId === asset.id && isOpen(w)))) ch.status = status;   // a new work order already took it out of service
-      if (Object.keys(ch).length) await CX.backend.update('assets/' + asset.id, { ...ch, log: [...(asset.log || []), { by: me(), at: now, what: `Pre-use inspection${ch.status ? ': ' + ch.status : ''}${meter != null ? ` · ${truck ? 'km' : 'hours'} ${meter}` : ''}` }] });
+      // The inspection is saved at this point. Updating the unit's km / hours is extra: if that's refused, don't fail the inspection.
+      if (Object.keys(ch).length) await CX.backend.update('assets/' + asset.id, { ...ch, log: [...(asset.log || []), { by: me(), at: now, what: `Pre-use inspection${ch.status ? ': ' + ch.status : ''}${meter != null ? ` · ${truck ? 'km' : 'hours'} ${meter}` : ''}` }] }).catch(e => console.warn('asset meter update', e));
       rememberUnit(asset.unit);
       toast(wo ? `Saved. ${wo.no} opened for the shop.` : `${asset.unit} inspected: all OK`);
       equipBack();
