@@ -1,0 +1,35 @@
+name: GPS sync
+# Every 15 minutes: GPS Police distance → unit km in the HL app. MODE below: show = report only, live = update units.
+# To turn it off: GitHub → Actions → GPS sync → ⋯ → Disable workflow.
+on:
+  workflow_dispatch:
+  push:
+    paths: ['gps/run-now.txt']
+  # schedule:
+  #   - cron: '*/15 * * * *'
+permissions:
+  contents: read
+concurrency: { group: gps-sync, cancel-in-progress: false }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '20' }
+      - name: Install
+        run: npm install --no-save --no-audit --no-fund firebase-admin@12
+      - name: Device token (private job cache)
+        uses: actions/cache@v4
+        with:
+          path: .gps-device
+          key: gps-device-${{ github.run_id }}
+          restore-keys: gps-device-
+      - name: Sync
+        env:
+          GPS_TOKEN: ${{ secrets.GPS_TOKEN }}
+          GPS_EMAIL: ${{ secrets.GPS_EMAIL }}
+          GPS_PASSWORD: ${{ secrets.GPS_PASSWORD }}
+          FIREBASE_SA: ${{ secrets.FIREBASE_SA }}
+          MODE: show
+        run: node gps/gps-sync.mjs
