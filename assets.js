@@ -5,6 +5,7 @@ import { $, $$, esc, day, toast, errText, slug, twoTap, docWin, openFile } from 
 import { groupsCfg, groupOf, isOwner } from './groups.js';
 import { putFile, getFileBlob, delFile } from './filestore.js';
 import { header, printDoc } from './printkit.js';
+import { labelDialog, unitLink } from './labels.js';
 
 const BASE_CATS = ['Trucks', 'Trailers', 'Heavy equipment', 'Tractors', 'Sweepers', 'Mowers', 'Attachments', 'Small equipment'];
 // Asset categories: the built-in ones plus any the office adds (meta/assets.cats). Kept as one live list so every screen sees added ones.
@@ -166,7 +167,7 @@ export function assetsTab(p) {
   const L = A.list.filter(a => a.active !== false), rows = filtered(), ed = canEdit();
   const cnt = s => L.filter(a => (a.status || '') === s).length, alerts = L.filter(a => dueAlerts(a).length).length;
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Assets</h2><div class="row" style="gap:6px">
-      ${ed ? `<label class="btn">Import Nektar CSV<input type="file" id="asImp" accept=".csv,text/csv" multiple hidden></label><button class="btn" id="asCats" type="button">Categories</button><button class="btn primary" id="asNew" type="button">+ Add asset</button>` : ''}<button class="btn" id="asPrint" type="button">🖨 Print</button><button class="btn" id="asCsv" type="button">Export CSV</button></div></div>
+      ${ed ? `<label class="btn">Import Nektar CSV<input type="file" id="asImp" accept=".csv,text/csv" multiple hidden></label><button class="btn" id="asCats" type="button">Categories</button><button class="btn primary" id="asNew" type="button">+ Add asset</button>` : ''}<button class="btn" id="asLbl" type="button">🏷️ QR labels</button><button class="btn" id="asPrint" type="button">🖨 Print</button><button class="btn" id="asCsv" type="button">Export CSV</button></div></div>
     <div class="assec">Overview</div>
     <div class="astiles">${[['', `${L.length}`, 'Assets'], ['Operational', cnt('Operational'), 'Operational'], ['Operating with Defects', cnt('Operating with Defects'), 'With defects'], ['Non Operational', cnt('Non Operational'), 'Down'], ['On Hold', cnt('On Hold'), 'On hold'], ['alerts', alerts, 'Service / registration due']]
       .map(([k, n, l]) => `<button type="button" class="astile ${({ Operational: 'st-ok', 'Operating with Defects': 'st-am', 'Non Operational': 'st-rd', alerts: 'st-bl' })[k] || ''} ${(k === 'alerts' ? A.only === 'alerts' : !A.only && A.st === k) ? 'on' : ''}" data-ast="${esc(k)}"><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
@@ -198,6 +199,7 @@ export function assetsTab(p) {
   }
   $('#asCsv').onclick = () => exportCsv(rows);
   $('#asPrint').onclick = () => printForm(rows, false);
+  $('#asLbl').onclick = () => assetLabels([...A.sel]);
   wireRows(p);
 }
 function rowsHTML(rows) {
@@ -215,6 +217,14 @@ function rowsHTML(rows) {
 const grpsOpen = () => A.open.size > 0;
 const wireRows = root => { $$('[data-asset]', root).forEach(b => b.onclick = () => openAsset(b.dataset.asset));
   $$('[data-agrp]', root).forEach(r => r.onclick = () => { if (A.q || A.st || A.only) return; const c = r.dataset.agrp; A.open.has(c) ? A.open.delete(c) : A.open.add(c); CX.draw(); }); };
+
+// 🏷️ QR labels: the QR opens the crew app on that unit (pre-use, report a problem, km/hours). Ticked rows in the list come pre-ticked.
+export function assetLabels(preset = []) {
+  const L = A.list.filter(a => a.active !== false && a.unit && a.status !== 'Sold / retired').sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true }));
+  const ord = c => CATS.indexOf(c) + 1 || 99;
+  labelDialog(dlg, { title: '🏷️ QR labels for units', preset, backend: CX.backend, me, foot: 'Each label’s QR code opens that unit in the crew app: pre-use, report a problem, update km/hours. Any phone camera can scan it.',
+    items: L.sort((a, b) => ord(a.cat) - ord(b.cat)).map(a => ({ id: a.id, group: a.cat || 'No category', big: a.unit, sub: assetLabel(a), link: unitLink(a.unit), foot: 'Scan for pre-use · report a problem' })) });
+}
 
 /* ---------- One asset ---------- */
 const FIELDS = [['unit', 'Unit #'], ['cat', 'Category'], ['type', 'Type'], ['desc', 'Description'], ['year', 'Year'], ['make', 'Make'], ['model', 'Model'], ['color', 'Colour'], ['vin', 'Serial / VIN'],
@@ -237,7 +247,7 @@ export function openAsset(id) {
     <h3>Purchase orders (${pos.length})</h3>${pos.length ? `<table class="t">${pos.slice(0, 20).map(p => `<tr><td>${esc(p.no)}</td><td>${esc(day(p.at))}</td><td>${esc(p.vendor)}</td><td style="text-align:right">$${(+(p.recv ? p.recv.amount : p.total) || 0).toFixed(2)}</td></tr>`).join('')}</table>
       <p class="small muted">Spent on approved and received POs: <b>$${pos.filter(p => ['approved', 'received', 'closed'].includes(p.status)).reduce((s, p) => s + (+(p.recv ? p.recv.amount : p.total) || 0), 0).toFixed(2)}</b></p>` : '<p class="small muted">None yet. Pick this unit on a PO and it shows here.</p>'}
     <details><summary class="small">History</summary>${(a.log || []).slice().reverse().map(l => `<div class="small">${esc(day(l.at))} · ${esc(CX.pname(l.by))}: ${esc(l.what)}</div>`).join('') || '<div class="small muted">None.</div>'}</details>`,
-    [{ label: '🖨 Print asset card', run: () => printForm([a], true) }, ...(ed ? [{ label: 'Edit details', run: () => editAsset(a) }] : []), { label: 'Close' }]);
+    [{ label: '🖨 Print asset card', run: () => printForm([a], true) }, { label: '🏷️ QR label', run: () => assetLabels([a.id]) }, ...(ed ? [{ label: 'Edit details', run: () => editAsset(a) }] : []), { label: 'Close' }]);
   A.view = () => openAsset(id);
   wireDocs(d, a, ed);
   $$('[data-awo]', d).forEach(b => b.onclick = () => CX.openWO(b.dataset.awo));

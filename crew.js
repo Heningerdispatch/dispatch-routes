@@ -26,8 +26,12 @@ import { myPinHTML, wireMyPin } from './workorders.js';
 import { GIFT_DEFAULT, GIFT_END, giftFor } from './giftdata.js';
 import { startCrewDaily, myDailyTasks, crewTask } from './dailytask.js';
 import { startProjects, crewProjects, myProjects } from './projects.js';
-import { startAssets } from './assets.js';
+import { startAssets, assetByUnit } from './assets.js';
+import { takeScanParams, openPendingScan } from './labels.js';
+import { openBin } from './inventory.js';
+takeScanParams();
 import { startTickets, canEditTickets, recentTickets } from './ticketedit.js';
+import { unitMenu } from './workorders.js';
 import { startWO, equipMenu, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, runningWork, stopWork, stopFlow, openTimeItem, assetShopHrs, myPreToday, crewList, lateReminder, crewInsp, myRepairs, myWOs, myWorkOrders } from './workorders.js';
 
 const app = $('#app');
@@ -152,6 +156,7 @@ function startWatches() {
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
     period: ms => periodOf(ms, payAnchor()), safetyLive: () => !!CAN.sf, goTo: g => { if (WFGO[g]) homeAct(WFGO[g]); }, canGo: g => !!WFGO[g] && (WFGO[g] === 'docs' ? CAN.sf : WFGO[g] === 'po' ? CAN.po : WFGO[g] === 'msgs' ? true : CAN.shop) });
   S.unsubs.push(startLock({ personId: myId(), name: () => personName(myId()), signOut: () => backend.signOut(), pinWord: 'PIN', app: 'crew' }));
+  openPendingScan(s => s.u ? (assetByUnit(s.u) ? (unitMenu(s.u, (fn, what) => clockGate(fn, { what })), true) : false) : s.inv ? openBin(s.inv) : true);   // a QR label scanned with the phone's camera
   crewMods();   // shows the ⚠️ / 📘 buttons and safety to-dos only for people Safety is turned on for
   startClock({ backend, me: myId, pname: personName, person: () => S.people.find(p => p.id === myId()), sites: () => S.sites,
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });

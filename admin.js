@@ -40,7 +40,9 @@ import { startPO, poTab, poBadge, poBackMine, poCanBooks, allPOs, PO_ST, poDash,
 import { startAssets, assetsTab, assetList, assetLabel, alertsOf, CATS, openAsset, printAssetCards, printAssetNotes } from './assets.js';
 import { inspTab, woToClose } from './workorders.js';
 import { preTab, woBlockHTML, woSheetHTML, preSheetHTML, fleetDash, fleetNews } from './workorders.js';
-import { startInv, invTab } from './inventory.js';
+import { startInv, invTab, openBin } from './inventory.js';
+import { takeScanParams, openPendingScan } from './labels.js';
+takeScanParams();
 import { startWO, woTab, openWO, wosFor, newWOForm, reportForm, preuseForm, printSheet, allWOs, assetShopHrs, rrDefault, rrAlertHTML, rrUrgentHTML, wireRR } from './workorders.js';
 import { maintFor } from './checklists.js';
 import { startNektar, fuelFor, historyCard, wireHistory, browse as nektarBrowse } from './nektar.js';
@@ -163,6 +165,7 @@ function start() {
   S.unsubs.push(startMsgs({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, gcfg: () => S.gcfg, redraw: () => { if (S.tab === 'msgs' || S.tab === 'my' || String(S.tab).startsWith('time')) draw(); } }));
   S.unsubs.push(startInv({ backend, app: 'office', me: () => S.me, pname, canDelete: () => true, owner: () => isOwner(meP()), redraw: () => { if (S.tab === 'inv' || S.tab === 'wo') draw(); } }));
   S.unsubs.push(startWO({ backend, app: 'office', me: () => S.me, people: () => S.people, pname, draw, changed: draw, openAsset, go: t => { S.tab = t; lsSet('dr-admin-tab', t); drawNowForce(); } }));
+  openPendingScan(s => { if (s.u) { const a = assetList().find(x => (x.unit || '').toLowerCase() === String(s.u).toLowerCase()); if (!a) return false; openAsset(a.id); return true; } return s.inv ? openBin(s.inv) : true; });   // a QR label scanned with a phone camera
   S.unsubs.push(startTickets({ backend, me: () => S.me, people: () => S.people, pname, sites: () => S.sites || {} }));
   S.timeUsers = () => timeUsersList();
   initTime({ backend, unsubs: S.unsubs, editPerson: x => personForm(x), owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()),   // erase tool: Jody only

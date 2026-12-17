@@ -169,6 +169,37 @@ export function equipMenu() {
   const pp = $('#eqPap'); if (pp) pp.onclick = () => assetPapers();
 }
 
+/* ---------- Scanned a unit's QR label (or opened ?u=HV-004): one screen for that unit ---------- */
+// gate(fn, what) is the crew app's "clock in first" check; the office passes none.
+export function unitMenu(unit, gate = (fn) => fn()) {
+  const a = assetByUnit(unit); if (!a) return toast(`No unit “${unit}” in the app. Ask the shop to check the label.`, 'bad');
+  const truck = a.cat === 'Trucks', key = truck ? 'odo' : 'hours', today = ymd(new Date());
+  const pre = W.pre.filter(p => p.assetId === a.id).sort((x, y) => y.at - x.at), done = pre.find(p => p.day === today), open = wosFor(a.id).filter(isOpen);
+  const stc = { 'Operational': 'green', 'Operating with Defects': 'amber', 'Non Operational': 'red' }[a.status] || 'grey';
+  dlg(`${a.unit} · ${assetLabel(a)}`, `${a.status ? `<span class="tag ${stc}">${esc(a.status)}</span>` : ''} ${a[key] != null ? `<span class="small muted">${truck ? Number(a.odo).toLocaleString() + ' km' : a.hours + ' hrs'}</span>` : ''}
+    ${a.status === 'Non Operational' ? '<div class="banner bad small" style="margin-top:8px">This unit is marked <b>down</b>. Don’t use it until the shop clears it.</div>' : ''}
+    <div class="acts" style="display:grid;gap:8px;margin-top:10px">
+      <button class="btn primary full" id="umPre" type="button">✅ Pre-use inspection${done ? ' <small>(done today ✓)</small>' : ''}</button>
+      <button class="btn full" id="umRep" type="button">🛠️ Report a problem</button>
+      <button class="btn full" id="umMtr" type="button">🔢 Update ${truck ? 'km' : 'hours'}</button>
+      <button class="btn full" id="umHis" type="button">📋 History</button></div>
+    ${done ? `<p class="small">Inspected today by ${esc(pn(done.by))} at ${esc(t12(done.at))}${done.fails && done.fails.length ? ' ⚠️' : ' ✓'}</p>` : ''}${open.length ? `<p class="small">🔧 ${open.length} open repair${open.length > 1 ? 's' : ''}: ${open.slice(0, 3).map(w => esc(w.title || w.no || '')).join(', ')}</p>` : ''}`, [{ label: 'Close' }]);
+  $('#umPre').onclick = () => gate(() => preuseForm(a.unit), 'A pre-use inspection');
+  $('#umRep').onclick = () => gate(() => reportForm(a.unit), 'A repair request');
+  $('#umHis').onclick = () => dlg(`${a.unit} · history`, `<h3 style="margin-top:0">Pre-use inspections</h3>${pre.slice(0, 8).map(p => `<div class="small">${esc(day(p.at))} ${esc(t12(p.at))} · ${esc(pn(p.by))} ${p.fails && p.fails.length ? `⚠️ ${p.fails.length} problem${p.fails.length > 1 ? 's' : ''}` : '✓'}</div>`).join('') || '<p class="small muted">None yet.</p>'}
+    <h3>Repairs</h3>${wosFor(a.id).slice().sort((x, y) => (y.at || 0) - (x.at || 0)).slice(0, 8).map(w => `<div class="small">${esc(w.no || '')} ${esc(w.title || '')} · <b>${esc(w.status || '')}</b></div>`).join('') || '<p class="small muted">None.</p>'}
+    <h3>Notes</h3>${(a.log || []).slice(-8).reverse().map(l => `<div class="small">${esc(day(l.at))} · ${esc(pn(l.by))}: ${esc(l.what)}</div>`).join('') || '<p class="small muted">None.</p>'}`, [{ label: '‹ Back', run: () => unitMenu(a.unit, gate) }]);
+  $('#umMtr').onclick = () => { const cur = a[key];
+    dlg(`${a.unit} · ${truck ? 'odometer' : 'hours'}`, `<label class="f" for="umV">${truck ? 'Odometer (km), from the dash' : 'Hours, from the hour meter'}</label><input id="umV" type="number" inputmode="decimal" step="any" placeholder="${esc(cur ?? '')}">
+      ${cur != null ? `<p class="small muted">Last reading: ${esc(truck ? Number(cur).toLocaleString() + ' km' : cur + ' hrs')}</p>` : ''}<div class="small" id="umE" style="color:var(--bad)"></div>`,
+      [{ label: '‹ Back', run: () => unitMenu(a.unit, gate) }, { label: 'Save', cls: 'primary', run: async () => { const v = +$('#umV').value;
+        if (!$('#umV').value || !(v >= 0)) return ($('#umE').textContent = 'Type the reading');
+        if (cur != null && v < +cur) return ($('#umE').textContent = `That’s lower than the last reading (${cur}). Check it.`);
+        try { await CX.backend.update('assets/' + a.id, { [key]: v, log: [...(a.log || []), { by: me(), at: Date.now(), what: `${truck ? 'Odometer' : 'Hours'}: ${v} (scanned)` }] }); toast('Saved'); unitMenu(a.unit, gate); }
+        catch (e) { $('#umE').textContent = 'Couldn’t save: ' + errText(e) + '. Tap Save to try again.'; } } }]);
+    setTimeout(() => { const i = $('#umV'); if (i) i.focus(); }, 60); };
+}
+
 /* ---------- Pre-use inspection ---------- */
 export function preuseForm(unit) {
   const rec = recentUnits(), formId = CX.backend.newId(); let madeWo = null;   // one record per form: tapping Submit again (or Try again) can't make a second one

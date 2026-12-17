@@ -7,6 +7,7 @@ import { $, $$, esc, t12, day, toast, errText, twoTap } from './common.js';
 import { assetList, assetLabel, assetByUnit } from './assets.js';
 import { unitPick, wirePick } from './unitpick.js';
 import { scanCode } from './scan.js';
+import { labelDialog, binLink, readScan } from './labels.js';
 const assetById = id => assetList().find(a => a.id === id) || null;
 import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
 
@@ -22,7 +23,8 @@ const uomSel = (id, sel) => { const v = uomOf({ uom: sel }), known = UOMS.some(x
   return `<select id="${id}">${UOMS.map(([k, sh]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${k === 'litre' ? 'litres (L)' : k === 'each' ? 'each (ea)' : k}</option>`).join('')}${known ? '' : `<option value="${esc(v)}" selected>${esc(v)}</option>`}</select>`; };
 // Barcodes and supplier SKUs on an item (several allowed). Lookups check the part # too, so the same item is never made twice.
 const codesOf = x => [...(x.codes || []), x.partNo].filter(Boolean).map(c => String(c).trim().toUpperCase());
-export const findByCode = code => { const c = String(code || '').trim().toUpperCase(); return c ? invItems().find(x => codesOf(x).includes(c)) : null; };
+export const findByCode = code => { const r = readScan(code); if (r.inv) return invItems().find(x => x.id === r.inv) || null;   // a bin's QR label
+  const c = String(code || '').trim().toUpperCase(); return c ? invItems().find(x => codesOf(x).includes(c)) : null; };
 const addCode = async (it, code) => { const c = String(code || '').trim(); if (!c || codesOf(it).includes(c.toUpperCase())) return; const codes = [...(it.codes || []), c];
   await I.ctx.backend.update('inv/' + it.id, { codes }); I.items = I.items.map(x => x.id === it.id ? { ...x, codes } : x); };
 export const INV_CATS = ['Tires', 'Filters', 'Oils & fluids', 'Blades & cutting edges', 'Parts', 'Ice melt & sand', 'Shop supplies', 'Other'];
@@ -80,7 +82,7 @@ export function invTab(p) {
   const list = all.filter(x => (!I.cat || (x.cat || 'Other') === I.cat) && w.every(t => [x.name, x.partNo, x.brand, x.cat, x.loc, x.vendor, ...(x.codes || [])].join(' ').toLowerCase().includes(t)));
   const value = all.reduce((s, x) => s + Math.max(0, +x.qty || 0) * (+x.cost || 0), 0);
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Inventory</h2>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="ivIn" type="button">📥 Receive</button><button class="btn" id="ivOut" type="button">📤 Take out</button><button class="btn" id="ivCount" type="button">🔢 Count</button><button class="btn" id="ivRep" type="button">🖨 Reports</button><button class="btn primary" id="ivAdd" type="button">+ Add item</button></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" id="ivIn" type="button">📥 Receive</button><button class="btn" id="ivOut" type="button">📤 Take out</button><button class="btn" id="ivCount" type="button">🔢 Count</button><button class="btn" id="ivRep" type="button">🖨 Reports</button><button class="btn" id="ivLbl" type="button">🏷️ Bin labels</button><button class="btn primary" id="ivAdd" type="button">+ Add item</button></div></div>
     <div class="astiles" style="margin-top:10px"><div class="astile"><b>${all.length}</b><span>Items</span></div><button type="button" class="astile ${low.length ? 'on' : ''}" id="ivLow"><b>${low.length}</b><span>At or below minimum</span></button><div class="astile"><b>${money(value)}</b><span>Value on hand (avg cost)</span></div></div>
     <p class="small muted" style="margin:6px 0 0">Parts are still expensed when bought. This keeps count of what’s on the shelf and which unit or job used it.</p></div>
     <div class="card"><div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px"><input id="ivQ" type="search" placeholder="🔍 Part #, name, barcode, location, vendor" value="${esc(I.q)}" style="flex:1 1 200px;width:auto"><button class="btn" id="ivScan" type="button">📷 Scan</button>
@@ -103,6 +105,8 @@ export function invTab(p) {
   $('#ivOut', p).onclick = () => useForm({});
   $('#ivCount', p).onclick = () => countForm();
   $('#ivRep', p).onclick = () => reportForm();
+  $('#ivLbl', p).onclick = () => labelDialog(dlg, { title: '🏷️ QR labels for bins', backend: I.ctx.backend, me: () => I.ctx.me(), items: invItems().map(x => ({ id: x.id, group: x.cat || 'Other', big: x.name, sub: [x.partNo, x.loc].filter(Boolean).join(' · '), link: binLink(x.id), foot: 'Scan to take out or count' })),
+    foot: 'Scanning a bin label opens that item: Take out in the crew app, the item in HL Office. Every 📷 Scan button in Inventory reads these labels too.' });
   $('#ivLow', p).onclick = () => { I.q = ''; I.cat = ''; lowView(); };
   const q = $('#ivQ', p); q.oninput = () => { I.q = q.value; const pos = q.selectionStart; invTab(p); const n = $('#ivQ', p); n.focus(); n.setSelectionRange(pos, pos); };
   $('#ivC', p).onchange = e => { I.cat = e.target.value; invTab(p); };
@@ -119,6 +123,9 @@ function lowView() {
   const L = lowStock();
   dlg('At or below minimum', L.length ? `<ul class="tclist">${L.map(x => `<li><b>${esc(x.name)}</b> ${x.partNo ? `<span class="small muted">${esc(x.partNo)}</span>` : ''}: ${num(x.qty)} ${esc(uomShort(x))} on hand (min ${num(x.min)})${x.vendor ? ` · usually from ${esc(x.vendor)}` : ''}</li>`).join('')}</ul><p class="small muted">Order these with a purchase order; when it comes in, open the PO and tap 📦 Put into inventory.</p>` : '<p>Everything is above its minimum.</p>', [{ label: 'Close' }]);
 }
+// A bin's QR label: the crew app goes straight to Take out; HL Office opens the item. Returns false until inventory has loaded.
+export function openBin(id) { if (!invReady()) return false; const x = invItems().find(y => y.id === id); if (!x) { toast('That bin label’s item isn’t in Inventory any more', 'bad'); return true; }
+  if (I.ctx.app === 'crew') useForm({ itemId: id }); else itemView(id); return true; }
 export function itemView(id) {
   const x = I.items.find(y => y.id === id); if (!x) return;
   const L = I.tx.filter(t => t.itemId === id).sort((a, b) => b.at - a.at).slice(0, 60);
