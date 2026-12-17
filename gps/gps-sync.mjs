@@ -58,7 +58,10 @@ async function main() {
   const db = admin.firestore();
   const gps = await gpsUnits(await gpsToken());
   note('GPS units', gps.length);
-  const assets = (await db.collection('assets').get()).docs.map(d => ({ id: d.id, ...d.data() }));
+  // Read only the units GPS Police has (by unit number, ~1 read each), not the whole fleet list: keeps well inside Firebase's free daily reads.
+  const want = [...new Set(gps.map(g => g.unit).filter(Boolean))], assets = [];
+  for (let i = 0; i < want.length; i += 10) { const q = await db.collection('assets').where('unit', 'in', want.slice(i, i + 10)).get(); assets.push(...q.docs.map(d => ({ id: d.id, ...d.data() }))); }
+  note('units read', assets.length);
   const now = Date.now(), ops = [];
   if (MODE === 'live') {   // undo snapshot, once
     const un = await db.doc('meta/gpsundo').get();
@@ -97,8 +100,6 @@ async function main() {
     rep.units.push(row);
     ops.push([a.id, upd]);
   }
-  const unmatched = assets.filter(a => /^HV-/i.test(a.unit || '') && !gps.some(g => norm(g.unit) === norm(a.unit))).map(a => a.unit);
-  if (unmatched.length) note('units with no GPS', unmatched);
   if (MODE === 'live') { for (const [id, upd] of ops) await db.doc('assets/' + id).set(upd, { merge: true }); note('units updated', ops.length); }
   else note('show mode: nothing changed');
   rep.ok = true;
