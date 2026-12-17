@@ -774,8 +774,10 @@ export function installBusyGuard(be) {
   const SUBMIT = '.primary, .go, .danger, .btn.full, .df button, button[type=submit], [data-done], [data-start], [data-complete]';
   let last = null;
   document.addEventListener('click', e => {
+    // A <label class="btn"> around a file input sends a second click to the input itself: never treat that (or labels) as a double tap.
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA') return;
     const b = e.target.closest && e.target.closest('button, .btn');
-    if (!b) return;
+    if (!b || b.tagName === 'LABEL') return;
     if (b.classList.contains('busy')) { e.stopImmediatePropagation(); e.preventDefault(); return; }
     const now = Date.now();
     if (b.matches(SUBMIT) && !b.classList.contains('arm') && b._tapAt && now - b._tapAt < 800) { e.stopImmediatePropagation(); e.preventDefault(); return; }
