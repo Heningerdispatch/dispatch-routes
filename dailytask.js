@@ -133,8 +133,8 @@ function statusHTML(t, k = dayKey(), dash = false) {
   if (!onDay(t, k)) return '<span class="muted small">Not today</span>';
   return Date.now() > dueMs(t, k) ? `<span class="tag red">⚠ Not done by ${esc(dueTxt(t.due))}</span>` : `<span class="tag">Not started · due ${esc(dueTxt(t.due))}</span>`;
 }
-const rowHTML = (t, i, k = dayKey()) => `<div class="dtrow"><div><b>${esc(t.icon || '🗑️')} ${esc(t.name)}</b> <span class="small muted">· ${esc(osite(t.siteId).name || 'No site')} · 👤 ${esc(whoOn(t, k).map(first).join(', ') || 'nobody')}${t.cover && t.cover[k] ? ' <b>(covering)</b>' : ''}</span></div>
-  <div class="row" style="gap:6px;align-items:center">${statusHTML(t, k, true)}${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">${t.cover && t.cover[k] ? 'Change cover' : 'Someone else today'}</button>` : ''}</div></div>`;
+const rowHTML = (t, i, k = dayKey()) => `<div class="dtrow"><div><b>${esc(t.icon || '🗑️')} ${esc(t.name)}</b> <span class="small muted">· ${esc(osite(t.siteId).name || 'No site')} · 👤 ${esc(whoOn(t, k).map(first).join(', ') || 'nobody')}${t.cover && t.cover[k] && !(t.people || []).includes(t.cover[k]) ? ' <b>(covering)</b>' : ''}</span></div>
+  <div class="row" style="gap:6px;align-items:center">${statusHTML(t, k, true)}${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">👤 Assign person</button>` : ''}</div></div>`;
 // Live dashboard (all year, snow or not): today's daily tasks and where they're at.
 export function dailyDashHTML() {
   if (!OX) return ''; const k = dayKey(), ts = tasksOf(ODOC).map((t, i) => [t, i]).filter(([t]) => onDay(t, k)); if (!ts.length) return '';
@@ -192,21 +192,34 @@ export function wireDailyDash(p) {
 async function saveTasks(tasks, msg) {
   try { await OX.backend.set('meta/dailytasks', { tasks, updBy: OX.me(), updAt: Date.now() }); toast(msg || 'Saved'); } catch (e) { toast(errText(e), 'bad'); }
 }
-// Someone else for a day (or a stretch): only they get the tile and their phone buzzes. Back to the regular person after.
+// 👤 Assign person: for just some days (a cover: only they see it, their phone buzzes, then it goes back to the regular person),
+// or from now on (they become the regular person, and covers booked from today on are cleared).
 function coverForm(i) {
   const all = tasksOf(ODOC).map(x => JSON.parse(JSON.stringify(x))), t = all[i]; if (!t) return; const k = dayKey();
   const ppl = (OX.people() || []).filter(p => p.active !== false).sort((a, b) => a.name.localeCompare(b.name));
-  const cur = t.cover && t.cover[k];
-  OX.dialog('Someone else: ' + t.name, `<p class="small muted">Regular: ${esc((t.people || []).map(pn).join(', '))}. Only the person you pick gets it on their phone for those days, and their phone buzzes. After that it goes back to the regular person.</p>
-    <label class="f" for="cvP">Who’s doing it</label><select id="cvP"><option value="">Pick someone</option>${ppl.filter(x => !(t.people || []).includes(x.id)).map(x => `<option value="${esc(x.id)}" ${cur === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>
-    <div class="two"><div><label class="f" for="cvA">From</label><input id="cvA" type="date" value="${k}"></div><div><label class="f" for="cvB">To</label><input id="cvB" type="date" value="${k}"></div></div>
-    ${Object.keys(t.cover || {}).filter(x => x >= k).length ? `<p class="small">Covers booked: ${Object.entries(t.cover).filter(([x]) => x >= k).sort().map(([x, p]) => `${esc(day(atMid(x).getTime()))} ${esc(first(p))}`).join(' · ')}</p>` : ''}`,
-    [...(cur ? [{ label: 'Back to regular today', run: dd => { delete t.cover[k]; all[i] = t; saveTasks(all, 'Back to ' + (t.people || []).map(first).join(', ')); dd.close(); } }] : []), { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => {
-      const p = $('#cvP').value, a = $('#cvA').value, b = $('#cvB').value || a; if (!p) return toast('Pick who’s doing it', 'bad'); if (!a || b < a) return toast('Check the dates', 'bad');
+  const cur = whoOn(t, k)[0] || '', booked = Object.entries(t.cover || {}).filter(([x]) => x >= k).sort();
+  OX.dialog('Assign person: ' + t.name, `<p class="small muted">Regular: <b>${esc((t.people || []).map(pn).join(', ') || 'nobody')}</b>${t.cover && t.cover[k] ? ` · today: <b>${esc(pn(t.cover[k]))}</b> (covering)` : ''}</p>
+    <label class="f" for="cvP">Who</label><select id="cvP">${ppl.map(x => `<option value="${esc(x.id)}" ${cur === x.id ? 'selected' : ''}>${esc(x.name)}${(t.people || []).includes(x.id) ? ' (regular)' : ''}</option>`).join('')}</select>
+    <div class="row" style="gap:14px;margin-top:10px;flex-wrap:wrap"><label style="margin:0"><input type="radio" name="cvM" value="days" checked> Just these days</label><label style="margin:0"><input type="radio" name="cvM" value="reg"> Every day from now on</label></div>
+    <div class="two" id="cvD"><div><label class="f" for="cvA">From</label><input id="cvA" type="date" value="${k}"></div><div><label class="f" for="cvB">To</label><input id="cvB" type="date" value="${k}"></div></div>
+    <p class="small muted" id="cvH">Only that person gets it on their phone those days, and their phone buzzes. After that it goes back to the regular person. Pick the regular person to undo a cover.</p>
+    ${booked.length ? `<p class="small">Covers booked: ${booked.map(([x, p]) => `${esc(day(atMid(x).getTime()))} ${esc(first(p))}`).join(' · ')}</p>` : ''}`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => {
+      const p = $('#cvP').value, mode = (document.querySelector('input[name="cvM"]:checked') || {}).value;
+      if (!p) return toast('Pick who', 'bad');
       t.cover = Object.fromEntries(Object.entries(t.cover || {}).filter(([x]) => x >= dayKey(Date.now() - 60 * 864e5)));   // keep the last 2 months for history
-      let n = 0; for (let d0 = atMid(a); dayKey(d0.getTime()) <= b && n < 62; d0 = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1), n++) t.cover[dayKey(d0.getTime())] = p;
-      all[i] = t; saveTasks(all, `${first(p)} is doing ${t.name} ${a === b ? (a === k ? 'today' : day(atMid(a).getTime())) : day(atMid(a).getTime()) + ' to ' + day(atMid(b).getTime())}`); dd.close();
+      if (mode === 'reg') {
+        t.people = [p]; for (const x of Object.keys(t.cover)) if (x >= k) delete t.cover[x];
+        all[i] = t; saveTasks(all, `${first(p)} does ${t.name} every day now`); return dd.close();
+      }
+      const a = $('#cvA').value, b = $('#cvB').value || a; if (!a || b < a) return toast('Check the dates', 'bad');
+      let n = 0; for (let d0 = atMid(a); dayKey(d0.getTime()) <= b && n < 62; d0 = new Date(d0.getFullYear(), d0.getMonth(), d0.getDate() + 1), n++) {
+        const key = dayKey(d0.getTime()); if ((t.people || []).includes(p)) delete t.cover[key]; else t.cover[key] = p; }
+      const when = a === b ? (a === k ? 'today' : day(atMid(a).getTime())) : day(atMid(a).getTime()) + ' to ' + day(atMid(b).getTime());
+      all[i] = t; saveTasks(all, (t.people || []).includes(p) ? `Back to ${first(p)} ${when}` : `${first(p)} is doing ${t.name} ${when}`); dd.close();
     } }]);
+  document.querySelectorAll('input[name="cvM"]').forEach(r => r.onchange = () => { const reg = document.querySelector('input[name="cvM"]:checked').value === 'reg';
+    $('#cvD').hidden = reg; $('#cvH').textContent = reg ? 'They become the regular person: it shows on their phone on the task’s days from today on.' : 'Only that person gets it on their phone those days, and their phone buzzes. After that it goes back to the regular person. Pick the regular person to undo a cover.'; });
 }
 // Dispatch & Jobs → 🗓️ Daily tasks: today, a month calendar of each task (✓ per day, tap for the ticket), setup.
 export function dailyTab(p) {
@@ -225,7 +238,7 @@ export function dailyTab(p) {
     return `<div class="card"><div class="row" style="justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap"><div><h3 style="margin:0">${esc(t.icon || '🗑️')} ${esc(t.name)}${t.on === false ? ' <span class="tag">Off</span>' : ''}</h3>
         <div class="small muted">${esc(osite(t.siteId).name || 'No site')} · 👤 ${esc((t.people || []).map(pn).join(', ') || 'nobody')} · ${(t.days || []).length === 7 || !(t.days || []).length ? 'Every day' : esc(t.days.map(x => WD[x]).join(' '))} · done by ${esc(dueTxt(t.due))} · included in the contract (tracked, not billed)</div></div>
         <div class="row" style="gap:6px"><button class="btn sm" type="button" data-dtrs="${i}">📄 This month’s slips</button><button class="btn sm" type="button" data-dtrng="${i}">🧾 This month’s tickets</button><button class="btn sm" type="button" data-dte="${i}">Edit</button></div></div>
-      <div style="margin:8px 0">Today: ${statusHTML(t, k)} ${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">${t.cover && t.cover[k] ? 'Change cover' : 'Someone else today'}</button>` : ''}</div>
+      <div style="margin:8px 0">Today: ${statusHTML(t, k)} ${onDay(t, k) ? `<button class="btn sm" type="button" data-dtcv="${i}">👤 Assign person</button>` : ''}</div>
       <div class="small"><b>${doneN}</b> done${missN ? ` · <b style="color:#b91c1c">${missN} missed</b>` : ''} in ${esc(mStart.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' }))}</div>
       <div class="dtcal">${WD.map(w => `<div class="dtwd">${w}</div>`).join('')}${cells.join('')}</div>
       <div class="small muted">✓ done (tap for the service slip or field ticket) · ✕ missed · ⚠ the FLHA had a note · a name = someone covering</div></div>`;
@@ -255,7 +268,7 @@ function editTask(i) {
   const d = OX.dialog(i == null ? 'New daily task' : 'Edit daily task: ' + t.name, `<div class="two"><div><label class="f" for="dtNm">Task name</label><input id="dtNm" value="${esc(t.name)}"></div>
       <div><label class="f" for="dtS">Site</label><select id="dtS"><option value="">Pick a site</option>${sites.map(s => `<option value="${esc(s.id)}" ${s.id === t.siteId ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select></div></div>
     <label class="f">Who does it (regular)</label><div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:2px 8px">${ppl.map(x => `<label style="margin:0"><input type="checkbox" data-dp value="${esc(x.id)}" ${(t.people || []).includes(x.id) ? 'checked' : ''}> ${esc(x.name)}</label>`).join('')}</div>
-    <p class="small muted" style="margin:2px 0 0">For a day off, use <b>Someone else today</b> on the dashboard instead of ticking a second person.</p>
+    <p class="small muted" style="margin:2px 0 0">For a day off, use <b>👤 Assign person → just these days</b> on the dashboard instead of ticking a second person.</p>
     <div class="two"><div><label class="f">Days</label><div class="row" style="gap:10px;flex-wrap:wrap">${WD.map((w, k) => `<label style="margin:0"><input type="checkbox" data-dd value="${k}" ${!(t.days || []).length || t.days.includes(k) ? 'checked' : ''}> ${w}</label>`).join('')}</div></div>
       <div><label class="f" for="dtDue">Done by (turns red on the dashboard after)</label><input id="dtDue" type="time" value="${esc(t.due || '09:30')}"></div></div>
     <label class="f" for="dtNo">Note on their screen (optional)</label><input id="dtNo" value="${esc(t.note || '')}" placeholder="e.g. Change every public garbage can around the property">

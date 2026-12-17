@@ -1009,19 +1009,26 @@ function whereEveryone() {
   d.querySelector('#weFind').oninput = e => { weQ = e.target.value; paint(); };
   paint(); const t = setInterval(() => { if (!d.isConnected || !d.open) return clearInterval(t); paint(); }, 15000);
 }
+let rsHideDone = false;   // route popup: "Hide done sites" stays ticked while the office has the page open
 function routeDetail(rid, eid) {
   const r = S.routes.find(x => x.id === rid), ev = evById(eid); if (!r || !ev) return;
   const st = routeStats(r, visitsOf(eid), ev), live = ev.active === true, note = (ev.notes || {})[rid], ml = (ev.machines || {})[rid];
   const head = `<p class="muted small">${esc(ev.name || '')}. Times are when the crew tapped Start and Complete.</p>
     ${note ? `<div class="small" style="padding:5px 8px;border-radius:6px;background:color-mix(in srgb, var(--accent) 12%, transparent);margin-bottom:6px">📝 <b>Note to crew</b> (${t12(note.at)}): ${esc(note.text)}</div>` : ''}
     ${ml ? `<div class="small muted" style="margin-bottom:6px">🚜 Machine: ${ml.map(x => `${esc(x.m)} ${x.at ? t12(x.at) : ''}${x.why ? ' (' + esc(x.why) + ')' : ''}`).join(' → ')}</div>` : ''}`;
-  const body = head + st.list.map(s => {
+  const cnt = { done: 0, on: 0, todo: 0 }; st.list.forEach(s => { if (s.skip) return; const vs = st.vOf(s); if (vs.some(v => v.status === 'open')) cnt.on++; else if (vs.some(v => v.status === 'done')) cnt.done++; else cnt.todo++; });
+  const sum = `<div class="rssum"><span class="rspill done">✓ ${cnt.done} done</span>${cnt.on ? `<span class="rspill on">● ${cnt.on} on site now</span>` : ''}<span class="rspill todo">${cnt.todo} not done</span>
+    <label class="small" style="margin:0 0 0 auto;display:flex;gap:6px;align-items:center;white-space:nowrap;width:auto"><input type="checkbox" id="rsHide" data-native style="width:auto;margin:0" ${rsHideDone ? 'checked' : ''}> Hide done sites</label></div>`;
+  const body = head + sum + `<div class="${rsHideDone ? 'rshide' : ''}" id="rsList">` + st.list.map(s => {
     const vs = st.vOf(s), svs = svcFor(s.siteId, eid, r), calls = S.calls.filter(c => c.siteId === s.siteId && (c.open || c.eventId === eid));
     const busy = vs.some(v => v.status === 'open' || v.status === 'done');
     const acts = live ? (s.skip
         ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
         : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}`).replace(/ · $/, '') : '';
-    return `<div class="stoprow" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${s.n ?? '–'}</span><div>${ev.prio && isPriSite(ev, s.siteId, s.site) ? '<span class="pristar" title="Priority site">⭐</span> ' : ''}<b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
+    const vDone = vs.filter(v => v.status === 'done'), vOpen = vs.some(v => v.status === 'open');
+    const stCls = s.skip ? 'rs-skip' : vOpen ? 'rs-on' : vDone.length ? 'rs-done' : 'rs-todo';
+    const pill = s.skip ? '' : vOpen ? '<span class="rspill on">● ON SITE NOW</span>' : vDone.length ? `<span class="rspill done">✓ DONE ${t12(Math.max(...vDone.map(v => v.endMs || 0)))}</span>` : '<span class="rspill todo">NOT DONE</span>';
+    return `<div class="stoprow rsrow ${stCls}" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${vDone.length && !vOpen ? '✓' : s.n ?? '–'}</span><div>${pill}${ev.prio && isPriSite(ev, s.siteId, s.site) ? '<span class="pristar" title="Priority site">⭐</span> ' : ''}<b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
       ${s.added ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
@@ -1029,9 +1036,10 @@ function routeDetail(rid, eid) {
         <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ` : ''}${v.status === 'done' ? (canEditTickets() ? `<button class="link" data-tke="${v.id}" type="button">✏️ Edit ticket</button>` : '') : `<button class="link" data-edit="${v.id}" type="button">Edit times</button>`} · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
         : `<div class="small muted">${s.skip ? 'Not needed tonight' : `Not visited${canEditTickets() ? ` · <button class="link noprint" data-addv="${esc(s.siteId)}" type="button">+ Add a missed visit</button>` : ''}`}</div>`}
       ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
-  }).join('');
+  }).join('') + '</div>';
   const again = () => routeDetail(rid, eid);
   const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done`, body, [...(live && ev.quick ? [{ label: '✎ Rename', run: () => renameQuick(eid, again) }] : []), ...(live ? [{ label: '✎ Pick sites & order', run: () => pickTonight(rid, eid) }, { label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
+  const hb = d.querySelector('#rsHide'); if (hb) hb.onchange = () => { rsHideDone = hb.checked; d.querySelector('#rsList').classList.toggle('rshide', rsHideDone); };
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   $$('[data-del]', d).forEach(b => twoTap(b, 'Tap again to delete this visit', () => backend.del('visits/' + b.dataset.del).then(() => { toast('Visit deleted'); again(); }).catch(e => toast(errText(e), 'bad'))));
   $$('[data-edit]', d).forEach(b => b.onclick = () => editVisit(b.dataset.edit, rid, eid));
