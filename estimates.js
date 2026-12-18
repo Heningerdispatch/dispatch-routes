@@ -14,6 +14,8 @@
 //   item = { id, desc, qty, unit, take, asm, lab, eq, mat, sub, wt, note }   (lab/eq/mat/sub are per unit, copied from the assembly so later
 //          changes to the library don't change an old estimate; the rates are live until the quote is sent, then frozen)
 import { $, $$, esc, toast, errText, twoTap } from './common.js';
+import { dupHints } from './dupcheck.js';
+import { clientNames } from './contracts.js';
 import { putFile, fileURL } from './filestore.js';
 import { header, printDoc } from './printkit.js';
 
@@ -137,11 +139,16 @@ function newEst() {
     <div class="two"><div><label class="f" for="enC">Customer</label><input id="enC" list="enCL"><datalist id="enCL">${[...new Set(sites.map(s => s.owner).filter(Boolean))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</datalist></div><div><label class="f" for="enA">Site address</label><input id="enA" placeholder="e.g. 123 Main St SW, Calgary"></div></div>`,
     [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', run: async d => {
       const title = $('#enT').value.trim(); if (!title) return toast('Say what the job is', 'bad');
+      const m = dupChk(); if (m && m.exact) $('#enC').value = m.name;   // same customer, typed a little differently: use the one we have
+      else if (m && !dupOk) { dupOk = true; return toast(`The customer looks a lot like ${m.name}. Tap “Use ${m.name}”, or Create again if it really is new.`, 'bad'); }
       const st = (X.sites() || {})[$('#enS').value], c = cfg(), seq = (+c.seq || 0) + 1, yy = String(new Date().getFullYear()).slice(2);
       const est = { no: `EST-${yy}${String(seq).padStart(4, '0')}`, title, client: $('#enC').value.trim() || (st && st.owner) || '', siteId: st ? st.id : '', addr: $('#enA').value.trim() || (st && ((st.addresses || [])[0] || st.address)) || '', jobCode: st ? st.jobCode || '' : '',
         status: 'Draft', date: today(), valid: 30, layout: 'lines', cont: 0, sections: [{ id: nid(), name: 'Site prep', wt: 'Site prep & demolition', items: [] }], takeoffs: [], plans: [], incl: c.incl, excl: c.excl, terms: c.terms, notes: '', price: 0, by: X.me(), at: Date.now(), log: [{ at: Date.now(), by: X.me(), t: 'Created' }] };
       try { const id = X.backend.newId('estimates'); await X.backend.set('estimates/' + id, est); await saveCfg({ seq }); E.list = [{ id, ...est }, ...E.list]; E.sel = id; d.close(); X.draw(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
+  let dupOk = false; const names = () => [...clientNames(), ...E.list.map(e => e.client)];
+  const dupChk = dupHints($('#enC'), names, n => { $('#enC').value = n; dupOk = false; }, { quietExact: true });
+  $('#enC').addEventListener('input', () => { dupOk = false; });
   $('#enS').onchange = () => { const st = (X.sites() || {})[$('#enS').value]; if (st) { if (!$('#enC').value) $('#enC').value = st.owner || ''; if (!$('#enA').value) $('#enA').value = (st.addresses || [])[0] || st.address || ''; } };
 }
 

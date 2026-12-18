@@ -798,3 +798,15 @@ export function installBusyGuard(be) {
       return p; };
   }
 }
+
+// Spell check in Canadian English on every typing box (red underline; right-click or tap the word for the fix). Codes, emails,
+// phone numbers and number boxes are left alone. Long boxes also start sentences with a capital on phones.
+export function installSpell() {
+  try { document.documentElement.lang = 'en-CA'; } catch (e) {}
+  document.addEventListener('focusin', e => { const el = e.target; if (!el || el.dataset.spellSet) return;
+    const t = el.tagName === 'TEXTAREA' ? 'area' : el.tagName === 'INPUT' && (!el.getAttribute('type') || el.type === 'text') ? 'text' : ''; if (!t) return;
+    el.dataset.spellSet = '1'; if (el.hasAttribute('spellcheck')) return;
+    const id = (el.id || '') + ' ' + (el.name || '') + ' ' + (el.placeholder || '');
+    if (/code|email|e-mail|phone|unit|plate|vin|serial|pin|po\b|po #|password|\b[A-Z]{3}-\d{4}\b/i.test(id) || getComputedStyle(el).textTransform === 'uppercase') { el.spellcheck = false; return; }
+    el.spellcheck = true; el.lang = 'en-CA'; if (t === 'area') el.setAttribute('autocapitalize', 'sentences'); }, true);
+}

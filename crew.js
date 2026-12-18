@@ -1,7 +1,7 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
-import { installBusyGuard } from './common.js';
-installBusyGuard(backend);
+import { installBusyGuard, installSpell } from './common.js';
+installBusyGuard(backend); installSpell();
 import { busyWrap , svcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, isPriSite } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves

@@ -6,6 +6,7 @@
 import { $, $$, esc, day, toast, errText, twoTap, slug, docWin, openFile } from './common.js';
 import { estView } from './estimates.js';
 import { custView, startClients } from './clients.js';
+import { dupHints } from './dupcheck.js';
 import { putFile, fileURL, delFile } from './filestore.js';
 
 export const SERVICES = [
@@ -430,7 +431,10 @@ function editOneOff(o, want) {
      ...(!isNew && o.bill ? [{ label: '🧾 Needs a correction', run: dd => { dd.close(); correctionForm(o); } }] : []),
      ...(!isNew ? [{ label: '🖨 Job sheet', run: () => { jobSheet(o); } }] : []),
      { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
-      const cl = $('#ooCl').value === NEW ? $('#ooClN').value.trim() : $('#ooCl').value.trim(); if (!cl) return toast('Pick the client, or add a new one', 'bad');
+      let cl = $('#ooCl').value === NEW ? $('#ooClN').value.trim() : $('#ooCl').value.trim(); if (!cl) return toast('Pick the client, or add a new one', 'bad');
+      if ($('#ooCl').value === NEW) { const m = dupChk();   // a "new" client that's really one we have: same name → use it; close → ask once
+        if (m && m.exact) { cl = m.name; toast(`Using the existing customer ${m.name}`); }
+        else if (m && !dupOk) { dupOk = true; return toast(`Looks a lot like ${m.name}. Tap “Use ${m.name}”, or tap Save again if it really is a new customer.`, 'bad'); } }
       const sv = $('#ooS').value, isNewSite = sv === NEW, code = $('#ooJ').value.trim().toUpperCase(), bill = $('#ooBi').value;
       if (code && !/^[A-Z]{3}-\d{4}$/.test(code)) return toast('Job codes look like ADV-0012: 3 letters, a dash and 4 numbers', 'bad');
       const byCode = code && codeSite(code);
@@ -480,7 +484,11 @@ function editOneOff(o, want) {
     msg.innerHTML = !c ? '' : !/^[A-Z]{3}-\d{4}$/.test(c) ? '<span style="color:#b42318">Use 3 letters, a dash and 4 numbers, e.g. ADV-0012</span>'
       : hit && hit.id !== v ? `<span style="color:#9a6700">${esc(c)} belongs to <b>${esc(hit.name)}</b>: saving moves this job to that site.</span>`
       : v === NEW && !hit ? `<span style="color:#1e7b45">New code: next free for ${esc(codePrefix(curClient()))}.</span>` : ''; };
-  clSel.onchange = () => { $('#ooClN').hidden = clSel.value !== NEW; jIn.dataset.typed = ''; fillSites(''); };
+  let dupOk = false;
+  const dupChk = dupHints($('#ooClN'), () => clientNames(), n => { let op = [...clSel.options].find(x => lc(x.value) === lc(n)); if (!op) { op = new Option(n, n); clSel.insertBefore(op, clSel.options[1] || null); }
+    clSel.value = op.value; $('#ooClN').hidden = true; $('#ooClN').value = ''; jIn.dataset.typed = ''; fillSites(''); toast(`Using ${n}`); });
+  $('#ooClN').addEventListener('input', () => { dupOk = false; });
+  clSel.onchange = () => { $('#ooClN').hidden = clSel.value !== NEW; if (clSel.value !== NEW) { const h = $('#ooClN').nextElementSibling; if (h && h.classList.contains('duphint')) h.innerHTML = ''; } jIn.dataset.typed = ''; fillSites(''); };
   $('#ooClN').oninput = () => { if (sSel.value === NEW && !jIn.dataset.typed) jIn.value = nextJobCode(curClient()); fillSites(sSel.value || NEW); };
   sSel.onchange = onSite; jIn.oninput = () => { jIn.dataset.typed = '1'; codeMsg(); };
   // 🔍 Find any site: picks the site and its owner as the client (the client list only shows that client's sites).

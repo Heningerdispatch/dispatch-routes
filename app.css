@@ -1277,3 +1277,7 @@ html[data-theme=dark] .dtc.ok { background: #14361f; color: #c8f0d4 } html[data-
 .rsrow.rs-on { border-left-color: #f0a020; background: color-mix(in srgb, #f0a020 12%, transparent) }
 .rsrow.rs-todo { border-left-color: color-mix(in srgb, var(--muted) 35%, transparent) }
 .rshide .rs-done { display: none }
+
+/* New customer: "already a customer?" hints */
+.duphint .dupwarn { margin-top: 5px; color: #9a6700; font-weight: 600 }
+.duphint:empty { display: none }

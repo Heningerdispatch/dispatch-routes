@@ -1,7 +1,7 @@
 // Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
-import { installBusyGuard } from './common.js';
-installBusyGuard(backend);
+import { installBusyGuard, installSpell } from './common.js';
+installBusyGuard(backend); installSpell();
 import { busyWrap , svcText as routeSvcText, planSvcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, dayKinds, isPriSite } from './common.js';
 import { installDTPicker } from './common.js';
