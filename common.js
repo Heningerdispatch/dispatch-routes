@@ -810,3 +810,25 @@ export function installSpell() {
     if (/code|email|e-mail|phone|unit|plate|vin|serial|pin|po\b|po #|password|\b[A-Z]{3}-\d{4}\b/i.test(id) || getComputedStyle(el).textTransform === 'uppercase') { el.spellcheck = false; return; }
     el.spellcheck = true; el.lang = 'en-CA'; if (t === 'area') el.setAttribute('autocapitalize', 'sentences'); }, true);
 }
+
+// Sortable tables: tap a column heading of any list table (class "t") to sort by it; tap again to reverse.
+// Numbers, money, dates and job codes (KEN-0013) sort properly. Tables with grouped or summary rows aren't touched,
+// and a table or heading can opt out with data-nosort. The sort lasts until the page redraws.
+export function installSortTables() {
+  const val = td => { if (!td) return ''; if (td.dataset.sort != null) return td.dataset.sort; const f = td.querySelector('input:not([type=checkbox]):not([type=radio]), select, textarea');
+    return (f ? (f.tagName === 'SELECT' ? (f.selectedOptions[0] || {}).textContent || '' : f.value) : td.innerText).trim(); };
+  const num = v => { const m = v.replace(/[$,\s]/g, '').match(/^-?\d+(\.\d+)?%?$/); return m ? parseFloat(v.replace(/[$,\s%]/g, '')) : null; };
+  const cmp = (a, b) => { if (!a && b) return 1; if (a && !b) return -1; const x = num(a), y = num(b); if (x != null && y != null) return x - y;
+    const da = Date.parse(a), db = Date.parse(b); if (!isNaN(da) && !isNaN(db) && /\d{4}|[a-z]{3} \d/i.test(a)) return da - db;
+    return a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }); };
+  document.addEventListener('click', e => {
+    const th = e.target.closest && e.target.closest('table.t > thead th'); if (!th || e.target.closest('input, select, button, a, label')) return;
+    const table = th.closest('table'); if (table.dataset.nosort != null || th.dataset.nosort != null || !th.textContent.trim()) return;
+    const tb = table.tBodies[0]; if (!tb) return; const rows = [...tb.rows]; if (rows.length < 2) return;
+    if (rows.some(r => [...r.cells].some(c => c.colSpan > 1 || c.rowSpan > 1))) return;   // grouped / summary rows: leave as is
+    const i = [...th.parentNode.children].indexOf(th), dir = th.dataset.sortDir === 'asc' ? 'desc' : 'asc';
+    th.parentNode.querySelectorAll('th').forEach(h => { delete h.dataset.sortDir; h.classList.remove('sorted'); });
+    th.dataset.sortDir = dir; th.classList.add('sorted');
+    rows.sort((a, b) => (dir === 'asc' ? 1 : -1) * cmp(val(a.cells[i]), val(b.cells[i]))).forEach(r => tb.appendChild(r));
+  });
+}

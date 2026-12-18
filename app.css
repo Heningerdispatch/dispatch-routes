@@ -1281,3 +1281,9 @@ html[data-theme=dark] .dtc.ok { background: #14361f; color: #c8f0d4 } html[data-
 /* New customer: "already a customer?" hints */
 .duphint .dupwarn { margin-top: 5px; color: #9a6700; font-weight: 600 }
 .duphint:empty { display: none }
+
+/* Sortable list tables: headings show they can be tapped; the sorted one gets an arrow */
+table.t:not([data-nosort]) > thead th:not([data-nosort]) { cursor: pointer; user-select: none }
+table.t > thead th:not([data-nosort]):hover { text-decoration: underline }
+table.t > thead th.sorted[data-sort-dir="asc"]::after { content: " ▲"; font-size: .8em }
+table.t > thead th.sorted[data-sort-dir="desc"]::after { content: " ▼"; font-size: .8em }
