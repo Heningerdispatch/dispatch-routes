@@ -55,6 +55,8 @@ import { startOfficeDaily, dailyDashHTML, dailyTab, wireDailyDash } from './dail
 import { GIFT_END, giftBestOrder } from './giftdata.js';
 const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; wireDailyDash(p); };
 import { initIncidents, incidentsHTML, wireIncidents, notifyIncident } from './incidents.js';
+import { workFor } from './contracts.js';
+import { poCost } from './purchasing.js';
 import { contractsView, setContractsView, contractInvState, fuelAvgOf, oneOffReady, startContracts, meltBagKg, contractsTab, oneOffsToSetUp, oneOffSite, openOneOff, oneOffSent } from './contracts.js';
 import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, isOwner, launchedOf, canUse, isPreview, setPv, levelOf, LEVEL_MODS } from './groups.js';
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
@@ -137,7 +139,7 @@ function start() {
   S.crewTk = []; S.unsubs.push(backend.watchList('visits', [['review', '==', 'new']], vs => { S.crewTk = vs.sort((a, b) => b.startMs - a.startMs); if (['my', 'events', 'dash'].includes(S.tab)) draw(); }, () => {}));
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
-  S.unsubs.push(startPO({ backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
+  S.unsubs.push(startPO({ workFor: id => workFor(id), backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
   initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); } });
   S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
   initMyDay({ isOwner: () => isOwner(meP()), urgent: () => incidentsHTML() + (modOk('assets') ? rrUrgentHTML() : ''), alerts: () => (modOk('assets') ? rrAlertHTML() : '') + (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireRR(r); wireIncidents(r); wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
@@ -147,7 +149,7 @@ function start() {
   S.unsubs.push(startAssets({ backend, me: () => S.me, people: () => S.people, pname, draw, pos: allPOs, changed: () => { if (S.tab === 'assets' || S.tab === 'wo') draw(); },
     wos: wosFor, shopHrs: assetShopHrs, fuel: fuelFor, openWO, newWO: newWOForm, report: reportForm, preuse: preuseForm, printBlank: a => printSheet(null, maintFor(a)), woHTML: woBlockHTML, woSheet: w => woSheetHTML(w), preSheet: r => preSheetHTML(r), company: () => S.company || {} }));
   S.unsubs.push(startNektar({ backend, sites: () => S.sites, dialog, tkHead: () => coHeaderHTML(), tkPrint, company: () => S.company || {}, owner: () => /^jody\b/i.test(((meP() || {}).name || '').trim()) }));
-  S.unsubs.push(startContracts({ canProj: () => projOk(), projectFromJob: (o, done) => projectFromJob(o, done), openProject: goProject, backend, isJody: () => canDeleteEvents(), people: () => S.people, pname, ticketNo: v => ticketNo(v), meltText: v => meltText(v), eventById: id => evById(id), routeById: id => routeById(id), sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
+  S.unsubs.push(startContracts({ pos: () => allPOs(), poCost, canProj: () => projOk(), projectFromJob: (o, done) => projectFromJob(o, done), openProject: goProject, backend, isJody: () => canDeleteEvents(), people: () => S.people, pname, ticketNo: v => ticketNo(v), meltText: v => meltText(v), eventById: id => evById(id), routeById: id => routeById(id), sites: () => S.sites, routes: () => (S.routes || []).filter(r => !r.archived), dialog, draw, tab: () => S.tab, me: () => S.me,
     loadVisits: async (a, b) => (await loadVisits(a, b)).inRange, count: (id, kind, vis, oc) => svcInfo(id, null, kind, vis, oc).count,
     isCheck: (v, oc) => { const r = routeById(v.routeId); return !!r && (r.plan === 'checks' || (r.plan === 'quick' && qjSvcs(r).includes('checks') && (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none')))); },
     openTickets: (vs, title) => openTickets(vs, title),

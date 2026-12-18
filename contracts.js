@@ -4,7 +4,7 @@
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras and fuel (holdback is a note only: billed at 100%).
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
 import { $, $$, esc, day, toast, errText, twoTap, slug, docWin, openFile } from './common.js';
-import { estView } from './estimates.js';
+import { estView, labourRateAvg } from './estimates.js';
 import { custView, startClients } from './clients.js';
 import { dupHints } from './dupcheck.js';
 import { putFile, fileURL, delFile } from './filestore.js';
@@ -87,6 +87,11 @@ const nearName = (a, b) => { a = lc(a).replace(/[^a-z0-9 ]/g, '').trim(); b = lc
 export function clientSitesNear(cl) { if (!cl) return [];
   const cids = new Set(C.list.filter(c => nearName(c.customer, cl)).flatMap(c => c.siteIds || []));
   return Object.values(CX.sites()).filter(st => st.archived !== true && st.active !== false && (nearName(st.owner, cl) || cids.has(st.id))).sort((a, b) => a.name.localeCompare(b.name)); }
+// A site's work, for "Which work is it for?" on purchase orders: its contracts, open jobs and projects.
+export function workFor(siteId) { if (!siteId) return [];
+  const cs = C.list.filter(c => (c.siteIds || []).includes(siteId)).map(c => { const se = seasonOf(c); return { kind: 'c', id: 'c:' + c.id, label: `${se === 'summer' ? '☀️' : se === 'year' ? '📅' : '❄️'} Contract: ${c.name}` }; });
+  const js = O.list.filter(o => o.siteId === siteId && o.status !== 'Closed' && !o.parent).map(o => ({ kind: o.proj ? 'p' : 'j', id: 'j:' + o.id, label: o.proj ? `🏗️ Project ${o.projNo || ''}: ${(o.desc || o.name || '').split('\n')[0].slice(0, 60)}` : `🛠 Job: ${(o.desc || o.name || '').split('\n')[0].slice(0, 60)} (${o.status || 'no status'})` }));
+  return [...cs, ...js]; }
 export function nextJobCode(cl) {
   const p = codePrefix(cl), used = [...Object.values(CX.sites()).map(st => st.jobCode), ...O.list.map(o => o.jobCode)].map(c => String(c || '').toUpperCase()).filter(c => c.startsWith(p + '-')).map(c => +c.slice(4) || 0);
   return p + '-' + String((used.length ? Math.max(...used) : 0) + 1).padStart(4, '0');
@@ -339,6 +344,34 @@ function ooRowsTidy(L) {
 const jody = () => !!(CX.isJody && CX.isJody());
 // 🖨 Job sheet for invoicing: everything Dianna needs on one printed page: client, site, job code, terms, the work, every crew visit
 // (date, times, crew, minutes, ice melt, field ticket #), corrections, and the job's history. It's stapled to our copy of the QuickBooks invoice.
+// 📊 Job P&L: estimate vs actual. Labour = crew hours on the job's visits × the rate sheet's average labour rate (or one set on the job);
+// materials = purchase orders marked "for this job" (before GST). Price = the estimate's, or one typed in here.
+async function jobPL(o) {
+  let vs = []; try { if (o.disp && o.disp.eid) { const a = (o.disp.at || Date.now()) - 2 * 864e5, b = Date.now() + 864e5; vs = (await CX.loadVisits(a, b)).filter(v => v.eventId === o.disp.eid && (!o.siteId || v.siteId === o.siteId)); } } catch (e) {}
+  const done = vs.filter(v => v.status === 'done' && v.endMs), manHrs = done.reduce((a, v) => a + (v.endMs - v.startMs) / 36e5 * Math.max(1, (v.crew || [v.startBy]).length), 0);
+  const pos = ((CX.pos && CX.pos()) || []).filter(p => p.work && p.work.id === 'j:' + o.id && !['rejected', 'cancelled'].includes(p.status));
+  const loose = ((CX.pos && CX.pos()) || []).filter(p => o.siteId && p.siteId === o.siteId && !p.work && !['rejected', 'cancelled'].includes(p.status)).length;
+  const rate = +o.plRate || labourRateAvg(), mat = pos.reduce((a, p) => a + (CX.poCost ? CX.poCost(p) : 0), 0), lab = manHrs * rate, cost = lab + mat;
+  const E = o.est || null, price = E ? +E.price || 0 : +o.price || 0, m = v => '$' + (Math.round(v * 100) / 100).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), pc = (p, c) => p ? Math.round((p - c) / p * 1000) / 10 + '%' : '—';
+  const row = (l, e, a, bad) => `<tr><td>${l}</td><td class="n">${e}</td><td class="n" ${bad ? 'style="color:var(--bad);font-weight:700"' : ''}>${a}</td></tr>`;
+  const d = CX.dialog('📊 P&L · ' + o.name, `<p class="small muted" style="margin-top:0">${esc((o.desc || '').split('\n')[0])}${E ? ' · from estimate ' + esc(E.no || '') : ''}</p>
+    <table class="t"><thead><tr><th></th><th class="n">Estimate</th><th class="n">Actual so far</th></tr></thead><tbody>
+      ${row('Crew hours', E ? (Math.round((+E.hrs || 0) * 10) / 10) + ' h' : '—', (Math.round(manHrs * 10) / 10) + ' h', E && manHrs > +E.hrs)}
+      ${row(`Labour <span class="small muted">at ${m(rate)}/h</span>`, '—', m(lab))}
+      ${row(`Materials <span class="small muted">(${pos.length} PO${pos.length === 1 ? '' : 's'})</span>`, '—', m(mat))}
+      ${row('<b>Total cost</b>', E ? '<b>' + m(+E.cost || 0) + '</b>' : '—', '<b>' + m(cost) + '</b>', E && cost > +E.cost)}
+      ${row('Price (before GST)', price ? m(price) : '—', price ? m(price) : '—')}
+      ${row('<b>Profit</b>', E && price ? '<b>' + m(price - (+E.cost || 0)) + '</b> · ' + pc(price, +E.cost || 0) : '—', price ? '<b>' + m(price - cost) + '</b> · ' + pc(price, cost) : '—', price && price - cost < 0)}
+    </tbody></table>
+    ${E ? '' : `<label class="f" for="plP">Price before GST (no estimate on this job)</label><input id="plP" type="number" step="0.01" inputmode="decimal" value="${esc(o.price || '')}" style="max-width:200px">`}
+    <label class="f" for="plR">Labour cost per crew hour</label><input id="plR" type="number" step="0.01" inputmode="decimal" value="${esc(o.plRate || '')}" placeholder="${esc(labourRateAvg())} (rate sheet average)" style="max-width:200px">
+    ${pos.length ? `<h4 style="margin:12px 0 4px">Materials</h4><div class="small">${pos.map(p => `${esc(p.no || '')} · ${esc(p.vendor || '')} · ${m(CX.poCost(p))}`).join('<br>')}</div>` : ''}
+    ${!o.disp ? '<p class="small muted">No crew visits yet: send the job to a crew and its hours show here.</p>' : ''}
+    ${loose ? `<p class="small" style="color:#9a6700">${loose} purchase order${loose === 1 ? '' : 's'} at this site aren’t marked for any work yet. Open them in Purchasing → Allocate → “Which work is it for?”.</p>` : ''}`,
+    [{ label: 'Close' }, { label: 'Save', cls: 'primary', run: async dd => { const patch = { plRate: +$('#plR').value || null }; if (!E) patch.price = +$('#plP').value || null;
+      try { await CX.backend.update('oneoffs/' + o.id, patch); Object.assign(o, patch); dd.close(); toast('Saved'); jobPL(o); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  return d;
+}
 async function jobSheet(o) {
   const w = docWin('Job sheet'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   w.document.open(); w.document.write('<p style="font:14px sans-serif;padding:20px">Loading…</p>'); w.document.close();
@@ -434,7 +467,7 @@ function editOneOff(o, want) {
     ${o.src === 'tracker' ? '<p class="small muted">Came from the Job Tracker workbook.</p>' : ''}`,
     [...(!isNew && jody() ? [{ label: 'Delete', cls: 'danger', two: o.bill ? 'Already invoiced: tap again to delete anyway' : 'Tap again to delete this job', run: async dd => { try { await CX.backend.del('oneoffs/' + o.id); dd.close(); toast('Job deleted'); } catch (e) { toast(errText(e), 'bad'); } } }] : []),
      ...(!isNew && o.bill ? [{ label: '🧾 Needs a correction', run: dd => { dd.close(); correctionForm(o); } }] : []),
-     ...(!isNew ? [{ label: '🖨 Job sheet', run: () => { jobSheet(o); } }] : []),
+     ...(!isNew ? [{ label: '📊 P&L', run: () => { jobPL(o); } }, { label: '🖨 Job sheet', run: () => { jobSheet(o); } }] : []),
      { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
       let cl = $('#ooCl').value === NEW ? $('#ooClN').value.trim() : $('#ooCl').value.trim(); if (!cl) return toast('Pick the client, or add a new one', 'bad');
       if ($('#ooCl').value === NEW) { const m = dupChk();   // a "new" client that's really one we have: same name → use it; close → ask once

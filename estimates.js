@@ -81,6 +81,8 @@ DEF.asm = [
 ];
 
 // The customer page lists their estimates (open, won and lost) and opens one here.
+// Job P&L: labour is costed at the rate sheet's average labour rate (no one's pay is used).
+export const labourRateAvg = () => { const L = cfg().labour || []; return L.length ? Math.round(L.reduce((a, x) => a + (+x.rate || 0), 0) / L.length * 100) / 100 : 55; };
 export const estimatesFor = name => { const n = String(name || '').trim().toLowerCase(); return E.list.filter(e => String(e.client || '').trim().toLowerCase() === n); };
 export const openEstimate = id => { E.sel = id; };
 export const estFlags = e => ({ fu: needFU(e), exp: expired(e) });

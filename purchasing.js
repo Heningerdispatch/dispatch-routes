@@ -25,6 +25,12 @@ export const poTotals = po => { if (po.amt != null && po.amt !== '') { const a =
   const sub = (po.lines || []).reduce((s, l) => s + (+l.qty || 0) * (+l.price || 0), 0), tax = po.gst === false ? 0 : sub * GST; return { sub, tax, total: sub + tax }; };
 export const poDesc = po => po.desc || (po.lines || []).map(l => l.desc).filter(Boolean).join(', ');
 const finalAmt = po => po.recv && po.recv.amount != null ? +po.recv.amount : poTotals(po).total;
+// What a PO costs the job before GST (the received amount when there is one): for job P&Ls.
+export const poCost = po => { const t = poTotals(po), f = finalAmt(po); return Math.round((t.total ? f * t.sub / t.total : f) * 100) / 100; };
+// "Which work is it for?" at a job site: its contract, a job or a project. CX.workFor(siteId) lists them (office only).
+const workOpts = (siteId, cur) => { const L = siteId && CX.workFor ? CX.workFor(siteId) : []; if (!L.length) return '';
+  return `<option value="">Not sure / leave for the office</option>${L.map(w => `<option value="${esc(w.id)}" ${cur === w.id ? 'selected' : ''}>${esc(w.label)}</option>`).join('')}`; };
+const workOf = (siteId, id) => { const w = id && siteId && CX.workFor ? CX.workFor(siteId).find(x => x.id === id) : null; return w ? { id: w.id, label: w.label } : null; };
 const stTag = po => { const [l, c] = PO_ST[po.status] || [po.status, 'grey']; return po.back && po.status === 'received' ? '<span class="tag red">Sent back to fix</span>' : `<span class="tag ${c}">${esc(l)}</span>`; };
 export const poBackList = () => (X ? X.pos : []).filter(p => p.back && p.status === 'received' && p.by === me()).sort((a, b) => (b.back.at || 0) - (a.back.at || 0));
 export const poBackMine = () => poBackList().length;
@@ -165,7 +171,8 @@ function poForm(po, pre) {
     <div class="pototal" id="pfT"></div>
     <div id="pfOneJ" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfJs">Where it goes</label><select id="pfJs"><option value="">Pick where it goes…</option><option value="__shop" ${jobSel === '__shop' ? 'selected' : ''}>Shop / general</option>${invReady() ? `<option value="__stock" ${jobSel === '__stock' ? 'selected' : ''}>📦 Into inventory</option>` : ''}
       ${sites.map(s => `<option value="${s.id}" ${jobSel === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}<option value="__other" ${jobSel === '__other' ? 'selected' : ''}>Something else (type it)</option></select>
-    <input id="pfJ" value="${esc(jobSel === '__other' ? po.job : '')}" placeholder="Job or site name" ${jobSel === '__other' ? '' : 'hidden'} style="margin-top:6px"><div class="small" id="pfJc"></div></div>
+    <input id="pfJ" value="${esc(jobSel === '__other' ? po.job : '')}" placeholder="Job or site name" ${jobSel === '__other' ? '' : 'hidden'} style="margin-top:6px"><div class="small" id="pfJc"></div>
+      <div id="pfWB" hidden><label class="f" for="pfW">Which work is it for?</label><select id="pfW"></select><div class="small muted">So the cost lands on the right contract, job or project for its P&amp;L.</div></div></div>
     ${po.unit || po.woNo ? `<div class="small muted" style="margin-top:6px">From before: ${esc([po.unit ? 'unit ' + po.unit : '', po.woNo || ''].filter(Boolean).join(' · '))}</div>` : ''}
     <div id="pfOneC" ${mode1 === 'one' ? '' : 'hidden'}><label class="f" for="pfC">Category</label><select id="pfC">${catOpts(po.cat, 'Pick a category…')}</select><div class="small muted" id="pfCm"></div></div>
     <label class="f" for="pfPay">Payment</label><select id="pfPay"><option value="account" ${po.pay !== 'card' ? 'selected' : ''}>On account (the vendor bills us)</option>${poCards().map(c => `<option value="card:${esc(c.id)}" ${po.pay === 'card' && po.card === c.id ? 'selected' : ''}>Credit card: ${esc(c.name)}${c.last4 ? ' ••' + esc(c.last4) : ''}</option>`).join('')}<option value="card:" ${po.pay === 'card' && !po.card ? 'selected' : ''}>Credit card (another card)</option></select>
@@ -175,7 +182,9 @@ function poForm(po, pre) {
     [{ label: 'Cancel', run: d => isNew ? (CX.app === 'crew' ? crewPOs() : d.close()) : openPO(po.id) }, { label: isNew ? 'Submit' : 'Save', cls: 'primary', run: () => save() }]);
   d.classList.add('podlg');
   const toggle = (sel, inp) => { $(sel).onchange = () => { const o = $(sel).value === '__new' || $(sel).value === '__other'; $(inp).hidden = !o; if (o) $(inp).focus(); showJ(); }; };
-  const showJ = () => { const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
+  const showW = () => { const v = $('#pfJs').value, o = workOpts(sites.some(x => x.id === v) ? v : '', (po.work && po.siteId === v) ? po.work.id : ''); $('#pfWB').hidden = !o; $('#pfW').innerHTML = o;
+    if (o && !(po.work && po.siteId === v)) { const L = CX.workFor(v), cs = L.filter(w => w.kind === 'c'); if (L.length === 1) $('#pfW').value = L[0].id; else if (cs.length === 1 && L.every(w => w.kind === 'c')) $('#pfW').value = cs[0].id; } };
+  const showJ = () => { showW(); const v = $('#pfJs').value, s = sites.find(x => x.id === v); $('#pfJc').innerHTML = s ? (s.jobCode ? `Job code <b>${esc(s.jobCode)}</b>` : '<span class="muted">This site has no job code yet (set it under Addresses).</span>') : ''; };
   const showC = () => { const j = $('#pfJs').value, c = $('#pfC').value; $('#pfCm').textContent = JOB_CATS.includes(c) && (!j || j === '__shop' || j === '__stock') ? 'Pick the job site above so this goes to the right job.' : ''; };
   toggle('#pfVs', '#pfV'); toggle('#pfJs', '#pfJ'); showJ(); showC();
   $('#pfJs').addEventListener('change', () => { const j = $('#pfJs').value, c = $('#pfC'); if (j && !['__shop', '__stock', '__other'].includes(j) && !JOB_CATS.includes(c.value)) c.value = seasonMat(); showC(); });
@@ -213,7 +222,7 @@ function poForm(po, pre) {
     const same = sp && sp.every(x => x.to === sp[0].to), js = sp ? (same ? ({ stock: '__stock', shop: '__shop' })[sp[0].to] || sp[0].to : '') : $('#pfJs').value;
     const site = sites.find(x => x.id === js), job = site ? site.name : js === '__shop' ? 'Shop / overhead' : js === '__other' ? $('#pfJ').value.trim() : sp && !same ? 'Split: see the lines' : '';
     const partOut = x => { const s = sites.find(y => y.id === x.to); return { desc: x.desc, qty: x.qty || 1, cat: x.cat, amt: +x.amt, to: x.to, stock: x.to === 'stock', siteId: s ? s.id : null, job: s ? s.name : x.to === 'stock' ? 'Inventory' : 'Shop / overhead', jobCode: s ? s.jobCode || '' : '' }; };
-    const data = { vendor, cat, unit: po.unit || '', assetId: po.assetId || null, desc: desc2, amt, gstMode, parts: sp && sp.length > 1 ? sp.map(partOut) : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, lines, gst: gstMode !== 'none', notes: $('#pfN').value.trim(), urgent: false, forStock: sp ? sp.some(x => x.to === 'stock') : js === '__stock',
+    const data = { vendor, cat, unit: po.unit || '', assetId: po.assetId || null, desc: desc2, amt, gstMode, parts: sp && sp.length > 1 ? sp.map(partOut) : null, woId: po.woId || null, woNo: po.woNo || null, job, jobCode: site ? (site.jobCode || '') : '', siteId: site ? site.id : null, work: !sp && site ? workOf(site.id, $('#pfW').value) : (sp ? null : null), lines, gst: gstMode !== 'none', notes: $('#pfN').value.trim(), urgent: false, forStock: sp ? sp.some(x => x.to === 'stock') : js === '__stock',
       ...(pv => { const [k, id] = pv.split(':'), c = poCards().find(x => x.id === id); return k === 'card' ? { pay: 'card', card: id || '', cardName: c ? c.name + (c.last4 ? ' ••' + c.last4 : '') : '' } : { pay: 'account', card: '', cardName: '' }; })($('#pfPay').value) };
     const t = poTotals(data); data.total = Math.round(t.total * 100) / 100;
     const btns = $$('#poDlg .df button'); btns.forEach(b => b.disabled = true);
@@ -247,7 +256,7 @@ export function openPO(id) {
   const canEdit = ['pending', 'approved', 'received'].includes(po.status) && (mine || g.poAll || g.poBooks || isOwner(mePerson()));
   const canRecv = po.status === 'approved' && (mine || g.poReceive);
   const body = `<div class="row" style="justify-content:space-between"><div><b style="font-size:1.15rem">${esc(po.no)}</b> · ${esc(po.vendor)}</div><div>${stTag(po)}</div></div>
-    <div class="small muted">${esc(po.parts && po.parts.length > 1 ? 'Split: ' + [...new Set(po.parts.map(x => x.cat))].join(', ') : po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''}${payTxt(po) ? ' · 💳 ' + esc(payTxt(po)) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
+    <div class="small muted">${esc(po.parts && po.parts.length > 1 ? 'Split: ' + [...new Set(po.parts.map(x => x.cat))].join(', ') : po.cat || '')}${po.jobCode ? ' · <b>' + esc(po.jobCode) + '</b>' : ''}${po.work ? ' · 🎯 ' + esc(po.work.label) : ''}${po.job ? ' · ' + esc(po.job) : ''}${po.unit ? ' · ' + esc(po.unit) : ''}${payTxt(po) ? ' · 💳 ' + esc(payTxt(po)) : ''} · requested by ${esc(pn(po.by))} ${esc(day(po.at))} ${esc(t12(po.at))}</div>
     ${po.status === 'approved' ? `<div class="banner info" style="margin-top:8px">Approved. Give the vendor PO number <b>${esc(po.no)}</b>, then tap <b>Received</b> and add a photo of the receipt.</div>` : ''}
     ${po.back && po.status === 'received' ? `<div class="banner warn" style="margin-top:8px">↩ <b>Accounting sent this back:</b> ${esc(po.back.note)}<div class="small">Fix it (add the receipt with 📷, or Change), then tap <b>Fixed</b>.</div></div>` : ''}
     ${po.acct && ['coded', 'closed'].includes(po.status) ? `<div class="small muted" style="margin-top:6px">Coded by ${esc(pn(po.acct.by))} ${esc(day(po.acct.at))}: <b>${esc(po.acct.gl)}</b> · ${money(po.acct.amt)} · GST ${money(po.acct.gst)}</div>` : ''}
@@ -479,13 +488,18 @@ function allocate(po) {
   const cur = po.siteId || (sites.find(s => s.name === po.job) || {}).id || (po.job === SHOP ? '__shop' : '');
   dlg(`Allocate ${po.no}`, `<p class="small muted" style="margin-top:0">${esc(po.vendor)} · ${money(finalAmt(po))} · ${esc(poDesc(po))}</p>
     <label class="f" for="alC">Category</label><select id="alC">${catOpts(po.cat)}</select>
+    <div id="alWB" hidden></div>
     <label class="f" for="alJ">Job site</label><select id="alJ"><option value="">None</option><option value="__shop" ${cur === '__shop' ? 'selected' : ''}>${SHOP}</option>${sites.map(s => `<option value="${s.id}" ${cur === s.id ? 'selected' : ''}>${esc((s.jobCode ? s.jobCode + ' · ' : '') + s.name)}</option>`).join('')}</select>
 `,
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const j = $('#alJ').value, s = sites.find(x => x.id === j), what = [];
-      const data = { cat: $('#alC').value, job: s ? s.name : j === '__shop' ? SHOP : '', jobCode: s ? (s.jobCode || '') : '', siteId: s ? s.id : null };
+      const data = { cat: $('#alC').value, job: s ? s.name : j === '__shop' ? SHOP : '', jobCode: s ? (s.jobCode || '') : '', siteId: s ? s.id : null, work: s && $('#alW') ? workOf(s.id, $('#alW').value) : null };
+      if ((data.work && data.work.id) !== (po.work && po.work.id)) what.push('work ' + (data.work ? data.work.label : 'none'));
       if (data.cat !== po.cat) what.push('category ' + data.cat); if (data.job !== (po.job || '')) what.push('job ' + (data.jobCode || data.job || 'none')); 
       try { await CX.backend.update('pos/' + po.id, { ...data, log: [...(po.log || []), { by: me(), at: Date.now(), what: 'Allocated: ' + (what.join(', ') || 'no change') }] }); d.close(); toast('Saved'); CX.draw(); } catch (e) { toast(errText(e), 'bad'); } } }]);
+  const alJ = $('#alJ'), wb = $('#alWB'); wb.hidden = false; alJ.insertAdjacentElement('afterend', wb);
+  const alW = () => { const o = workOpts(alJ.value && !alJ.value.startsWith('__') ? alJ.value : '', po.work && po.siteId === alJ.value ? po.work.id : ''); wb.innerHTML = o ? `<label class="f" for="alW">Which work is it for?</label><select id="alW">${o}</select>` : ''; };
+  alJ.addEventListener('change', alW); alW();
 }
 // Purchasing → Reports: printed reports with the logo (same look as the other reports), optionally each PO with its receipts and photos.
 const RO = { k: '', v: '', st: 'all', sum: true, fix: true, list: true, det: true, phs: 'norm', pg: false };

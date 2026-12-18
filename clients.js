@@ -5,6 +5,7 @@
 import { $, $$, esc, day, toast, errText, twoTap, slug } from './common.js';
 import { CI, clientNames, clientSites } from './contracts.js';
 import { estimatesFor, openEstimate, estFlags } from './estimates.js';
+import { nameScore } from './dupcheck.js';
 
 const K = { list: [], q: '', open: null, filt: '' };
 let CX = null;
@@ -35,13 +36,14 @@ const save = async (name, patch) => { const r = recOf(name), id = r ? r.id : 'cl
 /* ---------- The list ---------- */
 export function custView(el) {
   if (K.rec) return recView(el, () => { K.rec = false; custView(el); });
+  if (K.tidy) return tidyView(el);
   if (K.open) return profile(el, K.open);
   const q = lc(K.q), rows = allNames().map(gather).filter(g => !q || [g.name, ...g.sites.map(s => s.name + ' ' + (s.jobCode || '') + ' ' + siteAddr(s)), ...(g.rec.contacts || []).map(c => c.name + ' ' + c.email), ...routesOf(g.sites.map(x => x.id)).map(rLab)].join(' ').toLowerCase().includes(q))
     .filter(g => !K.filt || (K.filt === 'nocon' ? !(g.rec.contacts || []).length : K.filt === 'active' ? g.contracts.length || g.jobs.some(o => o.status !== 'Closed') : true));
   const nNo = allNames().filter(n => !((recOf(n) || {}).contacts || []).length).length;
   const chip = (k, l) => `<button type="button" class="btn sm ${K.filt === k ? 'primary' : ''}" data-cf="${k}">${l}</button>`;
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Customers</h2><div class="row" style="gap:6px">
-      <button class="btn" type="button" id="cuRec">🔗 Reconcile names &amp; codes</button><label class="btn">Import client list (.xlsx)<input type="file" id="cuImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" type="button" id="cuNew">+ New customer</button></div></div>
+      <button class="btn primary" type="button" id="cuTidy">🧹 Tidy customer names${(() => { const n = tidyGroups().length; return n ? ` (${n})` : ''; })()}</button><button class="btn" type="button" id="cuRec">🔗 Reconcile names &amp; codes</button><label class="btn">Import client list (.xlsx)<input type="file" id="cuImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" type="button" id="cuNew">+ New customer</button></div></div>
     <p class="small muted">Each customer’s contacts, sites and job codes, contracts and jobs in one place. Tap a customer to open their profile.</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0">${chip('', `All (${allNames().length})`)}${chip('active', 'With work this season')}${chip('nocon', `No contacts yet (${nNo})`)}
       <input id="cuQ" type="search" placeholder="Search customer, site, job code, contact" value="${esc(K.q)}" style="flex:1 1 220px;width:auto"></div>
@@ -52,6 +54,7 @@ export function custView(el) {
         <td style="text-align:right">${g.sites.length}</td><td style="text-align:right">${g.contracts.length}</td><td style="text-align:right">${oj || ''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No customers match.</td></tr>'}</tbody></table></div>`;
   const redo = () => custView(el);
   $('#cuRec', el).onclick = () => { K.rec = true; redo(); window.scrollTo(0, 0); };
+  $('#cuTidy', el).onclick = () => { K.tidy = true; redo(); window.scrollTo(0, 0); };
   $$('[data-cf]', el).forEach(b => b.onclick = () => { K.filt = b.dataset.cf; redo(); });
   let t; $('#cuQ', el).oninput = e => { clearTimeout(t); t = setTimeout(() => { K.q = e.target.value; redo(); const i = $('#cuQ', el); i.focus(); i.setSelectionRange(i.value.length, i.value.length); }, 300); };
   $$('[data-cu]', el).forEach(b => b.onclick = () => { K.open = b.dataset.cu; redo(); window.scrollTo(0, 0); });
@@ -112,6 +115,66 @@ function profile(el, name) {
 }
 // ✎ Change name: the customer's name is matched by text, so it's changed everywhere it's used: the Address Book sites' owner,
 // contracts, jobs (with a line in each job's history) and the customer page. If the new name is another customer already, the two are joined.
+// Everything that changes when customer `name` becomes `nw` (sites' owner, contracts, jobs, estimates, the customer page).
+// If `nw` is a customer page already, the two pages are joined. po: true also ticks "Needs a PO #".
+function renameOps(name, nw, po) {
+  const now = Date.now(), by = CX.me(), ops = [], same = x => lc(x) === lc(name);
+  Object.values(CX.sites()).filter(st => same(st.owner)).forEach(st => ops.push({ op: 'update', path: 'sites/' + st.id, data: { owner: nw } }));
+  CI.contracts().filter(c => same(c.customer)).forEach(c => ops.push({ op: 'update', path: 'contracts/' + c.id, data: { customer: nw } }));
+  CI.jobs().filter(o => same(o.client)).forEach(o => ops.push({ op: 'update', path: 'oneoffs/' + o.id, data: { client: nw, log: [...(o.log || []), { by, at: now, note: `Client renamed: ${name} → ${nw}` }].slice(-30) } }));
+  estimatesFor(name).forEach(e => ops.push({ op: 'update', path: 'estimates/' + e.id, data: { client: nw } }));
+  const a = recOf(name), b = lc(name) !== lc(nw) ? recOf(nw) : null;
+  if (a && b && a.id !== b.id) {
+    ops.push({ op: 'set', path: 'clients/' + b.id, data: { name: nw, contacts: [...(b.contacts || []), ...(a.contacts || [])], props: [...(b.props || []), ...(a.props || [])], notes: [b.notes, a.notes].filter(Boolean).join('\n'), poReq: !!(a.poReq || b.poReq || po), poNote: b.poNote || a.poNote || '', at: now, by } });
+    ops.push({ op: 'delete', path: 'clients/' + a.id });
+  } else if (a) ops.push({ op: 'update', path: 'clients/' + a.id, data: { name: nw, ...(po ? { poReq: true } : {}), at: now, by } });
+  else if (po && !b) ops.push({ op: 'set', path: 'clients/cl-' + (slug(nw) || 'x'), data: { name: nw, contacts: [], props: [], notes: '', poReq: true, poNote: '', at: now, by } });
+  else if (po && b) ops.push({ op: 'update', path: 'clients/' + b.id, data: { poReq: true, at: now, by } });
+  return ops;
+}
+const runOps = async ops => { for (let i = 0; i < ops.length; i += 400) await CX.backend.batch(ops.slice(i, i + 400)); };
+// Names that carry billing notes ("Wajax Power Systems new PO ea. Time"): the clean name, and whether it said PO.
+const PO_TAIL = /\s*[-–(,:]*\s*(?:\(?\s*)?(?:new\s+|needs?\s+(?:a\s+)?)?p\.?\s?o\.?\b.*$/i;
+const cleanName = n => { const m = String(n || '').match(PO_TAIL); return { name: (m ? n.slice(0, m.index) : n).trim().replace(/\s+/g, ' ') || n, po: !!m }; };
+// Groups of names that look like the same customer (close names, or one name with a PO note on it).
+function tidyGroups() {
+  const names = allNames(), cl = names.map(n => cleanName(n).name), par = names.map((_, i) => i), f = i => par[i] === i ? i : (par[i] = f(par[i]));
+  for (let i = 0; i < names.length; i++) for (let j = i + 1; j < names.length; j++) if (nameScore(cl[i], cl[j]) >= 0.75) par[f(i)] = f(j);
+  const g = {}; names.forEach((n, i) => { (g[f(i)] = g[f(i)] || []).push(n); });
+  return [...Object.values(g).filter(x => x.length > 1), ...names.filter(n => cleanName(n).po && !Object.values(g).some(x => x.length > 1 && x.includes(n))).map(n => [n])]
+    .filter(x => !K.skip || !x.every(n => K.skip.has(n)));
+}
+// 🧹 Tidy customer names: each group of look-alike names. Pick the one to keep (you can fix its spelling), tick the ones to merge into it.
+// Merging changes them everywhere (Address Book, contracts, jobs, estimates, customer pages). Names left unticked aren't touched.
+function tidyView(el) {
+  const G = tidyGroups(), use = n => ({ sites: Object.values(CX.sites()).filter(s => lc(s.owner) === lc(n)).length, cons: CI.contracts().filter(c => lc(c.customer) === lc(n)).length, jobs: CI.jobs().filter(o => lc(o.client) === lc(n)).length });
+  const useTxt = n => { const u = use(n); return [u.sites && `${u.sites} site${u.sites > 1 ? 's' : ''}`, u.cons && `${u.cons} contract${u.cons > 1 ? 's' : ''}`, u.jobs && `${u.jobs} job${u.jobs > 1 ? 's' : ''}`].filter(Boolean).join(' · ') || 'not used'; };
+  const best = g => g.slice().sort((a, b) => { const ua = use(a), ub = use(b); return (ub.sites * 3 + ub.cons * 2 + ub.jobs) - (ua.sites * 3 + ua.cons * 2 + ua.jobs) || cleanName(b).name.length - cleanName(a).name.length; })[0];   // most used, then the fullest name
+  el.innerHTML = `<button type="button" class="btn sm" id="tdBack">‹ All customers</button><h2 style="margin:8px 0 2px">🧹 Tidy customer names</h2>
+    <p class="small muted">Each box is names that look like the same customer. Pick the one to <b>keep</b> (fix its spelling in the box if you like), tick the ones to <b>merge</b> into it, then tap Merge. They change everywhere: Address Book, contracts, jobs, estimates and customer pages. Names with “PO” notes in them get the note taken off and <b>🧾 Needs a PO #</b> ticked instead. Different companies with similar names (e.g. two Wajax branches): just leave them unticked.</p>
+    ${G.length ? G.map((g, gi) => { const k = best(g), cn = cleanName(k), anyPo = g.some(n => cleanName(n).po);
+      return `<div class="card tdg" data-g="${gi}"><div class="row" style="gap:8px;flex-wrap:wrap;align-items:flex-end"><div style="flex:1 1 260px"><label class="f">Keep this name</label><input class="tdN" value="${esc(cn.name)}"></div>
+        <label style="display:flex;gap:6px;align-items:center;margin:0 0 8px"><input type="checkbox" class="tdPo" ${anyPo ? 'checked' : ''} style="width:auto;margin:0"> 🧾 Needs a PO # on every invoice</label></div>
+        <table class="t" style="margin-top:6px"><tbody>${g.map(n => `<tr><td style="width:70px"><label class="small" style="display:flex;gap:4px;align-items:center;margin:0"><input type="radio" name="tdK${gi}" value="${esc(n)}" ${n === k ? 'checked' : ''} style="width:auto;margin:0"> keep</label></td>
+          <td style="width:80px"><label class="small" style="display:flex;gap:4px;align-items:center;margin:0"><input type="checkbox" class="tdM" value="${esc(n)}" checked style="width:auto;margin:0"> merge</label></td><td><b>${esc(n)}</b><div class="small muted">${esc(useTxt(n))}</div></td></tr>`).join('')}</tbody></table>
+        <div class="row" style="gap:6px;margin-top:8px"><button type="button" class="btn primary" data-tdgo="${gi}">Merge</button><button type="button" class="btn" data-tdskip="${gi}">Not the same: skip</button></div></div>`; }).join('')
+    : '<div class="card"><p>Nothing to tidy: no look-alike customer names. 👍</p></div>'}`;
+  $('#tdBack', el).onclick = () => { K.tidy = false; custView(el); };
+  $$('.tdg', el).forEach(box => { const gi = +box.dataset.g, g = G[gi];
+    $$(`input[name="tdK${gi}"]`, box).forEach(r => r.onchange = () => { $('.tdN', box).value = cleanName(r.value).name; });
+    box.querySelector('[data-tdskip]').onclick = () => { K.skip = K.skip || new Set(); g.forEach(n => K.skip.add(n)); tidyView(el); };
+    box.querySelector('[data-tdgo]').onclick = async () => {
+      const keep = (box.querySelector(`input[name="tdK${gi}"]:checked`) || {}).value, nw = $('.tdN', box).value.trim().replace(/\s+/g, ' '), po = $('.tdPo', box).checked;
+      if (!keep || !nw) return toast('Pick the name to keep', 'bad');
+      const merge = $$('.tdM', box).filter(c => c.checked).map(c => c.value).filter(n => n !== keep);
+      // The kept name first (renamed to the fixed spelling), then each merged name into it.
+      let ops = []; if (keep !== nw || po) ops = ops.concat(renameOps(keep, nw, po));
+      try { if (ops.length) await runOps(ops);
+        for (const n of merge) { const o2 = renameOps(n, nw, false); if (o2.length) await runOps(o2); }
+        toast(`${merge.length ? `Merged ${merge.length + 1} names into` : 'Renamed to'} ${nw}`);
+        setTimeout(() => tidyView(el), 900); } catch (e) { toast('Couldn’t save: ' + errText(e), 'bad'); } };
+  });
+}
 function renameForm(name, after) {
   const g = gather(name), sites = Object.values(CX.sites()).filter(st => lc(st.owner) === lc(name)), cons = CI.contracts().filter(c => lc(c.customer) === lc(name)), jobs = CI.jobs().filter(o => lc(o.client) === lc(name));
   const d = CX.dialog('✎ Change customer name', `<label class="f" for="cuRN">New name</label><input id="cuRN" value="${esc(name)}">
