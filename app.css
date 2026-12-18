@@ -1287,3 +1287,20 @@ table.t:not([data-nosort]) > thead th:not([data-nosort]) { cursor: pointer; user
 table.t > thead th:not([data-nosort]):hover { text-decoration: underline }
 table.t > thead th.sorted[data-sort-dir="asc"]::after { content: " ▲"; font-size: .8em }
 table.t > thead th.sorted[data-sort-dir="desc"]::after { content: " ▼"; font-size: .8em }
+
+/* Phone: tidier office dashboard. Module tabs are small chips (about 3 a row) instead of big 2-a-row blocks; dashboard cards and
+   buttons are compact; the site search gets the full width with "Where's everyone" under it; event titles are smaller. */
+@media (max-width: 700px) {
+  body.app-office .otabs { gap: 6px; margin: 4px 0 10px }
+  body.app-office .otabs button { flex: 0 1 auto; min-height: 40px; padding: 7px 12px; font-size: .92rem; border-radius: 999px; white-space: nowrap }
+  body.app-office .ohomebar { margin: 0 0 4px } body.app-office .ohomebar .btn { min-height: 40px; padding: 6px 12px }
+  body.app-office .dtdash, body.app-office .gdash, body.app-office .dashfind { padding: 10px 12px !important; margin-bottom: 10px }
+  body.app-office .dtdash h3, body.app-office .gdash h3 { font-size: 1rem }
+  body.app-office .dtdash .btn, body.app-office .gdash .btn { min-height: 36px; padding: 5px 10px; font-size: .88rem; border-radius: 8px }
+  body.app-office .dtrow { padding: 6px 0; gap: 4px 8px; font-size: .95rem } body.app-office .dtrow > :last-child { margin-left: auto }
+  body.app-office .dashfind .row { flex-wrap: wrap } body.app-office .dashfind #dashFind { flex: 1 1 100% !important; min-height: 44px }
+  body.app-office .dashfind #whereAll { flex: 1 1 100%; min-height: 40px; padding: 6px 10px; font-size: .92rem }
+  body.app-office .omain > h2, body.app-office .card > h2, body.app-office h2[style*="margin:0"] { font-size: 1.15rem; line-height: 1.25 }
+  body.app-office [data-evd] { min-height: 38px; padding: 6px 12px }
+  body.app-office .card .btn.sm, body.app-office .rcard .btn.sm { min-height: 38px; padding: 6px 11px; font-size: .9rem }   /* small card buttons stay small (still easy to tap) */
+}
