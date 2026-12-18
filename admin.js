@@ -1,7 +1,7 @@
 // Office: live dashboard, snow events, reports, routes, people & PINs, import/backup.
 import { backend } from './backend.js';
-import { installBusyGuard, installSpell, installSortTables } from './common.js';
-installBusyGuard(backend); installSpell(); installSortTables();
+import { installBusyGuard, installSpell, installSortTables, installCamFix } from './common.js';
+installBusyGuard(backend); installSpell(); installSortTables(); installCamFix();
 import { busyWrap , svcText as routeSvcText, planSvcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, dayKinds, isPriSite } from './common.js';
 import { installDTPicker } from './common.js';
@@ -27,7 +27,7 @@ import { header as pkHeader, printDoc as pkPrint, formTable } from './printkit.j
 const pkTable = pairs => formTable(pairs.map(([l, v]) => [l, esc(v)]));
 import { fmtPhone, registerSW, appLook, appSwitch, whoHTML } from './common.js';
 registerSW(); appLook('office'); appSwitch(document.getElementById('crewBtn'), 'office');
-import { timeFlags, timeLeaveAll, abHolidays as hols, LEAVE as LEAVE_K, periodOf, payAnchor } from './timeclock.js';
+import { timeFlags, timeLeaveAll, abHolidays as hols, leaveName, showLeave, periodOf, payAnchor } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
 import { onbFacts, printSfRec, openSfRec } from './safetyforms.js';
@@ -4027,7 +4027,7 @@ function myCal(from, to) {
   const out = [], inR = k => k && k >= from && k <= to, pn2 = id => pname(id) || '';
   const ymdK = v => !v ? '' : typeof v === 'number' ? new Date(v).toISOString().slice(0, 10) : String(v).slice(0, 10);
   if (modOk('time')) { const { leave, lreq } = timeLeaveAll();
-    leave.filter(l => inR(l.day)).forEach(l => out.push({ date: l.day, title: `${pn2(l.personId)}: ${LEAVE_K[l.kind] || 'Off'}`, src: l.kind === 'sick' ? 'sick' : 'off', go: 'time:off' }));
+    leave.filter(l => inR(l.day)).forEach(l => out.push({ date: l.day, title: `${pn2(l.personId)}: ${leaveName(l.kind)}${l.note ? ' · ' + l.note : ''}`, src: l.kind === 'sick' ? 'sick' : 'off', go: 'time', open: () => showLeave(l.personId, l.day) }));   // tap: their timesheet on that day
     lreq.filter(r => r.status === 'pending').forEach(r => { for (let k = r.from; k && k <= (r.to || r.from); ) { if (inR(k)) out.push({ date: k, title: `${pn2(r.personId)}: asked for time off`, src: 'off', go: 'time:off' }); const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + 1); k = d.toISOString().slice(0, 10); if (out.length > 2000) break; } }); }
   [...new Set([from.slice(0, 4), to.slice(0, 4)])].flatMap(y => hols(+y)).filter(h => inR(h.k)).forEach(h => out.push({ date: h.k, title: h.name, src: 'hol' }));
   if (modOk('sforms')) { safetyDue().filter(x => !x.done && inR(x.date)).forEach(x => out.push({ date: x.date, title: x.title, src: 'safety', go: 'sdash' }));

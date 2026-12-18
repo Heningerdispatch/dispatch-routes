@@ -832,3 +832,27 @@ export function installSortTables() {
     rows.sort((a, b) => (dir === 'asc' ? 1 : -1) * cmp(val(a.cells[i]), val(b.cells[i]))).forEach(r => tb.appendChild(r));
   });
 }
+
+// Photo boxes that take several pictures (pre-use, report a problem, work orders, daily logs): newer Android phones (e.g. a Galaxy S26)
+// skip the camera and open only the photo library when a box allows several pictures. So each such box gets its own
+// "📷 Take a photo" button that opens the camera; each picture taken is added to the box (the box itself still picks from the library).
+export function installCamFix() {
+  const fix = inp => {
+    if (inp.dataset.camFixed) return; inp.dataset.camFixed = '1'; inp.removeAttribute('capture');
+    const cam = document.createElement('input'); cam.type = 'file'; cam.accept = 'image/*'; cam.setAttribute('capture', 'environment'); cam.hidden = true;
+    const btn = document.createElement('button'); btn.type = 'button'; btn.className = 'btn sm camfix'; btn.textContent = '📷 Take a photo';
+    const note = document.createElement('div'); note.className = 'small muted camnote';
+    const show = () => { const n = inp.files ? inp.files.length : 0; note.textContent = n ? `${n} photo${n === 1 ? '' : 's'} added` : 'Or choose from your photos below.'; };
+    btn.onclick = () => cam.click();
+    cam.onchange = () => { if (!cam.files || !cam.files.length) return;
+      try { const dt = new DataTransfer(); [...(inp.files || [])].forEach(f => dt.items.add(f)); [...cam.files].forEach(f => dt.items.add(f)); inp.files = dt.files; inp.dispatchEvent(new Event('change', { bubbles: true })); }
+      catch (e) { try { inp.files = cam.files; } catch (e2) {} }
+      cam.value = ''; show(); };
+    inp.addEventListener('change', show);
+    const wrap = document.createElement('div'); wrap.className = 'row camrow'; wrap.style.cssText = 'gap:8px;align-items:center;flex-wrap:wrap;margin:4px 0';
+    wrap.append(btn, note, cam); inp.parentNode.insertBefore(wrap, inp); show();
+  };
+  const scan = root => (root.querySelectorAll ? root.querySelectorAll('input[type=file][accept*="image"][multiple]') : []).forEach(i => { if (i.hasAttribute('capture') || i.dataset.cam === '1') fix(i); });
+  scan(document);
+  new MutationObserver(ms => ms.forEach(m => m.addedNodes.forEach(n => { if (n.nodeType === 1) { if (n.matches && n.matches('input[type=file]')) scan(n.parentNode || n); else scan(n); } }))).observe(document.body, { childList: true, subtree: true });
+}

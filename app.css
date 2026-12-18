@@ -1304,3 +1304,6 @@ table.t > thead th.sorted[data-sort-dir="desc"]::after { content: " ▼"; font-s
   body.app-office [data-evd] { min-height: 38px; padding: 6px 12px }
   body.app-office .card .btn.sm, body.app-office .rcard .btn.sm { min-height: 38px; padding: 6px 11px; font-size: .9rem }   /* small card buttons stay small (still easy to tap) */
 }
+
+/* Timesheet row pointed at from the calendar */
+tr.flash td { animation: tsflash 2.4s ease-out } @keyframes tsflash { 0%, 40% { background: #fff3c4 } 100% { background: transparent } }

@@ -1,7 +1,7 @@
 // Crew app: sign in, pick tonight's route and crew, then Start / Complete each site.
 import { backend } from './backend.js';
-import { installBusyGuard, installSpell } from './common.js';
-installBusyGuard(backend); installSpell();
+import { installBusyGuard, installSpell, installCamFix } from './common.js';
+installBusyGuard(backend); installSpell(); installCamFix();
 import { busyWrap , svcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, isPriSite } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
@@ -518,7 +518,7 @@ function photosHTML(v, edit) {
       : img ? `<img src="${img}" alt="${t} photo"><span class="pht">✓ Photo${edit ? ' · retake' : ''}</span>`
       : has ? `<span class="phi">✓</span><span class="pht">Photo saved${edit ? ' · retake' : ''}</span>`
       : `<span class="phi">📷</span><span class="pht">Add photo</span><span class="small" style="opacity:.75">${PHOTO_SLOTS.findIndex(x => x[0] === k) < PHOTO_MIN ? 'needed' : 'optional'}</span>`;
-    return edit ? `<label class="ph ${has ? 'got' : ''}">${inner}<input type="file" accept="image/*" data-photo="${esc(v.id)}" data-slot="${k}" hidden></label>`
+    return edit ? `<label class="ph ${has ? 'got' : ''}">${inner}<input type="file" accept="image/*" capture="environment" data-photo="${esc(v.id)}" data-slot="${k}" hidden></label>`
       : `<span class="ph ${has ? 'got' : ''}">${inner}</span>`; }).join('')}</div>`;
 }
 function wirePhotos(vById) {
