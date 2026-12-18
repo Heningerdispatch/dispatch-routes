@@ -3,6 +3,8 @@
 import { $, $$, esc, toast } from './common.js';
 import { scanCode } from './scan.js';
 import { readScan } from './labels.js';
+// 📷 Scan for unit QR labels: on in HL Office; hidden in the crew app until the labels are printed and on the units (then set CREW_QR to true).
+const CREW_QR = false, QR_SCAN = CREW_QR || /admin\.html/.test(location.pathname);
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
 export const recentUnits = () => { try { return JSON.parse(localStorage.getItem('hl-recent-units') || '[]'); } catch (e) { return []; } };
 export const rememberUnit = u => { try { localStorage.setItem('hl-recent-units', JSON.stringify([u, ...recentUnits().filter(x => x !== u)].slice(0, 6))); } catch (e) {} };
@@ -21,12 +23,12 @@ export function wirePick(id) {
       $('[data-upc]', host).onclick = () => { inp.value = ''; cat = ''; q = ''; inp.dispatchEvent(new Event('input')); paint(); }; return; }
     const rec = recentUnits().map(u => all.find(x => x.unit === u)).filter(Boolean), w = q.toLowerCase().split(/\s+/).filter(Boolean);
     const list = w.length ? all.filter(x => w.every(t => [x.unit, assetLabel(x), x.desc, x.cat].join(' ').toLowerCase().includes(t))) : cat ? all.filter(x => (x.cat || 'Other') === cat) : [];
-    host.innerHTML = `<div class="row" style="gap:6px;flex-wrap:nowrap"><button type="button" class="btn primary" data-upscan style="flex:none;white-space:nowrap">📷 Scan</button><input type="search" class="upq" placeholder="🔍 Unit # or name" value="${esc(q)}" autocomplete="off" style="flex:1;min-width:0"></div>
+    host.innerHTML = `<div class="row" style="gap:6px;flex-wrap:nowrap">${QR_SCAN ? '<button type="button" class="btn primary" data-upscan style="flex:none;white-space:nowrap">📷 Scan</button>' : ''}<input type="search" class="upq" placeholder="🔍 Unit # or name" value="${esc(q)}" autocomplete="off" style="flex:1;min-width:0"></div>
       ${!w.length && rec.length ? `<div class="small muted" style="margin:8px 0 4px">Used lately on this phone</div><div class="row" style="gap:6px;flex-wrap:wrap">${rec.map(x => `<button type="button" class="btn sm" data-upu="${esc(x.unit)}">${esc(x.unit)}</button>`).join('')}</div>` : ''}
       ${w.length ? '' : `<div class="upcats">${cats.map(c => `<button type="button" class="upcat ${c === cat ? 'on' : ''}" data-uc="${esc(c)}"><b>${esc(c)}</b><small>${all.filter(x => (x.cat || 'Other') === c).length}</small></button>`).join('')}</div>`}
       <div class="uplist">${list.map(row).join('') || (w.length ? '<p class="small muted">No unit matches.</p>' : '')}</div>`;
     const qi = $('.upq', host); qi.oninput = () => { q = qi.value; paint(); const n = $('.upq', host); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
-    $('[data-upscan]', host).onclick = async () => { const c = await scanCode('Scan the unit’s QR label'); if (!c) return; const r = readScan(c), a = assetByUnit(r.u || r.raw);
+    if (QR_SCAN) $('[data-upscan]', host).onclick = async () => { const c = await scanCode('Scan the unit’s QR label'); if (!c) return; const r = readScan(c), a = assetByUnit(r.u || r.raw);
       if (!a) return toast(r.inv ? 'That’s a bin label, not a unit' : `No unit matches “${r.u || r.raw}”`, 'bad'); if (a.active === false || a.status === 'Sold / retired') return toast(`${a.unit} is retired`, 'bad');
       inp.value = a.unit; q = ''; rememberUnit(a.unit); inp.dispatchEvent(new Event('input')); paint(); };
     $$('[data-uc]', host).forEach(b => b.onclick = () => { cat = cat === b.dataset.uc ? '' : b.dataset.uc; paint(); });

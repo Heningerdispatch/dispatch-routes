@@ -51,15 +51,15 @@ function labelHTML(l, s) {
   const logo = new URL('logo.png', location.href).href, head = `<div class="hd"><img src="${logo}" alt="">HENINGER LANDSCAPING</div>`;
   // Square-ish labels at least 1.6" tall: QR on top, words under it. The logo line and the footer only when there's room.
   if (s.w / s.h < 1.4 && s.h >= 0.9) {
-    const big = s.h >= 2.5, tiny = s.h < 1.6, txtH = (big ? 0.3 : 0) + (big ? 0.42 : tiny ? 0.24 : 0.3) + (tiny ? 0 : 0.18) + (big ? 0.15 : 0) + (tiny ? 0.14 : 0.22), q = Math.min(s.w - 0.3, s.h - txtH);
+    const big = s.h >= 2.5, tiny = s.h < 1.6, txtH = (big ? 0.55 : 0) + (big ? 0.42 : tiny ? 0.24 : 0.3) + (tiny ? 0 : 0.2) + (tiny ? 0.14 : 0.22), q = Math.min(s.w - 0.3, s.h - txtH);
     return `<div class="sq" ${tiny ? 'style="padding:0.06in 0.06in 0.04in"' : ''}>${big ? head : ''}<div class="qr" style="width:${q}in;height:${q}in">${qrSvg(l.link)}</div>
-      <div class="big" style="font-size:${tiny ? Math.min(13, fit(l.big, s.w - 0.15, 13)) : fit(l.big, s.w - 0.3, big ? 26 : 18)}pt;${tiny ? 'max-height:1.1em' : ''}">${esc(l.big)}</div>${tiny ? '' : `<div class="sub">${esc(l.sub || '')}</div>`}${big ? `<div class="ft">${esc(l.foot || '')}</div>` : ''}</div>`;
+      <div class="big" style="font-size:${tiny ? Math.min(13, fit(l.big, s.w - 0.15, 13)) : fit(l.big, s.w - 0.3, big ? 26 : 18)}pt;${tiny ? 'max-height:1.1em' : ''}">${esc(l.big)}</div>${tiny ? '' : `<div class="sub">${esc(l.sub || '')}</div>`}</div>`;
   }
   // Everything else: QR on the left, words on the right.
   const q = Math.min(s.h - (s.h >= 1.3 ? 0.24 : 0.12), s.w * 0.45), tw = s.w - q - 0.35, small = s.h < 1.3;
   return `<div class="wd"><div class="qr" style="width:${q}in;height:${q}in;flex:none">${qrSvg(l.link)}</div><div class="tx">
     ${!small && tw >= 1.9 ? head : ''}<div class="big" style="font-size:${fit(l.big, tw, small ? 20 : 26)}pt">${esc(l.big)}</div>
-    <div class="sub">${esc(l.sub || '')}</div>${s.h >= 1.6 && tw >= 1.6 ? `<div class="ft">${esc(l.foot || '')}</div>` : ''}</div></div>`;
+    <div class="sub">${esc(l.sub || '')}</div></div></div>`;
 }
 
 // labels: [{ link, big, sub, foot }]. start: first empty spot on a part-used sheet (1 = top left, across then down). test: outlines only, for plain paper.
@@ -76,9 +76,9 @@ export function printLabels(labels, { sheet, start = 1, nudge = {}, test = false
     .page{position:relative;width:8.5in;height:11in;overflow:hidden;break-after:page}.page:last-child{break-after:auto}
     .lab{position:absolute;overflow:hidden;border-radius:0.1in}.lab.t{border:1px dashed #444;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:28pt}.lab.t span{font-size:11pt;color:#555}
     .sq{height:100%;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:0.14in 0.15in 0.08in;text-align:center}
-    .hd{display:flex;align-items:center;gap:0.06in;font-size:7.5pt;font-weight:700;letter-spacing:.06em;color:#20412a;white-space:nowrap}.hd img{height:0.24in}
+    .hd{display:flex;align-items:center;gap:0.08in;font-size:10.5pt;font-weight:800;letter-spacing:.05em;color:#20412a;white-space:nowrap}.hd img{height:0.46in}.wd .hd{font-size:8.5pt}.wd .hd img{height:0.34in}
     .sq .qr{margin:0.05in 0 0.02in}.qr svg{display:block;width:100%;height:100%}
-    .big{font-size:26pt;font-weight:800;line-height:1.05;letter-spacing:.01em;max-height:2.2em;overflow:hidden;overflow-wrap:anywhere}.sq>*{flex-shrink:0}.sub{font-size:8.5pt;line-height:1.15;max-height:2.3em;overflow:hidden;margin-top:0.03in}.ft{font-size:6.5pt;color:#333;margin-top:auto}
+    .big{font-size:26pt;font-weight:800;line-height:1.05;letter-spacing:.01em;max-height:2.2em;overflow:hidden;overflow-wrap:anywhere}.sq>*{flex-shrink:0}.sub{font-size:9.5pt;line-height:1.15;max-height:2.3em;overflow:hidden;margin-top:0.04in}.ft{font-size:6.5pt;color:#333;margin-top:auto}
     .wd{height:100%;display:flex;align-items:center;gap:0.1in;padding:0.06in 0.12in}.wd .tx{min-width:0;display:flex;flex-direction:column;justify-content:center;height:100%}.wd .hd{margin-bottom:0.03in}.wd .ft{margin-top:0.04in}
     .tip{font:12px system-ui;padding:8px 12px;background:#fff3cd;border-bottom:1px solid #e0c36a}@media print{.tip{display:none}}
   </style></head><body><div class="tip">${test ? 'Line-up test: print on <b>plain paper</b>, hold it over a label sheet against a window and check the boxes sit on the labels.' : 'Print at <b>Actual size / 100%</b> (not “Fit to page”). On the Brother, pick paper type <b>Labels</b>.'}</div>${body}
