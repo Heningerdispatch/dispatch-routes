@@ -1,6 +1,6 @@
 // HL Office → Dispatch & Jobs → 🎁 Gift run: see, edit and turn on/off the Christmas gift routes.
 // Stored in meta/giftrun only. It never touches dispatch, routes, visits, field tickets or billing.
-import { $, $$, esc, toast, errText, twoTap } from './common.js';
+import { $, $$, esc, toast, errText, twoTap, docWin } from './common.js';
 import { GIFT_END, GIFT_DEFAULT, GIFT_SHOP, giftBestOrder, giftInsert, giftEst, giftBoxes } from './giftdata.js';
 
 let CX = null, DOC = null, OPEN = null, DONE = {};
@@ -13,6 +13,24 @@ const doneMap = rid => Object.fromEntries(Object.entries(DONE).filter(([k, v]) =
 const tm = t => new Date(t).toLocaleString('en-CA', { timeZone: 'America/Regina', weekday: 'short', hour: 'numeric', minute: '2-digit' });
 const hm = m => `${Math.floor(m / 60)} hr${m % 60 ? ' ' + (m % 60) + ' min' : ''}`;
 
+// Archived (after Christmas): crews and the dashboard don't see it; it moves to Reports Centre with a printable delivery report.
+export const giftArchived = () => !!(DOC && DOC.archived);
+export const giftYear = () => new Date((DOC && DOC.archivedAt) || Date.now()).getFullYear();
+function giftReport() {
+  const doc = cur(), ppl = (CX.people() || []), pn = id => (ppl.find(p => p.id === id) || {}).name || id || '';
+  const w = docWin('Gift run report'); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const logo = new URL('logo.png', location.href).href, when = t => new Date(t).toLocaleString('en-CA', { timeZone: 'America/Regina', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+  const all = (doc.routes || []).flatMap(r => (r.stops || []).map(s => ({ r, s, d: doneMap(r.id)[s.id] })));
+  const nD = all.filter(x => x.d).length, boxes = all.reduce((a, x) => a + (+x.s.b || 1), 0);
+  w.document.open(); w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>Christmas gift run ${giftYear()}</title><style>
+    @page { size: letter portrait; margin: 0.5in } body { font: 11px/1.4 "Segoe UI", Arial, sans-serif; color: #1a1a1a; margin: 0 } * { -webkit-print-color-adjust: exact; print-color-adjust: exact }
+    header { display: flex; align-items: center; gap: 14px; border-bottom: 2.5px solid #1f3b2d; padding-bottom: 8px; margin-bottom: 10px } header img { height: 46px } h1 { font-size: 18px; margin: 0 } h2 { font-size: 13px; margin: 14px 0 4px; color: #1f3b2d }
+    table { width: 100%; border-collapse: collapse } th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid #ddd; vertical-align: top } th { font-size: 10px; text-transform: uppercase; color: #555 } .no { color: #b42318; font-weight: 700 } .ok { color: #1e7b45; font-weight: 700 }
+  </style></head><body><header><img src="${logo}" alt=""><div><h1>Christmas gift run ${giftYear()}</h1><div>Heninger Landscaping · ${all.length} stops · ${boxes} boxes · ${nD} delivered${all.length - nD ? ` · <span class="no">${all.length - nD} not ticked</span>` : ''}</div></div></header>
+  ${(doc.routes || []).map(r => `<h2>${esc(r.name)}${(r.crew || []).length ? ' · driven by ' + esc(r.crew.map(pn).join(', ')) : ''}</h2><table><thead><tr><th>#</th><th>Customer</th><th>Address</th><th>For</th><th>Boxes</th><th>Delivered</th></tr></thead><tbody>
+    ${(r.stops || []).map((s, i) => { const d = doneMap(r.id)[s.id]; return `<tr><td>${i + 1}</td><td><b>${esc(s.n)}</b>${s.note ? `<div>${esc(s.note)}</div>` : ''}</td><td>${esc(s.a)}</td><td>${esc((s.r || []).join(', '))}</td><td>${+s.b || 1}</td><td>${d ? `<span class="ok">✓</span> ${esc(when(d.at))}${d.by ? ' · ' + esc(pn(d.by)) : ''}` : '<span class="no">Not ticked</span>'}</td></tr>`; }).join('')}</tbody></table>`).join('')}
+  <script>window.onload=()=>setTimeout(()=>print(),300)<\/script></body></html>`); w.document.close();
+}
 export function startGift(ctx) {
   CX = ctx;
   const u1 = ctx.backend.watch('meta/giftrun', d => { DOC = d || null; if (['gift', 'dash'].includes(CX.view())) CX.draw(); }, () => {});
@@ -36,7 +54,8 @@ function legs(stops) {
 export function giftTab(el) {
   const doc = cur(), R = doc.routes || [], ppl = (CX.people() || []).filter(p => p.active !== false);
   const pn = id => (ppl.find(p => p.id === id) || {}).name || id;
-  el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
+  el.innerHTML = `${giftArchived() ? `<div class="banner" style="margin-bottom:10px">📦 <b>Archived</b> on ${esc(new Date(DOC.archivedAt).toLocaleDateString('en-CA', { month: 'long', day: 'numeric', year: 'numeric' }))}. Crews and the dashboard don’t see it. It’s kept here in Reports Centre for next year.
+      <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm primary" type="button" id="grRep">🖨 Delivery report</button>${isJody() ? '<button class="btn sm" type="button" id="grUn">↩ Bring it back (unarchive)</button>' : ''}</div></div>` : `<div class="row" style="justify-content:flex-end;gap:6px;margin-bottom:6px"><button class="btn sm" type="button" id="grRep">🖨 Delivery report</button>${isJody() ? '<button class="btn sm" type="button" id="grArc">📦 Archive (after Christmas)</button>' : ''}</div>`}<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap">
       <div><h2 style="margin:0">🎁 Christmas gift run</h2><div class="small muted">Starts and ends at the shop. Crews only see routes that are <b>on</b>, and only the ones they’re assigned to (no one assigned = everyone). Nothing here touches dispatch, routes, field tickets or billing.</div></div>
       <div class="row" style="gap:6px"><a class="btn" href="./giftrun.html" target="_blank" rel="noopener">👀 Crew view</a><button class="btn" type="button" id="grAdd">+ Route</button></div></div></div>
     ${R.map((r, ri) => { const e = giftEst(r.stops || []), open = OPEN === r.id || R.length <= 2, dm = doneMap(r.id), dn = (r.stops || []).filter(s => dm[s.id]).length, last = Math.max(0, ...(r.stops || []).map(s => (dm[s.id] || {}).at || 0));
@@ -70,6 +89,9 @@ export function giftTab(el) {
   }
   const ix = v => v.split('.').map(Number);
   const edit = (fn, msg) => { const d = cur(); fn(d); save(d, msg); };
+  { const b = $('#grRep', el); if (b) b.onclick = giftReport; }
+  { const b = $('#grUn', el); if (b) b.onclick = async () => { try { await CX.backend.set('meta/giftrun', { archived: false, updBy: CX.me(), updAt: Date.now() }); toast('Back in Dispatch & Jobs. Switch the routes on when you’re ready.'); } catch (e) { toast(errText(e), 'bad'); } }; }
+  { const b = $('#grArc', el); if (b) twoTap(b, 'Tap again: routes off, moves to Reports', async () => { try { await CX.backend.set('meta/giftrun', { routes: cur().routes.map(r => ({ ...r, on: false })), archived: true, archivedAt: Date.now(), archivedBy: CX.me(), updBy: CX.me(), updAt: Date.now() }); toast('Archived: it’s in Reports Centre now'); } catch (e) { toast(errText(e), 'bad'); } }); }
   $$('[data-gon]', el).forEach(c => c.onchange = () => edit(d => { d.routes[+c.dataset.gon].on = c.checked; }, `${R[+c.dataset.gon].name.split(' · ')[0]} turned ${c.checked ? 'on' : 'off'}`));
   $$('[data-gname]', el).forEach(i => i.onchange = () => { const v = i.value.trim(); if (v) edit(d => { d.routes[+i.dataset.gname].name = v; }); });
   $$('[data-gup],[data-gdn]', el).forEach(b => b.onclick = () => { const up = !!b.dataset.gup, [ri, i] = ix(b.dataset.gup || b.dataset.gdn), j = up ? i - 1 : i + 1;

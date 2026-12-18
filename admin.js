@@ -50,7 +50,7 @@ import { initEstimates } from './estimates.js';
 import { initWorkflow, workflowHTML, wireWorkflow } from './workflow.js';
 import { startProjects, projectsTab, createProject, projectFromJob, openProjectId } from './projects.js';
 const goProject = id => { openProjectId(id); S.tab = 'proj'; window.scrollTo(0, 0); drawNow(); };
-import { startGift, giftTab, giftDashHTML } from './giftadmin.js';
+import { startGift, giftTab, giftDashHTML, giftArchived, giftYear } from './giftadmin.js';
 import { startOfficeDaily, dailyDashHTML, dailyTab, wireDailyDash } from './dailytask.js';
 import { GIFT_END, giftBestOrder } from './giftdata.js';
 const wireGiftDash = p => { const b = $('#gdGo', p); if (b) b.onclick = () => { S.tab = 'gift'; window.scrollTo(0, 0); drawNow(); }; wireDailyDash(p); };
@@ -292,7 +292,7 @@ const tabList = () => TABS.filter(([k]) => modOk(TAB_MOD[k]));
 // 'time:<view>' is a Time clock page; 'rep:<group>' is the Reports page showing just that group's reports.
 const NAV = [
   { k: 'my', icon: '🏠', label: 'My day', tabs: [['my', 'My day'], ['cal', 'Calendar'], ['msgs', 'Messages']] },
-  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', tabs: [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['daily', '🗓️ Daily tasks'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END ? [['gift', '🎁 Gift run']] : [])] },
+  { k: 'snow', icon: '🗺️', label: 'Dispatch & Jobs', get tabs() { return [['dash', 'Live dashboard'], ['events', 'Dispatch'], ['routes', 'Routes'], ['sites', 'Addresses'], ['daily', '🗓️ Daily tasks'], ['wx', 'Weather history'], ['rep:Snow & sites', 'Reports'], ...(Date.now() < GIFT_END && !giftArchived() ? [['gift', '🎁 Gift run']] : [])]; } },
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'proj', icon: '🏗️', label: 'Project Management', tabs: [['proj', 'Projects']] },
@@ -300,7 +300,7 @@ const NAV = [
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
   { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
-  { k: 'reports', icon: '📈', label: 'Reports Centre', tabs: [['reports', 'Reports Centre'], ['emprep', 'Employee list']] },
+  { k: 'reports', icon: '📈', label: 'Reports Centre', get tabs() { return [['reports', 'Reports Centre'], ['emprep', 'Employee list'], ...(giftArchived() ? [['gift', `🎁 Gift run ${giftYear()} (archived)`]] : [])]; } },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
 const baseTab = t => t.startsWith('time') ? 'time' : t.startsWith('rep:') ? 'reports' : t;
