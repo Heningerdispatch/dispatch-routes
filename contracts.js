@@ -82,6 +82,11 @@ export function clientNames() { const set = new Map();
   return [...set.values()].sort((a, b) => a.localeCompare(b)); }
 export const clientSites = cl => Object.values(CX.sites()).filter(st => st.archived !== true && lc(st.owner) === lc(cl)).sort((a, b) => a.name.localeCompare(b.name));
 const codePrefix = cl => (String(cl || '').toUpperCase().replace(/[^A-Z]/g, '') + 'XXX').slice(0, 3);
+// A customer's sites: ones they own (a close name counts: "Avenue" finds "Avenue Living") and ones on their contracts.
+const nearName = (a, b) => { a = lc(a).replace(/[^a-z0-9 ]/g, '').trim(); b = lc(b).replace(/[^a-z0-9 ]/g, '').trim(); return !!a && !!b && (a === b || a.startsWith(b + ' ') || b.startsWith(a + ' ')); };
+export function clientSitesNear(cl) { if (!cl) return [];
+  const cids = new Set(C.list.filter(c => nearName(c.customer, cl)).flatMap(c => c.siteIds || []));
+  return Object.values(CX.sites()).filter(st => st.archived !== true && st.active !== false && (nearName(st.owner, cl) || cids.has(st.id))).sort((a, b) => a.name.localeCompare(b.name)); }
 export function nextJobCode(cl) {
   const p = codePrefix(cl), used = [...Object.values(CX.sites()).map(st => st.jobCode), ...O.list.map(o => o.jobCode)].map(c => String(c || '').toUpperCase()).filter(c => c.startsWith(p + '-')).map(c => +c.slice(4) || 0);
   return p + '-' + String((used.length ? Math.max(...used) : 0) + 1).padStart(4, '0');
@@ -864,7 +869,7 @@ async function importTracker(file) {
 }
 
 // For customer profiles (clients.js)
-export const CI = { poNeed: () => null, contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES, SEASONS, seasonOf: c => seasonOf(c), openDoc: (f, b) => openDoc(f, b),
+export const CI = { goEst: () => { C.view = 'est'; CX.draw(); }, poNeed: () => null, contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES, SEASONS, seasonOf: c => seasonOf(c), openDoc: (f, b) => openDoc(f, b),
   openContract: id => { const c = C.list.find(x => x.id === id); if (c) editContract(c); }, openJob: id => { const o = O.list.find(x => x.id === id); if (o) editOneOff(o); } };
 
 export async function openDoc(f, btn) { if (!f) return; if (btn) btn.disabled = true; try { const u = await fileURL(CX.backend, f.id); openFile(u, f.name || 'File'); } catch (e) { toast(errText(e), 'bad'); } if (btn) btn.disabled = false; }

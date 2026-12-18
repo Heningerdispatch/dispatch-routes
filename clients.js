@@ -4,6 +4,7 @@
 // A customer is matched by name to the sites' owner, the contracts' customer and the jobs' client.
 import { $, $$, esc, day, toast, errText, twoTap, slug } from './common.js';
 import { CI, clientNames, clientSites } from './contracts.js';
+import { estimatesFor, openEstimate, estFlags } from './estimates.js';
 
 const K = { list: [], q: '', open: null, filt: '' };
 let CX = null;
@@ -89,6 +90,10 @@ function profile(el, name) {
       return `<tr><td><button type="button" class="link" data-cc="${esc(c.id)}" style="padding-left:0;text-align:left">${esc(c.name)}</button>${c.po ? `<div class="small muted">PO ${esc(c.po)}</div>` : ''}</td><td class="small">${esc(CI.TYPES[c.type] || c.type || '')}</td><td>${esc(c.jobCode || '—')}</td>
       <td class="small">${esc(CI.SEASONS[se])}${w ? `<div>${se === 'year' ? '' : '❄️ '}${esc(c.start || '?')} to ${esc(c.end || '?')}</div>` : ''}${sm ? `<div>☀️ ${esc(c.sStart || '?')} to ${esc(c.sEnd || '?')}</div>` : ''}</td>
       <td>${(c.docs || []).map((f, i) => `<button type="button" class="btn sm" data-cdoc="${esc(c.id)}|${i}">📄 ${esc(f.name)}</button>`).join(' ') || '<span class="small muted">None yet</span>'}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="muted">No contracts.</p>'}</div>
+    ${(() => { const es = estimatesFor(name); if (!es.length) return ''; const m = v => '$' + Math.round(+v || 0).toLocaleString();
+      return `<div class="card"><h3 style="margin-top:0">📐 Estimates</h3><div class="tscroll"><table class="t"><tbody>${es.map(e => { const f = estFlags(e);
+        return `<tr><td><button type="button" class="link" data-cest="${esc(e.id)}" style="padding-left:0;text-align:left"><b>${esc(e.no)}</b></button> ${esc(e.title || '')}<div class="small muted">${esc(e.addr || '')}</div></td><td class="n">${m(e.price)}</td>
+          <td><span class="tag ${{ Draft: '', Sent: 'amber', Won: 'green', Lost: 'red' }[e.status] || ''}" style="margin-left:0">${esc(e.status)}</span>${f.exp ? ' <span class="tag red">Expired</span>' : f.fu ? ' <span class="tag amber">📞 Follow up</span>' : ''}${e.status === 'Lost' && e.lost ? `<div class="small muted">${esc(e.lost.why || '')}${e.lost.note ? ': ' + esc(e.lost.note) : ''}</div>` : ''}</td></tr>`; }).join('')}</tbody></table></div></div>`; })()}
     <div class="card"><h3 style="margin-top:0">🧾 Quotes</h3>${quotes.length ? `<table class="t"><tbody>${quotes.map(jobRow).join('')}</tbody></table>` : '<p class="muted">No open quotes.</p>'}</div>
     <div class="card"><h3 style="margin-top:0">🛠 Jobs</h3>${work.length ? `<div class="tscroll"><table class="t"><thead><tr><th>Job</th><th>Type</th><th>Job code</th><th>Status</th><th>Created</th></tr></thead><tbody>${work.map(jobRow).join('')}</tbody></table></div>` : '<p class="muted">No jobs.</p>'}</div>
     <div class="card"><h3 style="margin-top:0">📝 Notes</h3><textarea id="cuNotes" rows="3" placeholder="Billing preferences, gate codes, how they like to be contacted…">${esc(g.rec.notes || '')}</textarea><div class="small muted" id="cuNs"></div></div>`;
@@ -97,6 +102,7 @@ function profile(el, name) {
   $('#cuAddC', el).onclick = () => editCon(name, null, redo);
   $$('[data-ce]', el).forEach(b => b.onclick = () => editCon(name, cons.find(c => c.id === b.dataset.ce), redo));
   $$('[data-cj]', el).forEach(b => b.onclick = () => CI.openJob(b.dataset.cj));
+  $$('[data-cest]', el).forEach(b => b.onclick = () => { openEstimate(b.dataset.cest); CI.goEst(); });
   $$('[data-cc]', el).forEach(b => b.onclick = () => CI.openContract(b.dataset.cc));
   $$('[data-cdoc]', el).forEach(b => b.onclick = () => { const [id, i] = b.dataset.cdoc.split('|'), c = g.contracts.find(x => x.id === id); CI.openDoc(c && (c.docs || [])[+i], b); });
   $('#cuPo', el).onchange = async e => { const on = e.target.checked; $('#cuPoN', el).hidden = !on; try { await save(name, { poReq: on }); toast(on ? `${name}: PO # needed on every invoice` : 'PO reminder off'); redo(); } catch (er) { toast(errText(er), 'bad'); } };

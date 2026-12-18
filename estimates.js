@@ -13,9 +13,9 @@
 //                       rates (snapshot when sent), job, by, at, log }
 //   item = { id, desc, qty, unit, take, asm, lab, eq, mat, sub, wt, note }   (lab/eq/mat/sub are per unit, copied from the assembly so later
 //          changes to the library don't change an old estimate; the rates are live until the quote is sent, then frozen)
-import { $, $$, esc, toast, errText, twoTap } from './common.js';
+import { $, $$, esc, toast, errText, twoTap, slug } from './common.js';
 import { dupHints } from './dupcheck.js';
-import { clientNames } from './contracts.js';
+import { clientNames, clientSitesNear, nextJobCode } from './contracts.js';
 import { putFile, fileURL } from './filestore.js';
 import { header, printDoc } from './printkit.js';
 
@@ -80,6 +80,10 @@ DEF.asm = [
   A('junk', 'Junk clean-up: load, haul and dump (per load)', 'load', 'Brush & junk clean-up', [['lab', 2], ['op', 1]], [['tan', 1.5]], [['dump', 3]]),
 ];
 
+// The customer page lists their estimates (open, won and lost) and opens one here.
+export const estimatesFor = name => { const n = String(name || '').trim().toLowerCase(); return E.list.filter(e => String(e.client || '').trim().toLowerCase() === n); };
+export const openEstimate = id => { E.sel = id; };
+export const estFlags = e => ({ fu: needFU(e), exp: expired(e) });
 export function initEstimates(ctx) {
   X = ctx;
   ctx.unsubs.push(ctx.backend.watch('estimates/_settings', d => { E.cfg = d; if (ctx.view() === 'est') ctx.draw(); }, () => {}));
@@ -113,43 +117,55 @@ export function estTotals(est) {
 export function estView(el) {
   if (E.sel) { const est = E.cur && E.cur.id === E.sel && E.dirty ? E.cur : E.list.find(e => e.id === E.sel); if (est) { E.cur = est; return estEditor(el, est); } E.sel = null; }
   const c = cfg(), w = E.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const L = E.list.filter(e => (E.f === 'all' || (E.f === 'open' ? ['Draft', 'Sent'].includes(e.status) : e.status === E.f)) && (!w.length || w.every(x => [e.no, e.title, e.client, e.addr, e.jobCode].join(' ').toLowerCase().includes(x))));
+  const L = E.list.filter(e => (E.f === 'all' || (E.f === 'open' ? ['Draft', 'Sent'].includes(e.status) : E.f === 'fu' ? needFU(e) : e.status === E.f)) && (!w.length || w.every(x => [e.no, e.title, e.client, e.addr, e.jobCode].join(' ').toLowerCase().includes(x))));
   const won = E.list.filter(e => e.status === 'Won'), lost = E.list.filter(e => e.status === 'Lost'), sent = E.list.filter(e => e.status === 'Sent');
   const sum = l => l.reduce((a, e) => a + (e.price || 0), 0);
   el.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Estimates</h2><div class="row" style="gap:6px"><button class="btn" type="button" id="esRates">⚙️ Rates & assemblies</button><button class="btn primary" type="button" id="esNew">+ New estimate</button></div></div>
     <p class="small muted">Landscape construction estimates: measure it (type it, trace it on the satellite map, or measure the PDF plans), build the price from labour, equipment, materials and markup, print the quote, and turn it into a job when it’s won.</p>
     ${!(E.cfg && E.cfg.saved) ? '<div class="banner warn"><b>The rates are samples.</b> Open ⚙️ Rates & assemblies and put in your labour rates, your Alberta guide equipment rates, your material costs and your markups before sending a real quote.</div>' : ''}
     <div class="sdtiles" style="margin:8px 0"><div class="sdtile amber"><b>${sent.length}</b><span>Out with customers · ${money(sum(sent))}</span></div><div class="sdtile green"><b>${won.length}</b><span>Won · ${money(sum(won))}</span></div><div class="sdtile"><b>${won.length + lost.length ? Math.round(won.length / (won.length + lost.length) * 100) + '%' : '–'}</b><span>Win rate (won ÷ won + lost)</span></div><div class="sdtile blue"><b>${E.list.filter(e => e.status === 'Draft').length}</b><span>Drafts</span></div></div>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${[['open', 'Open'], ...EST_ST.map(s => [s, s]), ['all', 'All']].map(([k, l]) => `<button class="btn sm ${E.f === k ? 'primary' : ''}" type="button" data-esf="${k}">${l}</button>`).join('')}<input id="esQ" type="search" placeholder="Search number, customer, site" value="${esc(E.q)}" style="flex:1 1 200px;width:auto"></div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${[['open', 'Open'], ...(E.list.some(needFU) ? [['fu', `📞 Follow up (${E.list.filter(needFU).length})`]] : []), ...EST_ST.map(s => [s, s]), ['all', 'All']].map(([k, l]) => `<button class="btn sm ${E.f === k ? 'primary' : ''}" type="button" data-esf="${k}">${l}</button>`).join('')}<input id="esQ" type="search" placeholder="Search number, customer, site" value="${esc(E.q)}" style="flex:1 1 200px;width:auto"></div>
     <div class="tscroll"><table class="t"><thead><tr><th>Estimate</th><th>Customer / site</th><th>Date</th><th class="n">Price before GST</th><th>Status</th></tr></thead><tbody>
     ${L.map(e => `<tr><td><button class="link" type="button" data-eso="${e.id}"><b>${esc(e.no)}</b></button><div class="small">${esc(e.title || '')}</div></td><td>${esc(e.client || '')}<div class="small muted">${esc(e.addr || '')}${e.jobCode ? ' · ' + esc(e.jobCode) : ''}</div></td>
-      <td class="small">${esc(dLong(e.date))}${e.status === 'Sent' && e.valid && addD(e.date, e.valid) < today() ? '<div style="color:#9a4a00">Past its valid date</div>' : ''}</td><td class="n"><b>${money(e.price || 0)}</b></td><td><span class="tag ${{ Draft: '', Sent: 'amber', Won: 'green', Lost: 'red' }[e.status] || ''}">${esc(e.status)}</span></td></tr>`).join('') || '<tr><td colspan="5" class="muted">No estimates here yet.</td></tr>'}</tbody></table></div>`;
+      <td class="small">${esc(dLong(e.date))}${expired(e) ? '<div><span class="tag red" style="margin-left:0">Expired</span></div>' : needFU(e) ? '<div><span class="tag amber" style="margin-left:0">📞 Follow up</span></div>' : ''}</td><td class="n"><b>${money(e.price || 0)}</b></td><td><span class="tag ${{ Draft: '', Sent: 'amber', Won: 'green', Lost: 'red' }[e.status] || ''}">${esc(e.status)}</span>${e.status === 'Lost' && e.lost && e.lost.why ? `<div class="small muted">${esc(e.lost.why)}</div>` : ''}${!e.siteId && e.status !== 'Lost' ? '<div class="small muted">New address</div>' : ''}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">No estimates here yet.</td></tr>'}</tbody></table></div>`;
   $('#esNew', el).onclick = () => newEst();
   $('#esRates', el).onclick = () => ratesView(el);
   $$('[data-esf]', el).forEach(b => b.onclick = () => { E.f = b.dataset.esf; X.draw(); });
   $$('[data-eso]', el).forEach(b => b.onclick = () => { E.sel = b.dataset.eso; X.draw(); });
   let t; $('#esQ', el).oninput = e => { clearTimeout(t); t = setTimeout(() => { E.q = e.target.value; X.draw(); const i = $('#esQ'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 300); };
 }
+// 📞 Follow up: a quote sent 7+ days ago (or 7+ days since the last follow-up) with no answer. Expired: past its valid date.
+const needFU = e => e.status === 'Sent' && Date.now() - (e.fuAt || e.sentAt || new Date((e.date || today()) + 'T12:00').getTime()) >= 7 * 864e5;
+const expired = e => e.status === 'Sent' && e.valid && addD(e.date, e.valid) < today();
 const addD = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + +n); return d.toISOString().slice(0, 10); };
 
 function newEst() {
   const sites = Object.values(X.sites() || {}).filter(s => !s.archived).sort((a, b) => a.name.localeCompare(b.name));
   X.dialog('New estimate', `<label class="f" for="enT">What’s the job</label><input id="enT" placeholder="e.g. Backyard patio, sod and planting">
-    <label class="f" for="enS">HL site (if it’s an existing customer site)</label><select id="enS"><option value="">– new or not in the Address Book –</option>${sites.map(s => `<option value="${s.id}">${esc(s.name)}${s.jobCode ? ' · ' + esc(s.jobCode) : ''}</option>`).join('')}</select>
-    <div class="two"><div><label class="f" for="enC">Customer</label><input id="enC" list="enCL"><datalist id="enCL">${[...new Set(sites.map(s => s.owner).filter(Boolean))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</datalist></div><div><label class="f" for="enA">Site address</label><input id="enA" placeholder="e.g. 123 Main St SW, Calgary"></div></div>`,
+    <label class="f" for="enC">Customer <span class="small muted">· start typing; pick an existing one when it shows</span></label><input id="enC" list="enCL" autocomplete="off"><datalist id="enCL">${[...new Set([...clientNames(), ...E.list.map(e => e.client)].filter(Boolean))].sort().map(c => `<option>${esc(c)}</option>`).join('')}</datalist>
+    <label class="f" for="enS">Address</label><select id="enS"></select><div class="small muted" id="enSH"></div>
+    <div id="enNewA"><label class="f" for="enA">New site address</label><input id="enA" placeholder="e.g. 123 Main St SW, Calgary"><div class="small muted">It goes into the Address Book, with its own job code, when the quote is won.</div></div>`,
     [{ label: 'Cancel' }, { label: 'Create', cls: 'primary', run: async d => {
       const title = $('#enT').value.trim(); if (!title) return toast('Say what the job is', 'bad');
       const m = dupChk(); if (m && m.exact) $('#enC').value = m.name;   // same customer, typed a little differently: use the one we have
       else if (m && !dupOk) { dupOk = true; return toast(`The customer looks a lot like ${m.name}. Tap “Use ${m.name}”, or Create again if it really is new.`, 'bad'); }
-      const st = (X.sites() || {})[$('#enS').value], c = cfg(), seq = (+c.seq || 0) + 1, yy = String(new Date().getFullYear()).slice(2);
+      const st = (X.sites() || {})[$('#enS').value], c = cfg();
+      if (!st && !$('#enA').value.trim()) return toast('Pick the address, or type the new site address', 'bad'); const seq = (+c.seq || 0) + 1, yy = String(new Date().getFullYear()).slice(2);
       const est = { no: `EST-${yy}${String(seq).padStart(4, '0')}`, title, client: $('#enC').value.trim() || (st && st.owner) || '', siteId: st ? st.id : '', addr: $('#enA').value.trim() || (st && ((st.addresses || [])[0] || st.address)) || '', jobCode: st ? st.jobCode || '' : '',
         status: 'Draft', date: today(), valid: 30, layout: 'lines', cont: 0, sections: [{ id: nid(), name: 'Site prep', wt: 'Site prep & demolition', items: [] }], takeoffs: [], plans: [], incl: c.incl, excl: c.excl, terms: c.terms, notes: '', price: 0, by: X.me(), at: Date.now(), log: [{ at: Date.now(), by: X.me(), t: 'Created' }] };
       try { const id = X.backend.newId('estimates'); await X.backend.set('estimates/' + id, est); await saveCfg({ seq }); E.list = [{ id, ...est }, ...E.list]; E.sel = id; d.close(); X.draw(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   let dupOk = false; const names = () => [...clientNames(), ...E.list.map(e => e.client)];
-  const dupChk = dupHints($('#enC'), names, n => { $('#enC').value = n; dupOk = false; }, { quietExact: true });
+  const dupChk = dupHints($('#enC'), names, n => { $('#enC').value = n; dupOk = false; fillA(); }, { quietExact: true });
   $('#enC').addEventListener('input', () => { dupOk = false; });
-  $('#enS').onchange = () => { const st = (X.sites() || {})[$('#enS').value]; if (st) { if (!$('#enC').value) $('#enC').value = st.owner || ''; if (!$('#enA').value) $('#enA').value = (st.addresses || [])[0] || st.address || ''; } };
+  // Customer → their Address Book sites (close names and contract sites count) → or a new address.
+  const addrOf = st => (st.addresses || [])[0] || st.address || '';
+  const fillA = () => { const cl = $('#enC').value.trim(), L = clientSitesNear(cl), keep = $('#enS').value;
+    $('#enS').innerHTML = `${L.length ? `<optgroup label="${esc(cl)}’s sites">${L.map(st => `<option value="${esc(st.id)}">${esc(st.name)}${addrOf(st) && addrOf(st) !== st.name ? ' · ' + esc(addrOf(st)) : ''}${st.jobCode ? ' · ' + esc(st.jobCode) : ''}</option>`).join('')}</optgroup>` : ''}<option value="">＋ New address (not in the Address Book yet)</option>`;
+    if (keep && [...$('#enS').options].some(o => o.value === keep)) $('#enS').value = keep; else $('#enS').value = L.length ? L[0].id : '';
+    $('#enSH').textContent = !cl ? 'Type the customer first to see their addresses.' : L.length ? '' : 'No addresses for this customer in the Address Book yet.'; onA(); };
+  const onA = () => { const st = (X.sites() || {})[$('#enS').value]; $('#enNewA').hidden = !!st; if (st) $('#enA').value = ''; };
+  $('#enS').onchange = onA; let ft; $('#enC').addEventListener('input', () => { clearTimeout(ft); ft = setTimeout(fillA, 250); }); $('#enC').addEventListener('change', fillA); fillA();
 }
 
 /* ---------- One estimate ---------- */
@@ -166,10 +182,12 @@ function estEditor(el, est) {
   const tkOpts = sel => `<option value="">–</option>${(est.takeoffs || []).map(t => `<option value="${t.id}" ${sel === t.id ? 'selected' : ''}>${esc(t.name)} · ${num(t.val)} ${esc(t.unit)}</option>`).join('')}`;
   el.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><button class="btn sm" type="button" id="eeBack">‹ Estimates</button>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="eeMap">🛰 Trace on map</button><button class="btn sm" type="button" id="eePdf">📐 Measure plans</button><button class="btn sm" type="button" id="eePrint">🖨 Quote</button><button class="btn sm" type="button" id="eeInt">🖨 Estimate sheet (internal)</button>
-        ${est.status === 'Draft' ? '<button class="btn sm primary" type="button" id="eeSent">Mark sent</button>' : ''}${est.status === 'Sent' ? '<button class="btn sm primary" type="button" id="eeWon">✓ Won: make it a job</button><button class="btn sm" type="button" id="eeLost">Lost</button><button class="btn sm" type="button" id="eeRev">Back to draft</button>' : ''}${est.status === 'Lost' ? '<button class="btn sm" type="button" id="eeRev">Back to draft</button>' : ''}<button class="btn sm" type="button" id="eeCopy">Copy</button></div></div>
+        ${est.status === 'Draft' ? '<button class="btn sm primary" type="button" id="eeSent">Mark sent</button>' : ''}${est.status === 'Sent' ? '<button class="btn sm primary" type="button" id="eeWon">✓ Won: make it a job</button><button class="btn sm" type="button" id="eeLost">Lost</button><button class="btn sm" type="button" id="eeFU">📞 Followed up</button><button class="btn sm" type="button" id="eeRev">Back to draft</button>' : ''}${est.status === 'Lost' ? '<button class="btn sm" type="button" id="eeRev">Back to draft</button>' : ''}<button class="btn sm" type="button" id="eeCopy">Copy</button></div></div>
     <h2 style="margin:8px 0 2px">${esc(est.no)} · ${esc(est.title)} <span class="tag ${{ Draft: '', Sent: 'amber', Won: 'green', Lost: 'red' }[est.status]}">${esc(est.status)}</span></h2>
     ${lk ? `<p class="small muted">${est.status === 'Won' && est.job ? 'Won and made into a job. ' : ''}Sent estimates are locked so the quote stays as the customer saw it. ${est.status !== 'Won' ? 'Tap “Back to draft” to change it (the rates then come from today’s rate sheet).' : ''}</p>` : ''}
     <div class="ee-grid"><label>Customer<input data-ef="client" value="${esc(est.client || '')}" ${lk ? 'disabled' : ''}></label><label>Site address<input data-ef="addr" value="${esc(est.addr || '')}" ${lk ? 'disabled' : ''}></label><label>Job code<input data-ef="jobCode" value="${esc(est.jobCode || '')}" ${lk ? 'disabled' : ''}></label>
+      <label>Address Book site<select data-esite ${lk ? 'disabled' : ''}>${(() => { const L = clientSitesNear(est.client), cur = est.siteId && (X.sites() || {})[est.siteId];
+        return `${cur && !L.some(x => x.id === cur.id) ? `<option value="${esc(cur.id)}" selected>${esc(cur.name)}${cur.jobCode ? ' · ' + esc(cur.jobCode) : ''}</option>` : ''}${L.map(st => `<option value="${esc(st.id)}" ${st.id === est.siteId ? 'selected' : ''}>${esc(st.name)}${st.jobCode ? ' · ' + esc(st.jobCode) : ''}</option>`).join('')}<option value="" ${est.siteId ? '' : 'selected'}>＋ New address: added when won</option>`; })()}</select></label>
       <label>Quote date<input type="date" data-ef="date" value="${esc(est.date)}" ${lk ? 'disabled' : ''}></label><label>Valid for (days)<input type="number" data-ef="valid" value="${esc(est.valid || 30)}" ${lk ? 'disabled' : ''}></label>
       <label>Quote shows<select data-ef="layout" ${lk ? 'disabled' : ''}>${Object.entries(LAYOUT).map(([k, l]) => `<option value="${k}" ${est.layout === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label>Contingency %<input type="number" step="0.5" data-ef="cont" value="${esc(est.cont || 0)}" ${lk ? 'disabled' : ''}></label></div></div>
   <div class="sdtiles" style="margin-bottom:10px"><div class="sdtile green"><b>${money(T.price)}</b><span>Price before GST · ${money(T.total)} with GST</span></div><div class="sdtile"><b>${money(T.cost)}</b><span>Our cost${T.cont ? ` (incl. ${money(T.cont)} contingency)` : ''}</span></div><div class="sdtile ${T.margin < .18 ? 'red' : T.margin < .25 ? 'amber' : 'blue'}"><b>${Math.round(T.margin * 100)}%</b><span>Gross margin</span></div><div class="sdtile"><b>${num(T.hrs, 1)} h</b><span>Labour · about ${num(T.hrs / 24, 1)} days for a 3-person crew · ${num(T.eqh, 1)} equipment h</span></div></div>
@@ -201,7 +219,9 @@ function wireEditor(el, est) {
   // Redraw here, not through the app (which waits while a box has focus, and Tab moves focus to the next box).
   const redo = () => { const y = window.scrollY; estView(el); window.scrollTo(0, y); }, lk = locked(est), sec = id => est.sections.find(s => s.id === id), log = t => [...(est.log || []), { at: Date.now(), by: X.me(), t }].slice(-40);
   $('#eeBack', el).onclick = () => { E.sel = null; redo(); };
-  $$('[data-ef]', el).forEach(i => i.onchange = () => { const k = i.dataset.ef, v = ['valid', 'cont'].includes(k) ? +i.value || 0 : i.value; saveEst(est, { [k]: v }); if (['cont', 'layout'].includes(k)) redo(); });
+  { const ss = $('[data-esite]', el); if (ss) ss.onchange = () => { const st = (X.sites() || {})[ss.value];
+    saveEst(est, st ? { siteId: st.id, jobCode: st.jobCode || '', addr: (st.addresses || [])[0] || st.address || est.addr || '', client: est.client || st.owner || '' } : { siteId: '', jobCode: '' }); redo(); }; }
+  $$('[data-ef]', el).forEach(i => i.onchange = () => { const k = i.dataset.ef, v = ['valid', 'cont'].includes(k) ? +i.value || 0 : i.value; saveEst(est, { [k]: v }); if (['cont', 'layout', 'client'].includes(k)) redo(); });
   $$('[data-sn]', el).forEach(i => i.onchange = () => { sec(i.dataset.sn).name = i.value.trim() || 'Section'; saveEst(est, {}); });
   $$('[data-sw]', el).forEach(i => i.onchange = () => { sec(i.dataset.sw).wt = i.value; saveEst(est, {}, true); redo(); });
   $$('[data-so]', el).forEach(i => i.onchange = () => { sec(i.dataset.so).opt = i.checked; saveEst(est, {}, true); redo(); });
@@ -229,6 +249,8 @@ function wireEditor(el, est) {
     [{ label: 'Cancel' }, { label: 'Mark lost', cls: 'primary', run: d => { d.close(); st('Lost', { lost: { why: $('#elW').value, note: $('#elN').value.trim(), at: Date.now() } }); } }]);
   const b3 = $('#eeRev', el); if (b3) b3.onclick = () => st('Draft', { rates: null });
   const b4 = $('#eeWon', el); if (b4) b4.onclick = () => wonToJob(est);
+  const b5 = $('#eeFU', el); if (b5) b5.onclick = () => X.dialog('📞 Followed up', '<label class="f" for="efN">What did they say?</label><input id="efN" placeholder="e.g. Deciding after Christmas; call back Jan 5">',
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: d => { const n = $('#efN').value.trim(); d.close(); saveEst(est, { fuAt: Date.now(), log: [...(est.log || []), { at: Date.now(), by: X.me(), t: 'Followed up' + (n ? ': ' + n : '') }] }, true); toast('Next reminder in 7 days'); redo(); } }]);
   $('#eeCopy', el).onclick = async () => { const c = cfg(), seq = (+c.seq || 0) + 1, yy = String(new Date().getFullYear()).slice(2), { id, ...rest } = est;
     const copy = { ...rest, no: `EST-${yy}${String(seq).padStart(4, '0')}`, title: est.title + ' (copy)', status: 'Draft', date: today(), rates: null, job: null, lost: null, sentAt: null, by: X.me(), at: Date.now(), log: [{ at: Date.now(), by: X.me(), t: 'Copied from ' + est.no }] };
     try { const nid2 = X.backend.newId('estimates'); await X.backend.set('estimates/' + nid2, copy); await saveCfg({ seq }); E.list = [{ id: nid2, ...copy }, ...E.list]; E.sel = nid2; redo(); toast('Copied'); } catch (e) { toast(errText(e), 'bad'); } };
@@ -268,13 +290,31 @@ async function wonToJob(est) {
   X.dialog(`Won: ${est.no}`, `<p>Makes a job in <b>Jobs</b> for ${esc(est.client || 'the customer')} at ${money(T.price)} before GST, with the scope and the estimate’s hours as its budget.</p>
     <label class="f" for="wjT">Job type</label><select id="wjT"><option>Construction</option><option>Landscape Maintenance</option><option>Snow Removal</option></select>
     <label class="f" for="wjR">Billing terms</label><select id="wjR">${['Progress / Milestone', 'On Completion', 'Per Quote', 'Hourly', 'Per Visit', 'Other'].map(x => `<option>${x}</option>`).join('')}</select>
-    ${est.jobCode ? '' : '<p class="small" style="color:#9a4a00">No job code yet: the job goes in as “Quote Sent” until accounting gives it one, then move it to Approved.</p>'}
+    ${(() => { const site = est.siteId && (X.sites() || {})[est.siteId]; if (site) return `<p class="small">📍 Linked to <b>${esc(site.name)}</b>${site.jobCode ? ' · ' + esc(site.jobCode) : ''} in the Address Book.</p>`;
+      const isNewCl = est.client && !clientNames().some(n => n.toLowerCase() === est.client.trim().toLowerCase());
+      return `<div class="qjsec" style="margin-top:6px;border-left:4px solid var(--accent);padding-left:10px"><b>📍 New site for the Address Book</b>${isNewCl ? ` · <span class="tag amber">new customer: ${esc(est.client)} is added to Customers</span>` : ''}
+        <div class="two"><div><label class="f" for="wjSN">Site name</label><input id="wjSN" value="${esc(est.addr || est.title)}"></div><div><label class="f" for="wjSC">Job code <span class="small muted">· next free one</span></label><input id="wjSC" value="${esc(est.client ? nextJobCode(est.client) : '')}" style="text-transform:uppercase;max-width:160px"></div></div>
+        <label class="f" for="wjSA">Address</label><input id="wjSA" value="${esc(est.addr || '')}"><p class="small muted" style="margin:4px 0 0">The job, crew visits and field tickets all link to this site.</p></div>`; })()}
     ${X.canProj && X.canProj() && X.makeProject ? `<div class="qjsec" style="margin-top:10px"><label class="chk" style="font-weight:700"><input type="checkbox" id="wjP" style="width:auto"> 🏗️ Manage as a project</label>
       <p class="small muted" style="margin:2px 0 6px">For bigger jobs: also makes a project in Project Management with a schedule, budget and progress billing, linked to this job. The job is then billed by progress bills in Project Management, not “Ready to invoice” in Jobs. Leave it off for small jobs.</p>
       <div id="wjPBox" hidden><div class="two"><div><label class="f" for="wjS">Start</label><input id="wjS" type="date" value="${today()}"></div><div><label class="f" for="wjF">Finish (planned)</label><input id="wjF" type="date"></div></div>
       <label class="f" for="wjH">Holdback % <span class="small muted">· 0 if none; you can set it later</span></label><input id="wjH" inputmode="decimal" placeholder="Set from your contract" style="max-width:200px"></div></div>` : ''}`,
     [{ label: 'Cancel' }, { label: 'Make the job', cls: 'primary', run: async d => {
-      const job = { name: est.addr ? `${est.client ? est.client + ' – ' : ''}${est.addr}` : est.title, client: est.client || '', jobType: $('#wjT').value, terms: $('#wjR').value, desc: `${est.title} – ${est.no}, ${money(T.price)} before GST\n${scope}`, status: est.jobCode ? 'Approved' : 'Quote Sent',
+      // New address: add the site (and the customer, if new) first, so the job is linked from the start.
+      if (!(est.siteId && (X.sites() || {})[est.siteId])) {
+        if (!est.client) return toast('Put the customer on the estimate first', 'bad');
+        const nm = $('#wjSN').value.trim(), ad = $('#wjSA').value.trim(), code = $('#wjSC').value.trim().toUpperCase();
+        if (!nm || !ad) return toast('Give the new site a name and an address', 'bad');
+        if (!/^[A-Z]{3}-\d{4}$/.test(code)) return toast('Job codes look like ADV-0012: 3 letters, a dash and 4 numbers', 'bad');
+        const taken = Object.values(X.sites() || {}).find(x => String(x.jobCode || '').toUpperCase() === code); if (taken) return toast(`${code} is already ${taken.name}. Use the next number.`, 'bad');
+        let id = slug(nm) || 'site'; while ((X.sites() || {})[id]) id += '-2';
+        const ns = { name: nm, owner: est.client, billTo: '', addresses: [ad], lat: null, lon: null, q: null, pinExact: false, jobCode: code, notes: 'Added from estimate ' + est.no };
+        const ops = [{ op: 'set', path: 'sites/' + id, data: ns }];
+        if (!clientNames().some(n => n.toLowerCase() === est.client.trim().toLowerCase())) ops.push({ op: 'set', path: 'clients/cl-' + (slug(est.client) || id), data: { name: est.client.trim(), contacts: [], props: [], notes: '', at: Date.now(), by: X.me() } });
+        try { await X.backend.batch(ops); (X.sites() || {})[id] = { id, ...ns }; await saveEst(est, { siteId: id, jobCode: code, addr: ad }, true); } catch (e) { return toast(errText(e), 'bad'); }
+      }
+      const site = (X.sites() || {})[est.siteId];
+      const job = { name: site ? site.name : est.addr ? `${est.client ? est.client + ' – ' : ''}${est.addr}` : est.title, client: est.client || '', jobType: $('#wjT').value, terms: $('#wjR').value, desc: `${est.title} – ${est.no}, ${money(T.price)} before GST\n${scope}`, status: est.jobCode ? 'Approved' : 'Quote Sent',
         jobCode: est.jobCode || '', siteId: est.siteId || '', addr: est.addr || '', bill: '', invDate: '', notes: est.notes || '', created: today(), src: 'estimate', est: { id: est.id, no: est.no, price: T.price, cost: T.cost, hrs: Math.round(T.hrs * 10) / 10 },
         by: X.me(), at: Date.now(), log: [{ by: X.me(), at: Date.now(), note: 'From estimate ' + est.no }] };
       const asProj = !!($('#wjP') && $('#wjP').checked), ps = asProj ? $('#wjS').value : '', pf = asProj ? $('#wjF').value : '';
