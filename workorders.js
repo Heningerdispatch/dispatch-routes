@@ -587,7 +587,9 @@ export function openWO(id) {
   $$('[data-pox]', d).forEach(b => twoTap(b, 'Tap again to take it off', async () => { const p = pos.find(x => x.id === b.dataset.pox); if (!p) return;
     try { await CX.backend.update('pos/' + p.id, { woId: null, woNo: null, log: [...(p.log || []), { by: me(), at: Date.now(), what: `Taken off ${w.no}` }] }); await upd(w, {}, `${p.no} (${p.vendor || ''}) taken off this work order`, true); toast(`${p.no} taken off ${w.no}`); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
   if (w.nPhotos) Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))).then(ps => { const el = $('#woPh'); if (!el) return;
-    el.innerHTML = ps.map((p, i) => p && p.img ? `<span class="woph"><img src="${p.img}" alt="Photo ${i + 1}">${canDelAtt() ? `<button type="button" class="btn danger" data-wopx="${i + 1}" aria-label="Delete photo ${i + 1}">🗑 Delete photo</button>` : ''}</span>` : '').join('') || '<span class="small muted">No photos.</span>';
+    el.innerHTML = ps.map((p, i) => p && p.img ? `<span class="woph"><img src="${p.img}" alt="Photo ${i + 1}"><label class="small" style="display:flex;gap:5px;align-items:center;margin:0;font-weight:600"><input type="checkbox" data-wopp="${i + 1}" ${p.noPrint ? '' : 'checked'} style="width:auto;margin:0;min-height:0"> 🖨 On report</label>${canDelAtt() ? `<button type="button" class="btn danger" data-wopx="${i + 1}" aria-label="Delete photo ${i + 1}">🗑 Delete photo</button>` : ''}</span>` : '').join('') || '<span class="small muted">No photos.</span>';
+    // 🖨 On report: untick to leave a photo off the printed work order and repair request (it stays on the work order).
+    $$('[data-wopp]', el).forEach(c => c.onchange = async () => { try { await CX.backend.update(`wophotos/${w.id}~${c.dataset.wopp}`, { noPrint: !c.checked }); toast(c.checked ? 'Photo will print' : 'Photo left off the report'); } catch (e) { c.checked = !c.checked; toast(errText(e), 'bad'); } });
     // Delete a photo (e.g. put on the wrong work order): two taps, then it's gone and the history says so.
     $$('[data-wopx]', el).forEach(b => twoTap(b, 'Tap again to delete', async () => { try { await CX.backend.del(`wophotos/${w.id}~${b.dataset.wopx}`); await upd(w, {}, `Deleted photo ${b.dataset.wopx}`, true); toast('Photo deleted'); openWO(w.id); } catch (e) { toast(errText(e), 'bad'); } }));
   }).catch(() => {});
@@ -718,7 +720,16 @@ export function printSheet(w, blankTpl) {
       + `<div class="ckc">${checklistHTML(blankTpl, null, 3, false)}</div>` + `<h2>Notes</h2><div class="line"></div><div class="line"></div><div class="line"></div>`
       + formTable([['Back in service date', ''], ['Operational status', ''], ['Mechanic', ''], ['Signature', '']]));
   }
-  printWin(w.no, woSheetHTML(w));
+  printWO(w);
+}
+// The printed work order, with the photos ticked "On report" (two across, after the work done).
+async function printWO(w) {
+  const win = docWin(w.no); if (win && w.nPhotos) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
+  const ps = w.nPhotos ? await Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))) : [];
+  const imgs = ps.filter(p => p && p.img && !p.noPrint);
+  const ph = imgs.length ? `<h2>Photos (${imgs.length})</h2><div class="rrph">${imgs.map((p, i) => `<figure><img src="${p.img}" alt="Photo ${i + 1}"><figcaption>Photo ${i + 1}</figcaption></figure>`).join('')}</div>
+    <style>.rrph{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:6px}.rrph figure{margin:0;break-inside:avoid}.rrph img{width:100%;max-height:300px;object-fit:contain;border:1px solid #c9d3cb;border-radius:4px}.rrph figcaption{font-size:10px;color:#555}</style>` : '';
+  printWin(w.no, woSheetHTML(w) + ph, win ? { win } : undefined);
 }
 // One work order on its own page(s): problem, repairs, parts, record of work, checklist (blank boxes if not done yet when blankCk), sign-off.
 export function woSheetHTML(w, blankCk = false) {
@@ -1352,7 +1363,7 @@ export async function printRepairRequest(w) {
   const win = docWin(`${w.no} repair request`); if (win) win.document.write('<p style="font:14px sans-serif;padding:20px">Getting the photos ready…</p>');
   const ps = w.nPhotos ? await Promise.all(Array.from({ length: w.nPhotos }, (_, i) => CX.backend.get(`wophotos/${w.id}~${i + 1}`).catch(() => null))) : [];
   const a = assetById(w.assetId), truck = a && a.cat === 'Trucks', when = new Date(w.at).toLocaleString('en-CA', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' });
-  const imgs = ps.filter(p => p && p.img), mapImg = w.where === 'field' && w.loc ? await staticMap(w.loc).catch(() => '') : '';
+  const imgs = ps.filter(p => p && p.img && !p.noPrint), mapImg = w.where === 'field' && w.loc ? await staticMap(w.loc).catch(() => '') : '';
   const html = head(`Repair request · ${w.no}`, `${w.where === 'field' ? 'Field repair (fix it where it is)' : 'Shop repair (bring it in)'} · attach to work order ${w.no}`)
     + `<div class="sumbar"><div><span>Unit</span><b>${esc(w.unit || '')}</b><div class="muted">${esc(a ? assetLabel(a) : '')}</div></div>
       <div><span>Work order</span><b>${esc(w.no)}</b></div>
