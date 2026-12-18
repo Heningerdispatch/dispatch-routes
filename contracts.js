@@ -322,7 +322,7 @@ function ooRows(L, cl) {
 function ooRowsTidy(L) {
   return L.map(o => { const bt = o.jobType && !OO_TYPES.includes(o.jobType), bterm = !o.terms || !OO_TERMS.includes(o.terms);
     return `<tr class="oorow"><td class="oo-site"><button class="link" data-oo="${esc(o.id)}" type="button"><b>${esc(o.name)}</b></button>
-      <div class="small muted">${[o.client && esc(o.client), o.jobCode ? `<span class="oocode">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode)}</span>` : ''].filter(Boolean).join(' · ')}${!ooAddr(o) ? ' <span class="tag amber" style="margin-left:0">No address</span>' : ''}</div></td>
+      <div class="small muted">${[o.client && esc(o.client) + (CI.poNeed(o.client) ? ' <span class="tag red" title="Needs a PO # on every invoice" style="margin-left:2px">🧾 PO #</span>' : ''), o.jobCode ? `<span class="oocode">${o.siteId ? '🔗 ' : ''}${esc(o.jobCode)}</span>` : ''].filter(Boolean).join(' · ')}${!ooAddr(o) ? ' <span class="tag amber" style="margin-left:0">No address</span>' : ''}</div></td>
     <td class="oo-desc"><div class="oo-type">${o.jobType ? `<span class="${bt ? 'tag amber' : 'ootype'}">${esc(o.jobType)}</span>` : '<span class="tag amber">No job type</span>'} <span class="${bterm ? 'tag amber' : 'ooterm'}">${esc(o.terms || 'No billing terms')}</span></div>
       ${o.proj ? `<div class="oo-corr">🏗️ Project ${esc(o.projNo || '')}: billed by progress bills in Project Management</div>` : ''}${o.parent ? `<div class="oo-corr">🧾 ${o.corr && o.corr.credit ? 'Credit' : 'Correction'} to an invoiced job</div>` : ''}${O.list.some(x => x.parent === o.id) ? `<div class="oo-corr">🧾 Has ${O.list.filter(x => x.parent === o.id).length} correction${O.list.filter(x => x.parent === o.id).length > 1 ? 's' : ''}</div>` : ''}<div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
     <td class="oo-st"><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status" ${o.bill && !jody() ? 'disabled' : ''}>${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}
@@ -408,7 +408,8 @@ function editOneOff(o, want) {
   const s0 = o.siteId && CX.sites()[o.siteId] || (o.jobCode && codeSite(o.jobCode)) || null;
   const client0 = o.client || (s0 && s0.owner) || (String(o.name || '').split(/\s+[–-]\s+/).length > 1 ? String(o.name).split(/\s+[–-]\s+/)[0].trim() : '');
   const NEW = '__new';
-  const d = CX.dialog(isNew ? 'New job' : 'Job', `<label class="f">Client</label><select id="ooCl"><option value="">Pick the client…</option>${clientNames().map(n => `<option ${lc(n) === lc(client0) ? 'selected' : ''}>${esc(n)}</option>`).join('')}${client0 && !clientNames().some(n => lc(n) === lc(client0)) ? `<option selected>${esc(client0)}</option>` : ''}<option value="${NEW}">＋ Add a new client…</option></select>
+  const po0 = client0 && CI.poNeed(client0);   // the customer wants a PO # on every invoice (set on their Customers page)
+  const d = CX.dialog(isNew ? 'New job' : 'Job', `${po0 ? `<div class="banner warn small" style="margin-bottom:8px">🧾 <b>${esc(client0)} needs a PO # on every invoice.</b>${po0.note ? ' ' + esc(po0.note) : ''}</div>` : ''}<label class="f">Client</label><select id="ooCl"><option value="">Pick the client…</option>${clientNames().map(n => `<option ${lc(n) === lc(client0) ? 'selected' : ''}>${esc(n)}</option>`).join('')}${client0 && !clientNames().some(n => lc(n) === lc(client0)) ? `<option selected>${esc(client0)}</option>` : ''}<option value="${NEW}">＋ Add a new client…</option></select>
     <input id="ooClN" placeholder="New client name (e.g. Advent)" style="margin-top:6px" hidden>
     <label class="f">Property / site</label><select id="ooS"></select>
     <div id="ooNewBox" style="border-left:3px solid var(--accent);padding-left:10px;margin-top:6px" hidden><div class="small muted">A new site goes into the Address Book with its own job code.</div>
@@ -833,7 +834,7 @@ async function importTracker(file) {
 }
 
 // For customer profiles (clients.js)
-export const CI = { contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES, SEASONS, seasonOf: c => seasonOf(c), openDoc: (f, b) => openDoc(f, b),
+export const CI = { poNeed: () => null, contracts: () => C.list, jobs: () => O.list, readWorkbook, xDate, TYPES, SEASONS, seasonOf: c => seasonOf(c), openDoc: (f, b) => openDoc(f, b),
   openContract: id => { const c = C.list.find(x => x.id === id); if (c) editContract(c); }, openJob: id => { const o = O.list.find(x => x.id === id); if (o) editOneOff(o); } };
 
 export async function openDoc(f, btn) { if (!f) return; if (btn) btn.disabled = true; try { const u = await fileURL(CX.backend, f.id); openFile(u, f.name || 'File'); } catch (e) { toast(errText(e), 'bad'); } if (btn) btn.disabled = false; }

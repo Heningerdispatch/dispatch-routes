@@ -9,7 +9,9 @@ const K = { list: [], q: '', open: null, filt: '' };
 let CX = null;
 const lc = x => String(x || '').trim().toLowerCase();
 const siteAddr = st => st ? ((st.addresses || [])[0] || st.address || '') : '';
-export function startClients(ctx) { CX = ctx; return ctx.backend.watchList('clients', [], l => { K.list = l; if (ctx.tab() === 'contracts') ctx.draw(); }, () => {}); }
+export function startClients(ctx) { CX = ctx;
+  CI.poNeed = name => { const r = recOf(name); return r && r.poReq ? { note: r.poNote || '' } : null; };   // the job page and Jobs list ask this for the "needs a PO #" reminder
+  return ctx.backend.watchList('clients', [], l => { K.list = l; if (ctx.tab() === 'contracts') ctx.draw(); }, () => {}); }
 // Routes (read only): a site's routes by their label, with the route colour.
 // The "All sites" checking route covers every site, so it isn't shown. "Route 2" gets its plan in front: Plow Route 2, Drive lanes Route 2.
 const PLAN_N = { plow: 'Plow', drivelanes: 'Drive lanes', sidewalk: 'Sidewalk', sanding: 'Sanding', day: 'Day crew' }, PLAN_O = ['plow', 'drivelanes', 'sidewalk', 'sanding', 'day'];
@@ -72,9 +74,11 @@ function profile(el, name) {
   const jobRow = o => `<tr><td><button type="button" class="link" data-cj="${esc(o.id)}" style="padding-left:0;text-align:left">${esc(o.name)}</button><div class="small muted">${esc(o.desc || '')}</div></td><td class="small">${esc(o.jobType || '')}</td><td class="small">${esc(o.jobCode || '')}</td>
     <td><span class="tag ${ST_TAG(o.status)}" style="margin-left:0">${esc(o.status || '')}</span>${o.bill ? `<div class="small">${esc(o.bill)}${o.invDate ? ' ' + esc(o.invDate) : ''}</div>` : ''}</td><td class="small">${esc(o.created || '')}</td></tr>`;
   el.innerHTML = `<button type="button" class="btn sm" id="cuBack">‹ All customers</button>
-    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px"><h2 style="margin:0">${esc(name)}</h2>
+    <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px;margin-top:8px"><h2 style="margin:0">${esc(name)} <button type="button" class="link small" id="cuRen">✎ Change name</button></h2>
       <div class="row" style="gap:6px">${emails.length ? `<a class="btn" href="mailto:${esc(emails.join(','))}">✉️ Email ${emails.length > 1 ? 'all contacts' : 'contact'}</a>` : ''}<button type="button" class="btn primary" id="cuAddC">+ Contact</button></div></div>
     <p class="small muted">${g.sites.length} site${g.sites.length === 1 ? '' : 's'} · ${g.contracts.length} contract${g.contracts.length === 1 ? '' : 's'} · ${g.jobs.length} job${g.jobs.length === 1 ? '' : 's'}${quotes.length ? ` · ${quotes.length} quote${quotes.length === 1 ? '' : 's'} open` : ''}</p>
+    <div class="card" style="${g.rec.poReq ? 'border-left:5px solid var(--bad)' : ''}"><label style="display:flex;gap:8px;align-items:center;margin:0;font-weight:700"><input type="checkbox" id="cuPo" style="width:auto;margin:0" ${g.rec.poReq ? 'checked' : ''}> 🧾 Needs a PO # on every invoice</label>
+      <input id="cuPoN" placeholder="PO note, e.g. Email Lisa for the PO before invoicing" value="${esc(g.rec.poNote || '')}" style="margin-top:6px" ${g.rec.poReq ? '' : 'hidden'}><div class="small muted">When ticked, a red reminder shows on this customer’s jobs.</div></div>
     <div class="card"><h3 style="margin-top:0">👤 Contacts</h3>${cons.length ? `<div class="cucons">${cons.map(c => `<div class="cucon"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(c.name || '(no name)')}</b><button type="button" class="link small" data-ce="${esc(c.id)}">✎ Edit</button></div>
         ${c.role ? `<div class="small muted">${esc(c.role)}</div>` : ''}${c.phone ? `<div><a href="tel:${esc(tel(c.phone))}">📞 ${esc(c.phone)}</a></div>` : ''}${c.email ? `<div><a href="mailto:${esc(c.email)}">✉️ ${esc(c.email)}</a></div>` : ''}
         ${g.sites.length > 2 && g.sites.every(st => (c.siteIds || []).includes(st.id)) ? `<div class="small muted">All ${g.sites.length} sites</div>` : (c.siteIds || []).length || (c.props || []).length ? `<div class="small muted">For: ${esc([...(c.siteIds || []).map(id => (CX.sites()[id] || {}).name).filter(Boolean), ...(c.props || [])].join(', '))}</div>` : '<div class="small muted">All sites</div>'}</div>`).join('')}</div>` : '<p class="muted">No contacts yet. Tap <b>+ Contact</b>, or import the client list.</p>'}</div>
@@ -95,7 +99,40 @@ function profile(el, name) {
   $$('[data-cj]', el).forEach(b => b.onclick = () => CI.openJob(b.dataset.cj));
   $$('[data-cc]', el).forEach(b => b.onclick = () => CI.openContract(b.dataset.cc));
   $$('[data-cdoc]', el).forEach(b => b.onclick = () => { const [id, i] = b.dataset.cdoc.split('|'), c = g.contracts.find(x => x.id === id); CI.openDoc(c && (c.docs || [])[+i], b); });
+  $('#cuPo', el).onchange = async e => { const on = e.target.checked; $('#cuPoN', el).hidden = !on; try { await save(name, { poReq: on }); toast(on ? `${name}: PO # needed on every invoice` : 'PO reminder off'); redo(); } catch (er) { toast(errText(er), 'bad'); } };
+  $('#cuPoN', el).onchange = async e => { try { await save(name, { poNote: e.target.value.trim() }); toast('PO note saved'); } catch (er) { toast(errText(er), 'bad'); } };
+  $('#cuRen', el).onclick = () => renameForm(name, nw => { K.open = nw; profile(el, nw); });
   $('#cuNotes', el).onchange = async e => { try { await save(name, { notes: e.target.value.trim() }); $('#cuNs', el).textContent = 'Saved'; } catch (er) { toast(errText(er), 'bad'); } };
+}
+// ✎ Change name: the customer's name is matched by text, so it's changed everywhere it's used: the Address Book sites' owner,
+// contracts, jobs (with a line in each job's history) and the customer page. If the new name is another customer already, the two are joined.
+function renameForm(name, after) {
+  const g = gather(name), sites = Object.values(CX.sites()).filter(st => lc(st.owner) === lc(name)), cons = CI.contracts().filter(c => lc(c.customer) === lc(name)), jobs = CI.jobs().filter(o => lc(o.client) === lc(name));
+  const d = CX.dialog('✎ Change customer name', `<label class="f" for="cuRN">New name</label><input id="cuRN" value="${esc(name)}">
+    <p class="small muted">This changes it on ${sites.length} site${sites.length === 1 ? '' : 's'} in the Address Book, ${cons.length} contract${cons.length === 1 ? '' : 's'} and ${jobs.length} job${jobs.length === 1 ? '' : 's'}. Field tickets already printed keep the old name.</p>
+    <p class="small" id="cuRW"></p><div class="small" id="cuRE" style="color:var(--bad)"></div>`,
+    [{ label: 'Cancel' }, { label: 'Change name', cls: 'primary', run: async dd => {
+      const nw = $('#cuRN').value.trim().replace(/\s+/g, ' ');
+      if (!nw) return ($('#cuRE').textContent = 'Type the new name');
+      if (nw === name) return dd.close();
+      const other = lc(nw) !== lc(name) ? allNames().find(n => lc(n) === lc(nw)) : null, now = Date.now(), by = CX.me(), ops = [];
+      sites.forEach(st => ops.push({ op: 'update', path: 'sites/' + st.id, data: { owner: nw } }));
+      cons.forEach(c => ops.push({ op: 'update', path: 'contracts/' + c.id, data: { customer: nw } }));
+      jobs.forEach(o => ops.push({ op: 'update', path: 'oneoffs/' + o.id, data: { client: nw, log: [...(o.log || []), { by, at: now, note: `Client renamed: ${name} → ${nw}` }].slice(-30) } }));
+      const a = recOf(name), b = other ? recOf(other) : null;
+      if (a && b && a.id !== b.id) {   // joining two customers: keep everything from both on one page
+        const notes = [b.notes, a.notes].filter(Boolean).join('\n');
+        ops.push({ op: 'set', path: 'clients/' + b.id, data: { name: nw, contacts: [...(b.contacts || []), ...(a.contacts || [])], props: [...(b.props || []), ...(a.props || [])], notes, poReq: !!(a.poReq || b.poReq), poNote: b.poNote || a.poNote || '', at: now, by } });
+        ops.push({ op: 'delete', path: 'clients/' + a.id });
+      } else if (a) ops.push({ op: 'update', path: 'clients/' + a.id, data: { name: nw, at: now, by } });
+      else if (b) ops.push({ op: 'update', path: 'clients/' + b.id, data: { name: nw, at: now, by } });
+      try { for (let i = 0; i < ops.length; i += 400) await CX.backend.batch(ops.slice(i, i + 400));
+        jobs.forEach(o => { o.client = nw; }); cons.forEach(c => { c.customer = nw; });
+        dd.close(); toast(other ? `Joined with ${nw}` : `Renamed to ${nw}`); after(nw); }
+      catch (e) { $('#cuRE').textContent = 'Couldn’t save: ' + errText(e) + '. Nothing was changed if this was the first try; tap Change name again.'; }
+    } }]);
+  const i = $('#cuRN'); i.oninput = () => { const v = i.value.trim(), o = lc(v) !== lc(name) && allNames().find(n => lc(n) === lc(v)); $('#cuRW').innerHTML = o ? `⚠️ <b>${esc(o)}</b> is already a customer. Saving joins the two into one.` : ''; };
+  setTimeout(() => { i.focus(); i.select(); }, 50);
 }
 function editCon(name, c, after) {
   const isNew = !c; c = c || { id: CX.backend.newId(), name: '', role: '', phone: '', email: '', siteIds: [] };
