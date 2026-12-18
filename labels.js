@@ -6,7 +6,7 @@ import { qrSvg } from './qr.js';
 
 // Letter sheets, inches. Labels are centred on the sheet unless a sheet gives its own margins and gaps.
 export const SHEETS = [
-  { id: 'S-21909', name: 'Uline S-21909 · 3 × 3" weather-resistant (6 per sheet)', w: 3, h: 3, cols: 2, rows: 3, gx: 0.5, gy: 0.375 },
+  { id: 'S-21909', name: 'Uline S-21909 · 3 × 3" weather-resistant (6 per sheet)', w: 3, h: 3, cols: 2, rows: 3, gx: 0.125, gy: 0.125 },
   { id: 'S-21908', name: 'Uline S-21908 · 3 × 2" weather-resistant (10 per sheet)', w: 3, h: 2, cols: 2, rows: 5, gx: 0.5, gy: 0 },
   { id: 'S-16644', name: 'Uline S-16644 · 4 × 2" weather-resistant (10 per sheet)', w: 4, h: 2, cols: 2, rows: 5, gx: 0.1875, gy: 0 },
   { id: 'S-20179', name: 'Uline S-20179 · 4 × 1⅓" weather-resistant (14 per sheet)', w: 4, h: 4 / 3, cols: 2, rows: 7, gx: 0.1875, gy: 0 },
