@@ -1307,3 +1307,6 @@ table.t > thead th.sorted[data-sort-dir="desc"]::after { content: " ▼"; font-s
 
 /* Timesheet row pointed at from the calendar */
 tr.flash td { animation: tsflash 2.4s ease-out } @keyframes tsflash { 0%, 40% { background: #fff3c4 } 100% { background: transparent } }
+
+/* 🧮 Show the math */
+.mathT td { vertical-align: top } .mathT td.n { white-space: nowrap; text-align: right; width: 1% } .mathT tr.tot td { border-top: 2px solid var(--ink, #222); font-weight: 700 }
