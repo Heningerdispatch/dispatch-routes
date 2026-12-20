@@ -10,7 +10,8 @@ service cloud.firestore {
     function idPath() { return /databases/$(database)/documents/uids/$(request.auth.uid); }
     function hasId() { return signedIn() && exists(idPath()); }
     function ident() { return get(idPath()).data; }
-    function isOwner() { return signedIn() && request.auth.uid in owners(); }
+    // The owner: Jody's login (person 'jody'), the same check the app uses for Delete and the gift run.
+    function isOwner() { return signedIn() && (request.auth.uid in owners() || (hasId() && ident().active == true && ident().get('personId', '') == 'jody')); }
     function isAdmin() { return isOwner() || (hasId() && ident().active == true && ident().role == 'admin'); }
     // An external COR auditor's login (role 'auditor') is NOT crew: it can only read the audit binder copy and the files attached to it, until its end date.
     function isCrew() { return isAdmin() || (hasId() && ident().active == true && ident().get('role', '') != 'auditor'); }
