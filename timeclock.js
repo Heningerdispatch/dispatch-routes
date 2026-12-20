@@ -799,7 +799,7 @@ function askAboutPunch(r) {
 const openQ = ts => { const n = (ts && ts.notes) || []; const last = n[n.length - 1]; return !!(last && last.to === 'ops'); };
 
 // Time clock pages (the office app shows these as tabs across the top). 'dash' is the default.
-export const TIME_VIEWS = [['dash', 'Dashboard'], ['sheets', 'Timesheets'], ['off', 'Time off'], ['sched', 'Schedules & people'], ['settings', 'Settings']];
+export const TIME_VIEWS = [['dash', 'Dashboard'], ['sheets', 'Timesheets'], ['off', 'Time off'], ['sched', 'Schedules & people'], ['checks', 'Clock-in checks'], ['settings', 'Settings']];
 // Today: each person's shifts over the last 24 hours as bars (snow shifts run overnight), now at the right edge.
 function todayCard() {
   const end = Date.now(), start = end - 24 * HR, all = T.punches.concat(T.open).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i)
@@ -887,6 +887,7 @@ export function timeTab(p, view = 'dash') {
     off: `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Time-off requests waiting (${reqsOff.length})</h3><button class="btn sm" id="tLeave" type="button">+ Absence</button></div>${reqsOff.length ? `<ul class="tclist">${reqsOff.map(reqLine).join('')}</ul>` : '<p class="muted small">None waiting.</p>'}</div>` + offCard(),
     sched: `<div class="row" style="gap:6px;margin:0 0 8px"><button class="btn sm primary" id="tShift" type="button">+ Schedule a shift</button></div>` + shiftsCard() + `<div class="card"><h3 style="margin-top:0">People: pay type, overtime, usual schedule</h3>${peopleTable(ppl)}</div>`,
     settings: `<div class="card"><h3 style="margin-top:0">Time clock settings</h3>${settingsHTML()}</div>`,
+    checks: view === 'checks' ? ckView() : '',
   };
   p.innerHTML = V[view] || V.dash;
   $$('[data-det]', p).forEach(d => d.addEventListener('toggle', () => { T.det[d.dataset.det] = d.open; }));
@@ -925,6 +926,7 @@ export function timeTab(p, view = 'dash') {
   $$('[data-pt]', p).forEach(b => b.onclick = () => personTime(OX.people().find(x => x.id === b.dataset.pt)));
   $$('[data-delshift]', p).forEach(b => twoTap(b, 'Tap again', () => OX.backend.del('shifts/' + b.dataset.delshift).catch(e => toast(errText(e), 'bad'))));
   if (view === 'settings') wireSettings();
+  if (view === 'checks') ckWire(p);
 }
 function shiftsCard() {
   const up = T.shifts.filter(s => s.startMs > Date.now() - DAY);
@@ -1482,3 +1484,71 @@ export function timeFlags() {
   return { review: reqs + outs + faces + devs, stale, lreq, onNow: T.open.filter(o => Date.now() - o.inMs <= 14 * HR).length };
 }
 export const timeLeaveAll = () => ({ leave: T.yleave || [], lreq: T.lreq || [] });
+
+/* ---------- Clock-in checks: who clocked in or out without the proper steps, over any dates ----------
+   Reads what each punch already records (req.why / outReq.why, face, GPS, office edits). Nothing new is saved. */
+const CK_IN = [['nouv', 'Skipped Face ID / fingerprint'], ['noselfie', 'No selfie'], ['face', 'Face didn’t match'], ['noface', 'No face in photo'], ['nogps', 'No GPS'], ['far', 'Away from shop / site'], ['early', 'Too early'], ['nosched', 'No start time'], ['phone', 'Other phone'], ['shared', 'Shared phone'], ['office', 'Forgot to clock in (office added it)']];
+const CK_OUT = [['forgot', 'Forgot to clock out'], ['outnogps', 'No GPS'], ['outfar', 'Away from shop / site'], ['fixed', 'Times changed by the office'], ['long', 'Shift 14 h or more']];
+const CKL = Object.fromEntries([...CK_IN, ...CK_OUT]);
+function ckOf(p) {
+  const off = p.src === 'office', i = new Set(off ? ['office'] : ((p.req && p.req.why) || [])), o = new Set((p.outReq && p.outReq.why) || []), ed = !off && (p.edits || []).length > 0;
+  if (!off && !p.inGeo && p.inM == null) i.add('nogps');
+  if (p.outMs && !off && !p.outGeo && p.outM == null && !o.has('forgot')) o.add(ed ? 'fixed' : 'outnogps');
+  if (ed && !o.has('forgot')) o.add('fixed');
+  if (p.outMs && p.outMs - p.inMs >= 14 * HR) o.add('long');
+  return { i: [...i].filter(k => CKL[k]), o: [...o].filter(k => CKL[k]) };
+}
+const ckRange = () => { const c = T.ck || (T.ck = { days: 30 }); const to = new Date((c.to || ymd(new Date())) + 'T23:59:59').getTime(); const from = c.from ? new Date(c.from + 'T00:00:00').getTime() : to - c.days * DAY; return { from, to, key: from + '|' + to }; };
+function ckLoad() {
+  const r = ckRange(), c = T.ck; if (c.key === r.key && (c.data || c.busy)) return;
+  c.key = r.key; c.busy = true; c.data = null;
+  OX.backend.list('punches', [['inMs', '>=', r.from], ['inMs', '<=', r.to]]).then(ps => { if (c.key !== r.key) return; c.data = ps.filter(p => p.status !== 'deleted'); c.busy = false; OX.draw(); })
+    .catch(e => { c.busy = false; c.data = []; toast(errText(e), 'bad'); });
+}
+function ckRows(kind) {
+  const by = {};
+  (T.ck.data || []).forEach(p => { const k = ckOf(p)[kind], r = by[p.personId] || (by[p.personId] = { pid: p.personId, shifts: 0, bad: 0, n: {} }); r.shifts++; if (k.length) r.bad++; k.forEach(x => { r.n[x] = (r.n[x] || 0) + 1; }); });
+  return Object.values(by).sort((a, b) => b.bad / b.shifts - a.bad / a.shifts || b.bad - a.bad || pn(a.pid).localeCompare(pn(b.pid)));
+}
+function ckTable(kind, cols) {
+  const rows = ckRows(kind), used = cols.filter(([k]) => rows.some(r => r.n[k]));
+  if (!rows.length) return '<p class="muted small">No shifts in these dates.</p>';
+  return `<div style="overflow-x:auto"><table class="t"><thead><tr><th>Crew member</th><th class="n">Shifts</th><th class="n">With a problem</th>${used.map(([, l]) => `<th class="n">${esc(l)}</th>`).join('')}</tr></thead><tbody>
+    ${rows.map(r => { const pc = Math.round(r.bad / r.shifts * 100); return `<tr><td><button type="button" class="link" data-ckp="${esc(r.pid)}"><b>${esc(pn(r.pid))}</b></button></td><td class="n">${r.shifts}</td><td class="n">${r.bad ? `<span class="tag ${pc >= 50 ? 'red' : 'amber'}">${r.bad} · ${pc}%</span>` : '<span class="tag green">0</span>'}</td>${used.map(([k]) => `<td class="n">${r.n[k] || '–'}</td>`).join('')}</tr>`; }).join('')}</tbody></table></div>
+    ${used.length ? '' : '<p class="small muted">No problems in these dates.</p>'}`;
+}
+const ckWhere = (at, m, geo, off) => off ? 'added by office' : at ? esc(at) : m != null ? esc(far(m)) + ' from shop/site' : geo ? 'GPS, not near a site' : 'no GPS';
+function ckDetail(pid) {
+  const ps = (T.ck.data || []).filter(p => p.personId === pid).sort((a, b) => b.inMs - a.inMs);
+  const tag = k => `<span class="tag ${['face', 'shared', 'office', 'forgot', 'noselfie', 'nogps', 'outnogps'].includes(k) ? 'red' : 'amber'}">${esc(CKL[k])}</span>`;
+  const okBy = q => q && q.ok != null ? `<div class="small muted">${q.ok ? 'OK’d' : 'Not OK’d'} by ${esc(pn(q.by || '').split(' ')[0] || '?')}</div>` : q && q.ok == null ? '<div class="small muted">Waiting for the office</div>' : '';
+  return `<table class="t"><thead><tr><th>Date</th><th>Clock in</th><th>Clock-in problems</th><th>Clock out</th><th>Clock-out problems</th></tr></thead><tbody>${ps.map(p => { const c = ckOf(p), off = p.src === 'office';
+    const id = off ? '' : p.face && p.face.uv ? 'Face ID ✓' : p.face && p.face.ok ? 'face ✓' : p.face && p.face.enrolled ? 'face reference set' : p.selfie ? 'selfie' : '';
+    return `<tr><td>${esc(day(p.inMs))}</td><td>${esc(t12(payIn(p)))}<div class="small muted">${ckWhere(p.inAt, p.inM, p.inGeo, off)}${id ? ' · ' + id : ''}</div></td><td>${c.i.map(tag).join(' ') || '<span class="muted">–</span>'}${p.req && p.req.note ? `<div class="small"><i>“${esc(p.req.note)}”</i></div>` : ''}${okBy(p.req)}</td>
+      <td>${p.outMs ? esc(t12(p.outMs)) + `<div class="small muted">${ckWhere(p.outAt, p.outM, p.outGeo, off)} · ${h2(hoursOf(p))} h</div>` : '<i>on the clock</i>'}</td><td>${c.o.map(tag).join(' ') || '<span class="muted">–</span>'}${p.outReq && p.outReq.note ? `<div class="small"><i>“${esc(p.outReq.note)}”</i></div>` : ''}${okBy(p.outReq)}${(p.edits || []).length ? `<div class="small muted">${(p.edits || []).map(e => esc(`${pn(e.by).split(' ')[0]}: ${e.note}`)).join('<br>')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No shifts.</td></tr>'}</tbody></table>`;
+}
+function ckView() {
+  ckLoad(); const c = T.ck, r = ckRange(), dv = ms => ymd(new Date(ms));
+  const head = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">Clock-in checks</h3><p class="small muted" style="margin:2px 0 0">Every shift where someone didn’t follow the clock-in or clock-out steps, even ones the office already OK’d.</p></div>
+    <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${[14, 30, 60, 90].map(n => `<button type="button" class="btn sm ${!c.from && c.days === n ? 'primary' : ''}" data-ckd="${n}">${n} days</button>`).join('')}<input type="date" id="ckF" value="${dv(r.from)}" style="width:auto" aria-label="From"><span class="small">to</span><input type="date" id="ckT" value="${dv(r.to)}" style="width:auto" aria-label="To"><button class="btn sm" id="ckPr" type="button">🖨 Print</button></div></div></div>`;
+  if (!c.data) return head + '<p class="muted">Loading shifts…</p>';
+  if (c.pid) return head + `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(pn(c.pid))}</h3><button class="btn sm" id="ckBack" type="button">‹ Everyone</button></div>${ckDetail(c.pid)}</div>`;
+  return head + `<div class="card"><h3 style="margin-top:0">Clock-in problems</h3>${ckTable('i', CK_IN)}</div><div class="card"><h3 style="margin-top:0">Clock-out problems</h3>${ckTable('o', CK_OUT)}</div><p class="small muted">Tap a name to see each of their shifts, their notes and who OK’d them.</p>`;
+}
+function ckWire(p) {
+  const c = T.ck;
+  $$('[data-ckd]', p).forEach(b => b.onclick = () => { c.days = +b.dataset.ckd; c.from = c.to = null; OX.draw(); });
+  const set = () => { const f = $('#ckF').value, t = $('#ckT').value; if (f && t && f <= t) { c.from = f; c.to = t; OX.draw(); } };
+  if ($('#ckF')) { $('#ckF').onchange = set; $('#ckT').onchange = set; }
+  $$('[data-ckp]', p).forEach(b => b.onclick = () => { c.pid = b.dataset.ckp; OX.draw(); });
+  if ($('#ckBack')) $('#ckBack').onclick = () => { c.pid = null; OX.draw(); };
+  if ($('#ckPr')) $('#ckPr').onclick = () => ckPrint();
+}
+function ckPrint() {
+  const c = T.ck; if (!c.data) return; const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  const r = ckRange(), sub = `${esc(day(r.from))} to ${esc(day(r.to))}`;
+  const body = c.pid ? `<section class="pg">${coHead('Clock-in checks: ' + pn(c.pid), sub)}${ckDetail(c.pid)}<div class="sig"><div>Employee</div><div>Manager</div><div>Date</div></div></section>`
+    : `<section class="pg">${coHead('Clock-in checks', sub)}<h3>Clock-in problems</h3>${ckTable('i', CK_IN)}<h3>Clock-out problems</h3>${ckTable('o', CK_OUT)}<p class="foot">Counts every shift where a step was missed, including ones the office OK’d.</p></section>`;
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock-in checks</title><style>${PRINT_CSS}@page{size:landscape}button.link{border:0;background:none;padding:0;font:inherit;color:inherit}.tag.red{background:#fde9e0;color:#a2410f}.tag.amber{background:#fff3d6;color:#8a5a00}.tag.green{background:#e2f2e5;color:#1d6b2f}.small{font-size:10px}.muted{color:#6b7a87}</style></head><body>${body}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
+  w.document.close();
+}

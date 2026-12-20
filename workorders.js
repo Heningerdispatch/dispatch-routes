@@ -569,6 +569,7 @@ export function openWO(id) {
   if (w.src === 'report') btns.push({ label: '🖨 Repair request report', run: () => printRepairRequest(w) });
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
+  if (w.inspId && W.insp.find(x => x.id === w.inspId)) btns.push({ label: `🖨 Print with ${w.inspNo || 'inspection'}`, run: () => printInsp(W.insp.find(x => x.id === w.inspId), true, w) });
   if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
   // Mechanics (shop switch or Mechanic group) work on work orders but don't cancel them: the Shop Foreman and office do.
   if (shop && open && w.status !== 'done' && isFore()) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
@@ -1287,9 +1288,7 @@ export function viewInsp(id) {
     ${x.notes ? `<p><b>Notes:</b> ${esc(x.notes)}</p>` : ''}
     ${x.woNo ? `<p>Work order: <button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo)}</button></p>` : ''}
     <details><summary class="small">All ${items.length} items</summary>${items.map(i => `<div class="small">${esc(i.sec)} · ${esc(i.t)}: <b>${esc(i.v)}</b></div>`).join('')}</details>`,
-    [{ label: '🖨 Print', run: () => printWin(inspNoOf(x), head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Started</span>${esc(t12(x.at))}</div><div><span>Finished</span>${inspEnd(x) ? esc((new Date(inspEnd(x)).toDateString() === new Date(x.at).toDateString() ? '' : day(inspEnd(x)) + ' ') + t12(inspEnd(x))) : '–'}</div><div><span>Shop time</span>${(tl => tl.length ? esc(hm2(tl.reduce((a, t) => a + tMs(t), 0))) : inspEnd(x) ? esc(hm2(inspEnd(x) - x.at)) : '–')(W.times.filter(t => t.inspId === x.id))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
-        <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
-        <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + `<div class="sigline"><div>${x.sig ? `<img src="${x.sig}" alt="">` : '<span class="sigblank"></span>'}<span>Inspector: ${esc(pn(x.sigBy || x.by))}${x.sigAt ? ' · signed ' + esc(day(x.sigAt)) + ' ' + esc(t12(x.sigAt)) : ''}</span></div>${x.astat ? `<div><b>Unit status after inspection:</b> ${esc(x.astat)}</div>` : ''}</div>`) },
+    [{ label: '🖨 Print', run: () => printInsp(x) }, ...(x.woId && woById(x.woId) ? [{ label: `🖨 Print with ${x.woNo || 'work order'}`, run: () => printInsp(x, true) }] : []),
       ...(x.status !== 'done' && shop ? [{ label: 'Continue', cls: 'primary', run: () => inspGo(id) }] : []),
       ...(x.status === 'done' && bad.length && !x.woId && shop ? [{ label: `🔧 Create work order (${bad.length} repair${bad.length > 1 ? 's' : ''})`, cls: 'primary', run: () => inspToWO(x, bad) }] : []),
       ...(isOwner(mePerson()) || canCheck() ? [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async () => { try { await CX.backend.del('minsp/' + id); W.insp = W.insp.filter(y => y.id !== id); toast('Deleted'); $('#woDlg').close(); } catch (e) { toast(errText(e), 'bad'); } } }] : [])]);
@@ -1378,3 +1377,25 @@ export async function printRepairRequest(w) {
     <style>.rrloc{display:flex;gap:12px;align-items:flex-start;margin:6px 0;font-size:12px}.rrloc img{width:300px;height:190px;object-fit:cover;border:1px solid #c9d3cb;border-radius:4px}.rrloc a{color:#1d5fa8;word-break:break-all}.rrph{display:grid;grid-template-columns:repeat(${Math.min(3, Math.max(1, imgs.length))},1fr);gap:8px;margin:6px 0}.rrph figure{margin:0;border:1px solid #c9d3cb;border-radius:4px;padding:4px;break-inside:avoid}.rrph img{width:100%;max-height:${imgs.length > 1 ? 230 : 380}px;object-fit:contain;display:block}.rrph figcaption{font-size:10px;color:#5b6a77;text-align:center;margin-top:2px}</style>`;
   printDoc(`${w.no} repair request`, `<section class="pg">${html}</section>`, { win });
 }
+
+// The printed maintenance inspection: logo header, unit and times, what needs work, the A–D checklist, notes and signature.
+export function inspSheetHTML(x) {
+  const tpl = MAINT[x.tpl] || { name: 'Maintenance inspection' }, bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B');
+  return head(tpl.name, `${esc(inspNoOf(x))}`) + `<div class="info"><div><span>Unit</span><b>${esc(x.unit)}</b></div><div><span>Inspected by</span>${esc(pn(x.by))}</div><div><span>Date</span>${esc(day(x.at))}</div><div><span>Started</span>${esc(t12(x.at))}</div><div><span>Finished</span>${inspEnd(x) ? esc((new Date(inspEnd(x)).toDateString() === new Date(x.at).toDateString() ? '' : day(inspEnd(x)) + ' ') + t12(inspEnd(x))) : '–'}</div><div><span>Shop time</span>${(tl => tl.length ? esc(hm2(tl.reduce((a, t) => a + tMs(t), 0))) : inspEnd(x) ? esc(hm2(inspEnd(x) - x.at)) : '–')(W.times.filter(t => t.inspId === x.id))}</div><div><span>Hours / km</span>${esc(x.meter ?? '–')}</div><div><span>Work order</span>${esc(x.woNo || '–')}</div><div><span>Status</span>${x.status === 'done' ? 'Finished' : 'Not finished'}</div></div>
+        <h2>Needs work (${bad.length})</h2>${bad.length ? `<p style="margin:4px 0">${bad.map(i => `<span class="pill ${i.v === 'A' ? 'red' : 'amber'}">${i.v}</span> ${esc(i.t)} <span class="muted">(${esc(i.sec)})</span>`).join(' &nbsp; ')}</p>` : '<p style="margin:4px 0">Nothing rated A or B.</p>'}
+        <h2>Checklist</h2><div class="ckc">${checklistHTML(x.tpl, { r: x.r, misc: x.misc }, 3, false)}</div>` + (x.notes ? `<h2>Notes</h2><p>${esc(x.notes)}</p>` : '') + `<div class="sigline"><div>${x.sig ? `<img src="${x.sig}" alt="">` : '<span class="sigblank"></span>'}<span>Inspector: ${esc(pn(x.sigBy || x.by))}${x.sigAt ? ' · signed ' + esc(day(x.sigAt)) + ' ' + esc(t12(x.sigAt)) : ''}</span></div>${x.astat ? `<div><b>Unit status after inspection:</b> ${esc(x.astat)}</div>` : ''}</div>`;
+}
+const woById = id => W.wos.find(w => w.id === id);
+// One inspection, or the inspection and its work order together (each on its own page). wo can be passed in when it isn't loaded here.
+export async function printInsp(x, withWO = false, wo = null) {
+  const w = withWO ? (wo || woById(x.woId)) : null;
+  if (!w) return printWin(inspNoOf(x), inspSheetHTML(x));
+  printDoc(`${inspNoOf(x)} and ${w.no}`, `<section class="pg page">${inspSheetHTML(x)}</section><section class="pg page">${woSheetHTML(w)}</section>`);
+}
+// Several inspections in one printout (Reports), each on its own page, with its work order after it if asked.
+export function printInspList(list, withWO, wos = []) {
+  if (!list.length) return toast('No inspections to print', 'bad');
+  printDoc(`Maintenance inspections (${list.length})`, list.map(x => { const w = withWO && x.woId ? (woById(x.woId) || wos.find(y => y.id === x.woId)) : null;
+    return `<section class="pg page">${inspSheetHTML(x)}</section>${w ? `<section class="pg page">${woSheetHTML(w)}</section>` : ''}`; }).join(''));
+}
+export { inspNoOf, inspItems };
