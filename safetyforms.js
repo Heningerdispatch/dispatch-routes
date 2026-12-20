@@ -662,8 +662,9 @@ const PAPER = [['flha', 'FLHAs / site hazard assessments'], ['tool', 'Toolbox ta
 const PKEY = { flha: 'pFlha', tool: 'pTool', insp: 'pInsp', pre: 'pPre', train: 'pTrain' };
 const lostOf = d => (d.outc || []).some(x => x.startsWith('Lost time'));
 function corLocal(from, to, ext) {
-  const o = {}, add = (k, n = 1) => { o[k] = (o[k] || 0) + n; }, inR = k => k && k >= from && k <= to;
-  SF.list.forEach(r => { const d = r.data || {}, k = recDate(r);
+  // o._it[key] = the records behind each number, so COR stats can list them when a number is clicked.
+  let cur = null; const o = { _it: {} }, add = (k, n = 1) => { o[k] = (o[k] || 0) + n; if (cur) (o._it[k] || (o._it[k] = [])).push(n > 1 && !cur.n ? { ...cur, n } : cur); }, inR = k => k && k >= from && k <= to;
+  SF.list.forEach(r => { const d = r.data || {}, k = recDate(r); cur = { sf: r.id, k, t: r.title || (FORM(r.type) || {}).name || r.type, who: r.byName || '' };
     FORM(r.type) && FORM(r.type).fields.filter(f => f.t === 'table' && f.action).forEach(f => (d[f.k] || []).forEach(row => { if (!f.cols.some(([c, , t]) => (t === 'text' || t === 'area') && row[c])) return; if (inR(k)) add('caOpen'); if (inR(row.done)) add('caDone'); }));
     if (!inR(k)) return;
     if (r.type === 'meeting') { add('meet'); add('meetAtt', (d.att || []).length); }
@@ -678,12 +679,18 @@ function corLocal(from, to, ext) {
       if (oc.includes('Property or equipment damage') || (d.prop || '').trim() || (d.cvDmg || '').trim() || (d.dmg && !/none/i.test(d.dmg))) add('property'); }
     if (r.type === 'site') add('siteInsp'); if (r.type === 'drill') add('drill'); if (r.type === 'fha') add('fha'); if (r.type === 'visitor') add('visitor');
     if (r.type === 'orient') { add('orient'); if (d.ttype === 'New hire training') add('orientNew'); } });
-  quizState.results.forEach(q => { if (q.passed && inR(new Date(q.at).toISOString().slice(0, 10))) add('quiz'); });
-  Object.entries((SF.paper && SF.paper.m) || {}).forEach(([m, x]) => { if (!(m >= from.slice(0, 7) && m <= to.slice(0, 7))) return;
+  quizState.results.forEach(q => { const k = new Date(q.at).toISOString().slice(0, 10); cur = { k, t: 'Safety quiz passed', who: q.name || '' }; if (q.passed && inR(k)) add('quiz'); });
+  Object.entries((SF.paper && SF.paper.m) || {}).forEach(([m, x]) => { if (!(m >= from.slice(0, 7) && m <= to.slice(0, 7))) return; cur = { paper: m, k: m + '-01', t: 'Paper records for ' + moShort(m) };
     Object.entries(PKEY).forEach(([pk, k]) => { if (+x[pk]) add(k, +x[pk]); }); Object.values(x.x || {}).forEach(n => { if (+n) add('pOther', +n); }); });
-  if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); (ext.solo || []).forEach(x => { if (inR(x.k)) add('hlFlha'); }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } });
-    (ext.minsp || []).forEach(x => { if (inR(x.k)) { add('hlMi'); if (x.bad) add('hlMiBad'); if (x.wo) add('hlMiWo'); if (x.fixed) add('hlMiFix'); } });
-    const w = new Set(); (ext.punch || []).forEach(x => { if (inR(x.k)) { w.add(x.pid); add('hours', x.h); } }); if (w.size) o.workers = w.size; if (o.hours) o.hours = Math.round(o.hours); }
+  if (ext) { ext.visits.forEach(v => { cur = { visit: v.id, k: v.k, t: v.t || 'Site visit', who: v.who || '' }; if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } });
+    (ext.solo || []).forEach(x => { cur = { solo: x.id, k: x.k, t: 'FLHA not on a route' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) add('hlFlha'); });
+    ext.nlog.forEach(x => { cur = { k: x.k, t: (x.kind === 'flha' ? 'Nektar FLHA' : 'Nektar toolbox meeting') + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); });
+    ext.preuse.forEach(x => { cur = { preuse: x.id, k: x.k, t: 'Pre-use inspection' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } });
+    (ext.minsp || []).forEach(x => { cur = { minsp: x.id, k: x.k, t: 'Maintenance inspection' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) { add('hlMi'); if (x.bad) add('hlMiBad'); if (x.wo) add('hlMiWo'); if (x.fixed) add('hlMiFix'); } });
+    cur = null; const w = {}; (ext.punch || []).forEach(x => { if (inR(x.k)) { w[x.pid] = (w[x.pid] || 0) + x.h; add('hours', x.h); } });
+    if (Object.keys(w).length) { o.workers = Object.keys(w).length; o._it.workers = o._it.hours = Object.entries(w).sort((a, b) => b[1] - a[1]).map(([pid, h]) => ({ t: X.pname ? X.pname(pid) : pid, who: Math.round(h * 10) / 10 + ' h' })); } if (o.hours) o.hours = Math.round(o.hours); }
+  const cat = (k, ks) => { const l = ks.flatMap(x => o._it[x] || []); if (l.length) o._it[k] = l; };
+  cat('meetAll', ['meet', 'nTool', 'pTool']); cat('train', ['orient', 'pTrain']); cat('inspAll', ['siteInsp', 'pInsp']); cat('preAll', ['hlPre', 'pPre']); cat('flhaAll', ['hlFlha', 'nFlha', 'pFlha']);
   o.meetAll = (o.meet || 0) + (o.nTool || 0) + (o.pTool || 0); o.train = (o.orient || 0) + (o.pTrain || 0); o.inspAll = (o.siteInsp || 0) + (o.pInsp || 0); o.preAll = (o.hlPre || 0) + (o.pPre || 0); o.flhaAll = (o.hlFlha || 0) + (o.nFlha || 0) + (o.pFlha || 0);
   return o;
 }
@@ -703,9 +710,11 @@ export function corTab(p) {
   if (COR.extKey !== key && !COR.busy && X.corData) { COR.busy = true; COR.ext = null; X.corData(from, to).then(e => { COR.ext = e; COR.extKey = key; }).catch(() => { COR.ext = { visits: [], nlog: [], preuse: [], punch: [], err: true }; COR.extKey = key; }).finally(() => { COR.busy = false; X.draw(); }); }
   const ext = COR.extKey === key ? COR.ext : null, ms = monthsIn(from, to), tot = corLocal(from, to, ext), byM = ms.map(m => corLocal(m + '-01', monthEnd(m), ext)), multi = ms.length > 1;
   const extK = k => ['workers', 'hours', 'hlFlha', 'nFlha', 'nTool', 'hlPre', 'hlPreDef', 'hlPreFix', 'hlVisits', 'meetAll', 'preAll', 'flhaAll'].includes(k);
-  const cell = (o, k) => extK(k) && !ext ? '…' : (o[k] || 0) ? (k === 'hours' ? (o[k] || 0).toLocaleString() : o[k]) : '<span class="muted">0</span>';
-  const rows = list => list.map(([k, l, sub]) => `<tr><td>${esc(l)}</td><td class="n"><b>${cell(tot, k)}</b></td>${multi ? byM.map(o => `<td class="n">${cell(o, k)}</td>`).join('') : ''}</tr>
-    ${(sub || []).map(([k2, l2]) => `<tr class="corsub"><td>${esc(l2)}</td><td class="n">${cell(tot, k2)}</td>${multi ? byM.map(o => `<td class="n">${cell(o, k2)}</td>`).join('') : ''}</tr>`).join('')}`).join('');
+  // A number with records behind it is a link: click to see the list, and click a record to open it.
+  const cell = (o, k, mk) => { if (extK(k) && !ext) return '…'; if (!(o[k] || 0)) return '<span class="muted">0</span>'; const v = k === 'hours' ? (o[k] || 0).toLocaleString() : o[k];
+    return (o._it[k] || []).length ? `<button type="button" class="link" data-cork="${k}|${mk}" title="See the list" style="font-weight:inherit">${v}</button>` : v; };
+  const rows = list => list.map(([k, l, sub]) => `<tr><td>${esc(l)}</td><td class="n"><b>${cell(tot, k, 'tot')}</b></td>${multi ? byM.map((o, i) => `<td class="n">${cell(o, k, i)}</td>`).join('') : ''}</tr>
+    ${(sub || []).map(([k2, l2]) => `<tr class="corsub"><td>${esc(l2)}</td><td class="n">${cell(tot, k2, 'tot')}</td>${multi ? byM.map((o, i) => `<td class="n">${cell(o, k2, i)}</td>`).join('') : ''}</tr>`).join('')}`).join('');
   const head = `<thead><tr><th></th><th class="n">Total</th>${multi ? ms.map(m => `<th class="n">${esc(moShort(m))}</th>`).join('') : ''}</tr></thead>`;
   const rec = o => (o.medical || 0) + (o.lost || 0) + (o.modified || 0);
   const paper = (SF.paper && SF.paper.m) || {}, pm = ms.filter(m => paper[m] && (PAPER.some(([k]) => +paper[m][k]) || (paper[m].files || []).length || Object.keys(paper[m].x || {}).length));
@@ -726,6 +735,14 @@ export function corTab(p) {
   $('#corP', p).onchange = e => { COR.preset = e.target.value; X.draw(); };
   const f = $('#corF', p), t = $('#corT', p); if (f) f.onchange = () => { COR.from = f.value; X.draw(); }; if (t) t.onchange = () => { COR.to = t.value; X.draw(); };
   $('#corMore', p).onclick = () => { COR.more = !COR.more; X.draw(); };
+  $$('[data-cork]', p).forEach(b => b.onclick = () => { const [k, mk] = b.dataset.cork.split('|'), o = mk === 'tot' ? tot : byM[+mk], L = [...(o._it[k] || [])].sort((a, c) => String(a.k || '').localeCompare(String(c.k || '')));
+    const lbl = (COR_ROWS.find(r => r[0] === k) || [k, k])[1].trim(), when = mk === 'tot' ? `${dLong(from)} to ${dLong(to)}` : moShort(ms[+mk]);
+    const opens = it => it.sf || it.visit || it.solo || it.preuse || it.minsp || it.paper;
+    const d = X.dialog(`${lbl} · ${when}`, `<p class="small muted" style="margin-top:0">${L.length} record${L.length === 1 ? '' : 's'}${L.some(opens) ? ' · tap one to open it' : ''}</p><div class="tscroll"><table class="t"><tbody>${L.map((it, i) => `<tr><td style="white-space:nowrap">${it.k && !it.paper ? esc(dLong(it.k)) : ''}</td><td>${opens(it) ? `<button class="link" type="button" data-corit="${i}">${esc(it.t)}</button>` : esc(it.t)}${it.n ? ` <b>× ${it.n}</b>` : ''}</td><td class="small muted">${esc(it.who || '')}</td></tr>`).join('')}</tbody></table></div>`, [{ label: 'Close' }]);
+    $$('[data-corit]', d.el || document).forEach(x => x.onclick = () => { const it = L[+x.dataset.corit]; d.close();
+      if (it.sf) { const r = SF.list.find(y => y.id === it.sf); if (!r) return; SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; window.scrollTo(0, 0); return X.go('sforms'); }
+      if (it.paper) return paperForm(it.paper);
+      const kind = ['visit', 'solo', 'preuse', 'minsp'].find(t => it[t]); if (kind && ext && ext.open && ext.open[kind]) ext.open[kind](it[kind]); }); });
   $('#corPaper', p).onclick = () => paperForm(ms[ms.length - 1] || today().slice(0, 7));
   $$('[data-corpm]', p).forEach(b => b.onclick = () => paperForm(b.dataset.corpm));
   const all = [['', 'INCIDENTS'], ...COR_INC, ['', 'SAFETY ACTIVITY'], ...COR_ACT.flatMap(([k, l, sub]) => [[k, l], ...(sub || []).map(([k2, l2]) => [k2, '   ' + l2])])];

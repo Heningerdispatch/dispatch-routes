@@ -1171,12 +1171,13 @@ const inspEnd = x => x.status === 'done' ? (x.doneAt || x.sigAt || null) : null;
 const inspTimes = x => { const e = inspEnd(x), same = e && new Date(e).toDateString() === new Date(x.at).toDateString();
   return e ? `${t12(x.at)} – ${same ? t12(e) : day(e) + ' ' + t12(e)} (${hm2(e - x.at)})` : `started ${t12(x.at)}, not finished`; };
 export const inspFor = assetId => W.insp.filter(x => x.assetId === assetId).sort((a, b) => b.at - a.at);
-const IF = { f: 'open', q: '' };
-const INSP_F = [['open', 'Not finished'], ['fix', 'Needs work, no WO yet'], ['done', 'Finished'], ['all', 'All']];
+const IF = { f: 'all', q: '', cat: '' };
+const INSP_F = [['all', 'All'], ['open', 'Not finished'], ['fix', 'Needs work, no WO yet'], ['wo', 'Repairs open'], ['ok', 'All OK'], ['done', 'Finished']];
+const inspWoOpen = x => { const w = x.woId && W.wos.find(y => y.id === x.woId); return !!(w && isOpen(w)); };
 function inspRows() {
   const bad = x => inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), w = IF.q.toLowerCase().split(/\s+/).filter(Boolean);
-  const f = { open: x => x.status !== 'done', fix: x => x.status === 'done' && bad(x).length && !x.woId, done: x => x.status === 'done', all: () => true }[IF.f];
-  return W.insp.filter(f).filter(x => w.every(t => [inspNoOf(x), x.unit, pn(x.by), x.woNo].join(' ').toLowerCase().includes(t))).sort((a, b) => b.at - a.at);
+  const f = { open: x => x.status !== 'done', fix: x => x.status === 'done' && bad(x).length && !x.woId, wo: inspWoOpen, ok: x => x.status === 'done' && !bad(x).length, done: x => x.status === 'done', all: () => true }[IF.f] || (() => true);
+  return W.insp.filter(f).filter(x => !IF.cat || catOf(x.unit) === IF.cat).filter(x => w.every(t => [inspNoOf(x), x.unit, pn(x.by), x.woNo].join(' ').toLowerCase().includes(t))).sort((a, b) => b.at - a.at);
 }
 function inspRowHTML(x) {
   const bad = inspItems(x).filter(i => i.v === 'A' || i.v === 'B'), a = assetById(x.assetId);
@@ -1185,16 +1186,39 @@ function inspRowHTML(x) {
     <div>${x.status !== 'done' ? '<span class="tag amber">not finished</span>' : bad.length ? `<span class="tag ${bad.some(i => i.v === 'A') ? 'red' : 'amber'}">${bad.length} to fix</span>` : '<span class="tag green">all OK</span>'}${x.woNo ? ` <span class="tag blue">→ ${esc(x.woNo)}</span>` : x.status === 'done' && bad.length ? ' <span class="tag grey">no work order yet</span>' : ''}</div></button>`;
 }
 const inspFiltHTML = () => `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${INSP_F.map(([k, l]) => `<button class="btn sm ${IF.f === k ? 'primary' : ''}" data-if="${k}" type="button">${esc(l)} (${(IF.f = k, inspRows().length)})</button>`).join('')}</div>`;
-// Office: Fleet & Shop → Maintenance inspections tab
+// Office: Fleet & Shop → Maintenance inspections tab. Laid out like Work orders: tiles, filters, the list, then units due and blank checklists.
+const inspLast = () => { const m = {}; W.insp.forEach(x => { if (x.status === 'done' && (!m[x.assetId] || x.at > m[x.assetId].at)) m[x.assetId] = x; }); return m; };
+function inspDue() {   // units not inspected in the last 12 months (or never), oldest first
+  const last = inspLast(), yr = Date.now() - 365 * DAY;
+  return assetList().filter(a => a.unit && a.active !== false && a.status !== 'Sold / retired' && MAINT[maintFor(a)] && (!IF.cat || (a.cat || 'Other') === IF.cat)).map(a => ({ a, last: last[a.id] || null }))
+    .filter(r => !r.last || r.last.at < yr).sort((x, y) => (x.last ? x.last.at : 0) - (y.last ? y.last.at : 0) || String(x.a.unit).localeCompare(String(y.a.unit), undefined, { numeric: true }));
+}
 export function inspTab(p) {
-  const keep = IF.f, filt = inspFiltHTML(); IF.f = keep; const L = inspRows(), can = canShop() || canCheck();
-  p.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Maintenance inspections</h2>${can ? '<button class="btn primary" id="miNew" type="button">🔍 Start an inspection</button>' : ''}</div>
+  const keep = IF.f, filt = inspFiltHTML(); IF.f = keep; const L = inspRows(), can = canShop() || canCheck(), due = inspDue(), m0 = new Date(); m0.setDate(1); m0.setHours(0, 0, 0, 0);
+  const bad = x => inspItems(x).some(i => i.v === 'A' || i.v === 'B');
+  const tiles = [['open', W.insp.filter(x => x.status !== 'done').length, 'Not finished'], ['fix', W.insp.filter(x => x.status === 'done' && bad(x) && !x.woId).length, 'Needs work, no WO yet'], ['wo', W.insp.filter(inspWoOpen).length, 'Repairs open'],
+    ['', W.insp.filter(x => x.at >= m0.getTime()).length, 'Done this month'], ['due', due.length, 'Units due (12 months)']];
+  p.innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">Maintenance inspections</h2><div class="row" style="gap:6px"><button class="btn" id="miRpt" type="button">🖨 Report</button>${can ? '<button class="btn primary" id="miNew" type="button">🔍 Start an inspection</button>' : ''}</div></div>
     <p class="small muted">Check a unit over and rate each item A–D. Anything rated A or B can become a work order with one tap. Work orders can still be made without an inspection.</p>
-    <div class="card">${filt}<input id="miQ" type="search" placeholder="🔍 Inspection #, unit, who" value="${esc(IF.q)}" style="margin-bottom:8px"><div class="polist">${L.map(inspRowHTML).join('') || '<p class="muted">None.</p>'}</div></div>`;
+    <div class="astiles">${tiles.map(([k, n, l]) => `<button type="button" class="astile ${k && IF.f === k ? 'on' : ''}" ${k ? `data-ift="${k}"` : 'disabled'}><b>${n}</b><span>${esc(l)}</span></button>`).join('')}</div>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center">${filt.replace(/^<div[^>]*>|<\/div>$/g, '')}${catSelect('miCat', IF.cat)}<input id="miQ" type="search" placeholder="🔍 Inspection #, unit, who, WO" value="${esc(IF.q)}" style="flex:1 1 200px;width:auto"></div>
+    <div class="card" style="padding:8px"><div class="polist">${L.map(inspRowHTML).join('') || '<p class="muted">None.</p>'}</div></div>
+    <details class="card" id="miDueC" ${IF.f === 'due' ? 'open' : ''}><summary><b>Units due for an inspection (${due.length})</b> <span class="small muted">not inspected in the last 12 months, or never</span></summary>
+      ${due.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Checklist</th><th>Last inspected</th><th></th></tr></thead><tbody>${due.map(({ a, last }) => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td class="small">${esc(MAINT[maintFor(a)].name)}</td>
+        <td>${last ? `<button class="link" type="button" data-insp="${last.id}">${esc(day(last.at))}</button>` : '<span class="tag amber">never</span>'}</td><td>${can ? `<button class="btn sm" type="button" data-midue="${esc(a.unit)}">Start</button>` : ''}</td></tr>`).join('')}</tbody></table></div>` : '<p class="small muted">Every unit has been inspected in the last 12 months.</p>'}</details>
+    <details class="card"><summary><b>Last inspection by unit</b> <span class="small muted">${(n => n + (n === 1 ? " unit" : " units"))(Object.keys(inspLast()).length)}</span></summary>${(r => r.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th>Unit</th><th>Asset</th><th>Last inspected</th><th>By</th><th>Result</th><th>Work order</th></tr></thead><tbody>${r.map(x => { const a = assetById(x.assetId), b = inspItems(x).filter(i => i.v === 'A' || i.v === 'B');
+      return `<tr><td><b>${esc(x.unit)}</b></td><td>${esc(a ? assetLabel(a) : '')}</td><td><button class="link" type="button" data-insp="${x.id}">${esc(day(x.at))}</button></td><td>${esc(pn(x.by))}</td><td>${b.length ? `<span class="tag ${b.some(i => i.v === 'A') ? 'red' : 'amber'}">${b.length} to fix</span>` : '<span class="tag green">all OK</span>'}</td><td>${x.woId ? `<button class="link" type="button" data-wo="${x.woId}">${esc(x.woNo || 'WO')}</button>` : ''}</td></tr>`; }).join('')}</tbody></table></div>` : '<p class="small muted">No finished inspections yet.</p>')(Object.values(inspLast()).filter(x => !IF.cat || catOf(x.unit) === IF.cat).sort((a, b) => String(a.unit).localeCompare(String(b.unit), undefined, { numeric: true })))}</details>
+    <details class="card"><summary><b>Print a blank checklist</b> <span class="small muted">to do an inspection on paper</span></summary><div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${Object.entries(MAINT).map(([k, t]) => `<button class="btn sm" data-miblank="${k}" type="button">${esc(t.name)}</button>`).join('')}</div></details>`;
   if ($('#miNew', p)) $('#miNew', p).onclick = () => inspStart();
   $$('[data-if]', p).forEach(b => b.onclick = () => { IF.f = b.dataset.if; inspTab(p); });
+  $$('[data-ift]', p).forEach(b => b.onclick = () => { IF.f = b.dataset.ift === IF.f ? 'all' : b.dataset.ift; inspTab(p); if (IF.f === 'due') { const c = $('#miDueC', p); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); } });
+  $('#miCat', p).onchange = e => { IF.cat = e.target.value; inspTab(p); };
   const q = $('#miQ', p); q.oninput = () => { IF.q = q.value; inspTab(p); const n = $('#miQ', p); n.focus(); n.setSelectionRange(n.value.length, n.value.length); };
   $$('[data-insp]', p).forEach(b => b.onclick = () => viewInsp(b.dataset.insp));
+  $$('[data-wo]', p).forEach(b => b.onclick = () => openWO(b.dataset.wo));
+  $$('[data-midue]', p).forEach(b => b.onclick = () => inspStart(b.dataset.midue));
+  $$('[data-miblank]', p).forEach(b => b.onclick = () => printSheet(null, b.dataset.miblank));
+  $('#miRpt', p).onclick = () => CX.go && CX.go('rep:Fleet & Shop#minsp');
 }
 // Crew app: its own screen, before Work orders
 export function crewInsp() {
@@ -1399,3 +1423,4 @@ export function printInspList(list, withWO, wos = []) {
     return `<section class="pg page">${inspSheetHTML(x)}</section>${w ? `<section class="pg page">${woSheetHTML(w)}</section>` : ''}`; }).join(''));
 }
 export { inspNoOf, inspItems };
+export const inspLoaded = id => W.insp.some(x => x.id === id);
