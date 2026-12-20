@@ -115,9 +115,9 @@ export function planHTML(d) {
 // Copies for the COR auditor (latest year with a plan, and last full year's trend report).
 export async function auditCopies() {
   const y = new Date().getFullYear(), out = [], d = P.docs[y] || P.docs[y - 1];
-  if (d) out.push({ id: 'plan', t: `${d.year} HSE evaluation and action plan`, html: `<!doctype html><html><head><meta charset="utf-8"><style>${(await import('./printkit.js')).PCSS}</style></head><body><section class="pg">${planHTML(d)}</section></body></html>` });
+  if (d) out.push({ id: 'plan', t: `${d.year} HSE evaluation and action plan`, html: `<!doctype html><html><head><meta charset="utf-8"><style>${(await import('./printkit.js')).PCSS}</style></head><body><section class="pg">${planHTML(d)}</section>${(await import('./printkit.js')).PG_WRAP}</body></html>` });
   const ty = +today().slice(5, 7) >= 3 ? y : y - 1, e = P.ext[ty] || (X.corData ? await X.corData(ty + '-01-01', ty + '-12-31').catch(() => null) : null);
-  if (e) out.push({ id: 'trend', t: `${ty} safety trend report`, html: `<!doctype html><html><head><meta charset="utf-8"><style>${(await import('./printkit.js')).PCSS}</style></head><body><section class="pg">${trendHTML(trendData(ty, e))}</section></body></html>` });
+  if (e) out.push({ id: 'trend', t: `${ty} safety trend report`, html: `<!doctype html><html><head><meta charset="utf-8"><style>${(await import('./printkit.js')).PCSS}</style></head><body><section class="pg">${trendHTML(trendData(ty, e))}</section>${(await import('./printkit.js')).PG_WRAP}</body></html>` });
   return out;
 }
 // Add an action to a year's plan (used by internal audit findings).

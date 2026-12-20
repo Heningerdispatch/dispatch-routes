@@ -9,6 +9,8 @@ import { watchQuiz, quizPending, lastPass, sendQuiz, quizState, printCert } from
 // Until Safety is launched nothing is sent to anyone (Admin → Groups & access).
 const sHeld = () => !(X && X.safetyLive && X.safetyLive());
 import { QUIZ } from './quizdata.js';
+import { SVG } from './drawings.js';
+import { PG_WRAP } from './printkit.js';
 
 let X = null;
 const SF = { list: [], sigs: {}, certs: [], view: 'list', draft: null, type: '', q: '', ready: false };
@@ -104,7 +106,7 @@ export const SFORMS = [
     { k: 'outc', t: 'checks', l: 'Outcome (for the safety statistics)', opts: ['First aid only', 'Medical aid (doctor, clinic or hospital)', 'Lost time (missed work after the day of injury)', 'Modified duties', 'Property or equipment damage'] },
     { t: 'h', l: 'First aid or medical aid (if applicable)' },
     { k: 'aid', t: 'fixed', rows: ['Family doctor or clinic', 'Ambulance or hospital', 'First aid', 'Other'], col: 'Details' },
-    { k: 'injury', t: 'area', l: 'Description of injury (if applicable)' }, { k: 'injSketch', t: 'sketch', l: 'Injury diagram (optional)' },
+    { k: 'injury', t: 'area', l: 'Description of injury (if applicable)' }, { k: 'injSketch', t: 'sketch', bg: 'body', l: 'Injury diagram: circle where on the body (optional)' },
     { k: 'wit', t: 'table', l: 'Witnesses (statements below)', cols: [['name', 'Name', 'text'], ['phone', 'Phone', 'text']], min: 1, add: '+ Add a witness' },
     { k: 'veh', t: 'radio', l: 'Was a vehicle involved?', opts: ['No', 'Yes'], def: 'No', redraw: true },
     { t: 'h', l: 'Company vehicle', when: d => d.veh === 'Yes' },
@@ -112,7 +114,7 @@ export const SFORMS = [
     { t: 'h', l: 'Other party’s vehicle', when: d => d.veh === 'Yes' },
     ...[['opDriver', 'Driver’s name'], ['opIns', 'Insurance company'], ['opLic', 'Driver’s licence no.'], ['opPol', 'Policy no.'], ['opAddr', 'Address'], ['opPlate', 'Licence plate'], ['opPhone', 'Phone no.'], ['opMake', 'Vehicle make / model'],
       ['opEmail', 'Email'], ['opVin', 'VIN no.'], ['opOwner', 'Owner’s name (if different from driver)'], ['opOwnerC', 'Owner’s contact info (if different from driver)']].map(([k, l]) => ({ k, l, t: 'text', when: d => d.veh === 'Yes' })),
-    { k: 'truckPng', t: 'img', l: 'Truck damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'img', l: 'Trailer damage (circled by the crew)', when: d => d.veh === 'Yes' }, { k: 'otherPng', t: 'img', l: 'Other vehicle damage (circled by the crew)', when: d => d.veh === 'Yes' },
+    { k: 'truckPng', t: 'sketch', bg: 'truck', l: 'Truck damage: circle it', when: d => d.veh === 'Yes' }, { k: 'trailerPng', t: 'sketch', bg: 'trailer', l: 'Trailer damage: circle it', when: d => d.veh === 'Yes' }, { k: 'otherPng', t: 'sketch', bg: 'other', l: 'Other vehicle damage: circle it', when: d => d.veh === 'Yes' },
     { k: 'cvDmg', t: 'area', l: 'Vehicle damage: company vehicle', when: d => d.veh === 'Yes' }, { k: 'opDmg', t: 'area', l: 'Vehicle damage: other vehicle', when: d => d.veh === 'Yes' },
     { t: 'h', l: 'What happened', note: 'Completed by the person(s) involved in the incident.' },
     { k: 'prop', t: 'area', l: 'Description of property or equipment damage (if applicable)' }, { k: 'desc', t: 'area', l: 'Description of incident', rows: 6 }, { k: 'scene', t: 'sketch', l: 'Sketch the scene (optional)' },
@@ -296,7 +298,7 @@ function fieldHTML(f, d) {
     case 'radio': return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts">${f.opts.map(o => `<label><input type="radio" name="${id}" data-p="${f.k}" value="${esc(o)}" ${v === o ? 'checked' : ''} ${f.redraw ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}${v ? `<button class="link small" type="button" data-clr="${f.k}">clear</button>` : ''}</div></div>`;
     case 'checks': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts${f.cols ? ' cols' : ''}">${f.opts.concat(f.other ? ['Other'] : []).map(o => `<label><input type="checkbox" data-pc="${f.k}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''} ${f.redraw || (f.other && o === 'Other') ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}</div>
       ${f.other && arr.includes('Other') ? `<input data-p="${f.k}Other" placeholder="Other: describe" value="${esc(d[f.k + 'Other'] || '')}" style="margin-top:4px">` : ''}</div>`; }
-    case 'sig': case 'sketch': return `<div class="sff ${f.t === 'sketch' ? 'wide' : ''}"><span class="f">${esc(f.l)}</span>${f.t === 'sig' ? sigBox(f.k, v, f.l) : `<div class="sfsig sketch">${v ? `<img src="${v}" alt="">` : '<span class="muted small">Nothing drawn</span>'}<button class="btn sm" type="button" data-sig="${f.k}" data-sigl="${esc(f.l)}" data-big="1">${v ? 'Draw again' : '✏️ Draw'}</button>${v ? `<button class="link" type="button" data-sigx="${f.k}">Clear</button>` : ''}</div>`}</div>`;
+    case 'sig': case 'sketch': return `<div class="sff ${f.t === 'sketch' ? 'wide' : ''}"><span class="f">${esc(f.l)}</span>${f.t === 'sig' ? sigBox(f.k, v, f.l) : `<div class="sfsig sketch">${v ? `<img src="${v}" alt="">` : '<span class="muted small">Nothing drawn</span>'}<button class="btn sm" type="button" data-sig="${f.k}" data-sigl="${esc(f.l)}" data-big="1" data-bg="${f.bg || ''}">${v ? (f.bg ? '✏️ Add marks' : 'Draw again') : (f.bg ? '✏️ Circle it' : '✏️ Draw')}</button>${v ? `<button class="link" type="button" data-sigx="${f.k}">Clear</button>` : ''}</div>`}</div>`;
     case 'photos': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfphotos">${arr.map((src, i) => `<figure><img src="${src}" alt="Photo ${i + 1}"><button class="link small" type="button" data-phx="${f.k}.${i}">Remove</button></figure>`).join('')}
       ${arr.length < 6 ? `<label class="btn sm">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-ph="${f.k}"></label><label class="btn sm">🖼 From photos<input type="file" accept="image/*" multiple hidden data-ph="${f.k}"></label>` : ''}</div><p class="small muted" style="margin:2px 0 0">Up to 6. They’re shrunk to save space.</p></div>`; }
     case 'attend': { const arr = v || [], fid = SF.draft.id, inIds = arr.map(a => a.pid).filter(Boolean);
@@ -372,7 +374,7 @@ function wireEditor(p) {
       d.att = [...(d.att || []), ...crew.map(x => ({ pid: x.id, name: x.name, sig: '' }))]; D.dirty = true; repaint(); toast(crew.length ? `Added ${crew.length}` : 'Everyone on the crew is already on the list'); }
     else if ('attname' in b.dataset) { const n = ($('#sfAttName').value || '').trim(); if (!n) return toast('Type a name', 'bad'); d.att = [...(d.att || []), { pid: '', name: n, sig: '' }]; D.dirty = true; repaint(); }
     else if (b.dataset.clr) { d[b.dataset.clr] = ''; D.dirty = true; repaint(); }
-    else if (b.dataset.sig) signPad(b.dataset.sig, b.dataset.sigl, !!b.dataset.big);
+    else if (b.dataset.sig) signPad(b.dataset.sig, b.dataset.sigl, !!b.dataset.big, b.dataset.bg || '');
     else if (b.dataset.sigx) { setP(d, b.dataset.sigx, ''); D.dirty = true; repaint(); }
     else if (b.dataset.phx) { const [k, i] = b.dataset.phx.split('.'); d[k].splice(+i, 1); D.dirty = true; repaint(); }
   };
@@ -399,12 +401,18 @@ function addPhotos(input) {
     .then(srcs => { D.data[k] = [...(D.data[k] || []), ...srcs.filter(Boolean)]; D.dirty = true; repaint(); });
 }
 // Signature / sketch pad in the dialog. Saved as a trimmed PNG.
-function signPad(path, label, big) {
-  const w = big ? 640 : 520, h = big ? 380 : 180;
-  const d = X.dialog(label, `<p class="small muted" style="margin-top:0">${big ? 'Draw with a finger or the mouse.' : 'Sign with a finger or the mouse.'}</p><canvas id="sfPad" width="${w}" height="${h}" style="width:100%;max-width:${w}px;aspect-ratio:${w}/${h};border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>`,
-    [{ label: 'Clear', run: () => { const c = $('#sfPad'); c.getContext('2d').clearRect(0, 0, c.width, c.height); c.dataset.ink = ''; } }, { label: 'Cancel' },
+function signPad(path, label, big, bg = '') {
+  // With a drawing behind (body, truck, trailer, other vehicle): the outline shows on the pad on any screen, marks are red,
+  // and marks already made (by the crew on their phone, say) stay so the office can add to them. Saved as one PNG.
+  const vb = bg && SVG[bg] ? (SVG[bg].match(/viewBox="0 0 (\d+) (\d+)"/) || [0, 420, 330]) : null;
+  const w = vb ? Math.min(1200, vb[1] * 2) : big ? 640 : 520, h = vb ? Math.round(w * vb[2] / vb[1]) : big ? 380 : 180, prev = bg ? getP(SF.draft.data, path) : '';
+  const d = X.dialog(label, `<p class="small muted" style="margin-top:0">${bg ? 'Circle or mark it with a finger or the mouse.' : big ? 'Draw with a finger or the mouse.' : 'Sign with a finger or the mouse.'}</p><canvas id="sfPad" width="${w}" height="${h}" style="width:min(100%, ${vb ? Math.round(60 * w / h) + "vh" : w + "px"});aspect-ratio:${w}/${h};border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none;display:block;margin:0 auto"></canvas>`,
+    [{ label: bg ? 'Clear marks' : 'Clear', run: () => { const c = $('#sfPad'); c.getContext('2d').clearRect(0, 0, c.width, c.height); c.dataset.ink = ''; if (bgImg) c.getContext('2d').drawImage(bgImg, 0, 0, c.width, c.height); } }, { label: 'Cancel' },
      { label: 'Done', cls: 'primary', run: dd => { const c = $('#sfPad'); setP(SF.draft.data, path, c.dataset.ink ? c.toDataURL('image/png') : ''); SF.draft.dirty = true; dd.close(); repaint(); } }]);
-  const c = $('#sfPad'), g = c.getContext('2d'); g.lineWidth = big ? 2.5 : 2.2; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#14202b';
+  const c = $('#sfPad'), g = c.getContext('2d'); let bgImg = null;
+  g.lineWidth = vb ? Math.round(w / 140) : big ? 2.5 : 2.2; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = vb ? '#d0021b' : '#14202b';
+  if (vb) { const im = new Image(); im.onload = () => { bgImg = im; if (prev) { const p0 = new Image(); p0.onload = () => { g.drawImage(p0, 0, 0, c.width, c.height); c.dataset.ink = '1'; }; p0.src = prev; } else g.drawImage(im, 0, 0, c.width, c.height); };
+    im.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(SVG[bg]); }
   let on = false; const pt = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) * c.width / r.width, (e.clientY - r.top) * c.height / r.height]; };
   c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
   c.onpointermove = e => { if (!on) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); c.dataset.ink = '1'; };
@@ -421,7 +429,9 @@ const PCSS = `body{font:11.5px/1.4 system-ui,Segoe UI,Arial;margin:0;color:#1420
   table{width:100%;border-collapse:collapse;margin:4px 0}th{background:#eef3ef;text-align:left;font-weight:700;border-bottom:2px solid #2f6b3a}th,td{padding:4px 6px;border-bottom:1px solid #dde3e8;vertical-align:top}tr{break-inside:avoid}
   .sig img{height:42px}.sk img{max-height:220px;max-width:100%;border:1px solid #dde3e8}.ph img{height:150px;margin:0 6px 6px 0;border:1px solid #dde3e8}
   .no{color:#a2410f;font-weight:700}.ok{color:#1d6b2f}.pre{white-space:pre-wrap}.chk{display:inline-block;margin-right:12px}.foot{margin-top:14px;font-size:10px;color:#6b7a87}.opts{display:flex;flex-wrap:wrap;gap:2px 14px;margin-top:3px}.opts.c2{display:grid;grid-template-columns:1fr 1fr}
-  .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}@page{margin:0}@media print{.pg{padding:14mm 14mm 12mm}}`;   // margin 0 hides the browser's own date/time and web address on the printout
+  .line{display:inline-block;min-width:180px;border-bottom:1px solid #14202b;height:14px;vertical-align:bottom}.box{border:1px solid #9aa6b0;border-radius:4px;height:80px;margin-top:3px}table.att td{height:26px}
+  .pgw{width:100%;border-collapse:collapse;margin:0}.pgw>thead>tr>td,.pgw>tfoot>tr>td,.pgw>tbody>tr>td{padding:0;border:0}.pgw>tbody>tr{break-inside:auto}.pgw .sp{height:0}
+  @page{margin:0}@media print{.pg{padding:0 14mm}.pgw .sp{height:13mm}}`;   // margin 0 hides the browser's own date/time and web address on the printout
 // For the My Day incident card: open a report in Safety forms, or print it (anyone in management, even without Safety).
 export function openSfRec(r) { SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; if (X.go) X.go('sforms'); else X.draw(); }
 export const printSfRec = r => printRec(r);
@@ -473,7 +483,7 @@ export function recDoc(r, blank = false) {
   return (`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(def.name.toUpperCase())}</h1><div class="sub">${esc([r.title, dLong(recDate(r))].filter(Boolean).join(' · '))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
-    ${html}<p class="foot">${by}${by ? '.' : ''}</p></section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+    ${html}<p class="foot">${by}${by ? '.' : ''}</p></section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
 }
 
 // Safety meetings over the last 12 months: one row per month (red if none was held), attendance by person, open action items.
@@ -494,7 +504,7 @@ function printMeetingReport() {
       return `<tr><td>${i ? '' : esc(moName(m))}</td><td>${esc(dLong(recDate(r)))}</td><td>${esc(r.data.fac || '')}</td><td>${esc(r.data.loc || '')}</td><td>${att.length}${!att.length ? '' : sg < att.length ? ` (${sg} signed)` : ' ✓ all signed'}</td><td>${esc(topics(r).join('; '))}</td></tr>`; }).join('') : `<tr class="miss"><td>${esc(moName(m))}</td><td colspan="5">No meeting</td></tr>`; }).join('')}</tbody></table>
     <h2>Attendance by person</h2>${Object.keys(people).length ? `<table><thead><tr><th>Name</th><th>Meetings attended</th><th>Signed</th><th>Last attended</th></tr></thead><tbody>${Object.values(people).sort((a, b) => a.name.localeCompare(b.name)).map(p => `<tr><td>${esc(p.name)}</td><td>${p.n} of ${mtgs.length}</td><td>${p.signed}</td><td>${esc(dLong(p.last))}</td></tr>`).join('')}</tbody></table>` : '<p>No attendees recorded.</p>'}
     <h2>Open action items from meetings</h2>${acts.length ? `<table><thead><tr><th>Item</th><th>Person responsible</th><th>Target date</th><th>Meeting</th></tr></thead><tbody>${acts.map(({ r, row }) => `<tr><td>${esc(row.item || '')}</td><td>${esc(row.who || '')}</td><td>${esc(dLong(row.due))}</td><td>${esc(dLong(recDate(r)))}</td></tr>`).join('')}</tbody></table>` : '<p>None open.</p>'}
-    </section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+    </section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
 
@@ -754,7 +764,7 @@ export function corTab(p) {
     w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Safety statistics</title><style>${PCSS}td.n,th.n{text-align:right}@page{size:letter ${ms.length > 4 ? 'landscape' : 'portrait'};margin:0}</style></head><body><section class="pg">
       <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>SAFETY STATISTICS</h1><div class="sub">${esc(dLong(from))} to ${esc(dLong(to))}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
       <h2>Incidents</h2>${tbl(COR_INC)}${tot.hours ? `<p>Recordable injury rate: <b>${rate(rec(tot), tot.hours)}</b> · Lost time rate: <b>${rate(tot.lost || 0, tot.hours)}</b> (per 200,000 hours worked)</p>` : ''}
-      <h2>Safety activity</h2>${tbl(COR_ACT)}</section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); };
+      <h2>Safety activity</h2>${tbl(COR_ACT)}</section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); };
 }
 // Paper records for one month: counts by kind, plus scans (PDF or photos) of the paper.
 function paperForm(m0) {
@@ -900,7 +910,7 @@ function printProfile(x, m) {
     <h2>Safety meetings</h2>${tbl(['Date', 'Location', 'Facilitator', 'Signed'], m.meets.sort((a, b) => recDate(b).localeCompare(recDate(a))).map(r => { const a = (r.data.att || []).find(a => a.pid === x.id || a.name === x.name); return [esc(dLong(recDate(r))), esc(r.data.loc || ''), esc(r.data.fac || ''), a && attSigned(r.id, a) ? '✓' : '<span class="no">No</span>']; }))}
     <h2>Incidents</h2>${tbl(['Date', 'Report'], m.inc.map(r => [esc(dLong(recDate(r))), esc(r.title || 'Incident report')]))}
     <h2>Open action items</h2>${tbl(['Item', 'Due', 'From'], m.acts.map(({ r, f, row }) => [esc(f.cols.filter(([, , tt]) => tt === 'text' || tt === 'area').map(([k]) => row[k]).filter(Boolean).join(': ')), esc(dLong(row.due)), esc(FORM(r.type).name)]))}
-    </section><script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+    </section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
 // Red badge on the Safety dashboard tab: follow-ups past due + signatures over 24 h + pre-use defects not fixed.
@@ -940,7 +950,7 @@ function trainingDocOld() {
       <td>${(() => { const q = lastPass(p.id); return q ? 'Passed ' + esc(dLong(new Date(q.at).toISOString().slice(0, 10))) : ''; })()}</td></tr>`; }).join('');
   return `<!doctype html><html><head><meta charset="utf-8"><title>Training records</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING &amp; TICKETS</h1><div class="sub">Active employees · ${esc(dLong(today()))}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
-    <table><thead><tr><th style="width:28%">Employee</th><th>Training, tickets &amp; certificates</th><th style="width:16%">Safety quiz</th></tr></thead><tbody>${rows}</tbody></table></section></body></html>`;
+    <table><thead><tr><th style="width:28%">Employee</th><th>Training, tickets &amp; certificates</th><th style="width:16%">Safety quiz</th></tr></thead><tbody>${rows}</tbody></table></section>${PG_WRAP}</body></html>`;
 }
 
 /* ---------- Training matrix ----------
@@ -984,7 +994,7 @@ export function matrixDoc() {
   return `<!doctype html><html><head><meta charset="utf-8"><title>Training records matrix</title><style>${PCSS}td,th{font-size:10px}@page{size:letter landscape;margin:0}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>TRAINING RECORDS MATRIX</h1><div class="sub">Active employees · ${esc(dLong(today()))} · first date / ↻ latest refresh / expiry</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
     <table><thead><tr><th>Employee</th>${MX_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}<th>Safety quiz</th></tr></thead><tbody>${ppl.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${MX_COLS.map(([, re]) => `<td>${cellP(mxCell(x, re))}</td>`).join('')}<td>${(q => q ? esc(dS(new Date(q.at).toISOString().slice(0, 10))) : '')(lastPass(x.id))}</td></tr>`).join('')}</tbody></table>
-    <h2>Supervisor training</h2><table><thead><tr><th>Supervisor</th>${SUP_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${sup.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${SUP_COLS.map(([, re]) => { const c = mxCell(x, re); return `<td>${c.n ? esc(dS(c.ref || c.ini) || '✓') : '<span style="color:#a2410f">Not on file</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></section></body></html>`;
+    <h2>Supervisor training</h2><table><thead><tr><th>Supervisor</th>${SUP_COLS.map(([l]) => `<th>${esc(l)}</th>`).join('')}</tr></thead><tbody>${sup.map(x => `<tr><td><b>${esc(x.name)}</b>${x.position ? '<br>' + esc(x.position) : ''}</td>${SUP_COLS.map(([, re]) => { const c = mxCell(x, re); return `<td>${c.n ? esc(dS(c.ref || c.ini) || '✓') : '<span style="color:#a2410f">Not on file</span>'}</td>`; }).join('')}</tr>`).join('')}</tbody></table></section>${PG_WRAP}</body></html>`;
 }
 
 // Facts the onboarding checklist ticks on its own.

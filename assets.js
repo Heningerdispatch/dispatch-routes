@@ -417,7 +417,7 @@ async function printCards(list, hist, docs, pkg = false, preFull = 0) {
       ${a.gross && a.tare ? `<p>Payload capacity (gross − tare): <b>${(a.gross - a.tare).toLocaleString()} kg</b></p>` : ''}${a.notes ? `<h2>Notes</h2><p class="pre">${esc(a.notes)}</p>` : ''}${dc}${h}<p class="foot">${[pkg ? 'Auditor package: each work order follows on its own page.' : '', preFull ? 'Each pre-use inspection follows on its own page.' : '', !pkg && !preFull && hist ? 'Full history included.' : ''].filter(Boolean).join(' ')}</p></section>` + woPages);
   }
   w.document.open();
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(list.length === 1 ? 'Asset ' + list[0].unit : 'Asset cards')}</title><style>${(await import('./printkit.js')).PCSS}</style></head><body>${pages.join('')}<script>window.onload=()=>setTimeout(()=>print(),600)<\/script></body></html>`);
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(list.length === 1 ? 'Asset ' + list[0].unit : 'Asset cards')}</title><style>${(await import('./printkit.js')).PCSS}</style></head><body>${pages.join('')}${(await import('./printkit.js')).PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),600)<\/script></body></html>`);
   w.document.close();
 }
 

@@ -32,6 +32,9 @@ export const formTable = (pairs, perRow = 2) => {
   const rows = []; for (let i = 0; i < pairs.length; i += perRow) rows.push(pairs.slice(i, i + perRow));
   return `<table class="ftab"><tbody>${rows.map(r => `<tr>${r.map(([l, v], j) => `${j ? '<td class="gap"></td>' : ''}<td class="fl">${esc(l)}</td><td class="fv">${v == null || v === '' ? '&nbsp;' : v}</td>`).join('')}${r.length < perRow ? '<td class="gap"></td><td class="fl"></td><td></td>' : ''}</tr>`).join('')}</tbody></table>`;
 };
+// Pages print with no browser margin (that hides the browser's date and web address), so every page needs its own top and bottom
+// margin: each section.pg is wrapped in a table whose empty header and footer rows repeat on every printed page. Safe to run twice.
+export const PG_WRAP = `<script>document.querySelectorAll('section.pg').forEach(p=>{if(p.firstElementChild&&p.firstElementChild.classList.contains('pgw'))return;p.innerHTML='<table class="pgw"><thead><tr><td><div class="sp"></div></td></tr></thead><tfoot><tr><td><div class="sp"></div></td></tr></tfoot><tbody><tr><td>'+p.innerHTML+'</td></tr></tbody></table>'})<\/script>`;
 export const logoURL = () => new URL('logo.png', location.href).href;
 export const header = (title, sub, co = {}) => `<header><img src="${logoURL()}" alt=""><div><h1>${esc(title)}</h1>${sub ? `<div class="sub">${sub}</div>` : ''}</div>
   <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>`;
@@ -41,6 +44,6 @@ export function printWin(msg = 'Getting the report ready…') { const w = docWin
 export function printDoc(title, pagesHTML, { landscape = false, win = null } = {}) {
   const w = win || docWin(); if (!w) { toast('Allow pop-ups for this page to print', 'bad'); return null; } if (win) w.document.open();
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(title)}</title><style>${PCSS}@page{size:letter ${landscape ? 'landscape' : 'portrait'};margin:0}</style></head><body>${pagesHTML}
-    <script>document.querySelectorAll('section.pg').forEach(p=>{p.innerHTML='<table class="pgw"><thead><tr><td><div class="sp"></div></td></tr></thead><tfoot><tr><td><div class="sp"></div></td></tr></tfoot><tbody><tr><td>'+p.innerHTML+'</td></tr></tbody></table>'});window.onload=()=>setTimeout(()=>print(),500)<\/script></body></html>`);
+    ${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),500)<\/script></body></html>`);
   w.document.close(); return w;
 }
