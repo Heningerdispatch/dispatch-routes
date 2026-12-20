@@ -652,7 +652,8 @@ const COR_INC = [['workers', 'Number of workers (clocked in that month)'], ['hou
 const COR_ACT = [['hazard', 'Hazard reports submitted'], ['meetAll', 'Safety meetings & toolbox talks', [['meet', 'in the app'], ['nTool', 'toolbox talks in Nektar'], ['pTool', 'on paper']]],
   ['train', 'Training sessions held', [['orient', 'orientations in the app'], ['pTrain', 'on paper']]], ['drill', 'Drills held'],
   ['inspAll', 'Work site inspections', [['siteInsp', 'in the app'], ['pInsp', 'on paper']]], ['preAll', 'Pre-use inspections', [['hlPre', 'in the app'], ['pPre', 'on paper']]],
-  ['flhaAll', 'FLHAs (site hazard assessments)', [['hlFlha', 'HL crew app'], ['nFlha', 'Nektar'], ['pFlha', 'on paper']]]];
+  ['flhaAll', 'FLHAs (site hazard assessments)', [['hlFlha', 'HL crew app'], ['nFlha', 'Nektar'], ['pFlha', 'on paper']]],
+  ['hlMi', 'Maintenance inspections (equipment)', [['hlMiBad', 'found items to fix (A or B)'], ['hlMiWo', 'became a work order'], ['hlMiFix', 'repairs finished (work order done)']]]];
 const COR_MORE = [['inc', 'Incident reports (all)'], ['loss', 'Loss incidents'], ['refuse', 'Work refusals'], ['harass', 'Harassment or violence reports'], ['illness', 'Occupational illness'],
   ['meetAtt', 'Safety meeting attendees'], ['orientNew', 'Orientations: new hires'], ['quiz', 'Safety training quizzes passed'], ['fha', 'Formal hazard assessments'],
   ['hlPreDef', 'Pre-use inspections with defects'], ['hlPreFix', '…defects fixed (work order done)'], ['caOpen', 'Corrective / action items raised'], ['caDone', 'Corrective / action items completed'], ['hlVisits', 'Site visits in the HL crew app'], ['visitor', 'Visitors signed in']];
@@ -681,6 +682,7 @@ function corLocal(from, to, ext) {
   Object.entries((SF.paper && SF.paper.m) || {}).forEach(([m, x]) => { if (!(m >= from.slice(0, 7) && m <= to.slice(0, 7))) return;
     Object.entries(PKEY).forEach(([pk, k]) => { if (+x[pk]) add(k, +x[pk]); }); Object.values(x.x || {}).forEach(n => { if (+n) add('pOther', +n); }); });
   if (ext) { ext.visits.forEach(v => { if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } }); (ext.solo || []).forEach(x => { if (inR(x.k)) add('hlFlha'); }); ext.nlog.forEach(x => { if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); }); ext.preuse.forEach(x => { if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } });
+    (ext.minsp || []).forEach(x => { if (inR(x.k)) { add('hlMi'); if (x.bad) add('hlMiBad'); if (x.wo) add('hlMiWo'); if (x.fixed) add('hlMiFix'); } });
     const w = new Set(); (ext.punch || []).forEach(x => { if (inR(x.k)) { w.add(x.pid); add('hours', x.h); } }); if (w.size) o.workers = w.size; if (o.hours) o.hours = Math.round(o.hours); }
   o.meetAll = (o.meet || 0) + (o.nTool || 0) + (o.pTool || 0); o.train = (o.orient || 0) + (o.pTrain || 0); o.inspAll = (o.siteInsp || 0) + (o.pInsp || 0); o.preAll = (o.hlPre || 0) + (o.pPre || 0); o.flhaAll = (o.hlFlha || 0) + (o.nFlha || 0) + (o.pFlha || 0);
   return o;
