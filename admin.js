@@ -62,7 +62,7 @@ import { GROUPS, GROUP_FLAGS, groupsCfg, groupId, groupOf, limitTxt, MODULES, is
 import { startTickets, canEditTickets, editTicket, meltBags, addMissedVisit } from './ticketedit.js';
 
 const app = $('#app');
-const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: (t => t.startsWith('rep:') && RP_OLD[t.slice(4)] ? 'rep:' + RP_OLD[t.slice(4)] : t)(lsGet('dr-admin-tab', 'dash')), unsubs: [] };
+const S = { user: null, ident: null, me: null, events: [], viewEventId: null, repEventId: null, routes: [], sites: {}, people: [], visitsBy: {}, crewsBy: {}, calls: [], monthVis: [], shift: {}, watchers: {}, tab: (t => { const old = { 'rep:Snow & sites': 'rep:Dispatch & Field Tickets', 'rep:Time': 'rep:Time Clock', 'rep:Fleet & shop': 'rep:Fleet & Shop' }; return old[t] || t; })(lsGet('dr-admin-tab', 'dash')), unsubs: [] };
 const OPEN_FLAG_MS = 3 * 3600e3, SHORT_MS = 5 * 60e3, FAR_M = 400;
 
 function clear() { S.unsubs.forEach(u => { try { u(); } catch (e) {} }); S.unsubs = []; Object.values(S.watchers).forEach(u => { try { u(); } catch (e) {} }); S.watchers = {}; S.visitsBy = {}; }
