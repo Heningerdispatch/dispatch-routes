@@ -4,7 +4,7 @@
 // 2. Bills to enter: received POs on account, with a GL account each; mark entered, or download them as QuickBooks bills (.iif).
 // 3. Settings: the GL account list (from QuickBooks), default GL per PO category, company cards, GST account.
 // acct/settings = { gl: [{ num, name, type }], glCat: { cat: acct }, vendGl: { payee: acct }, gstAcct, gstAuto, classJob, cardAcct: { cardId: qbAcct }, csvMap: { cardId: {...} } }
-// acct/stmt-{id} = { card, cardName, from, to, file, lines: [{ id, date, desc, payee, amt, gl, gst, job, memo, poId, ok }], status, exportedAt, at, by }
+// acct/stmt-{id} = { card, cardName, from, to, file, lines: [{ id, date, desc, payee, amt, gl, gst, job, memo, poId, ok, inQB: {by, at}, exp }], status, exportedAt, at, by }
 import { $, $$, esc, toast, errText } from './common.js';
 import { PO_CATS, JOB_CATS, catOpts, allPOs, poTotals, payTxt, poCards, poCanBooks, setPOStatus, books, openPO, poDesc, poPhotos } from './purchasing.js';
 import { loadPdfjs } from './safetydocs.js';
@@ -65,7 +65,7 @@ function stmtList(B) {
   const groups = []; L.forEach(st => { const m = monOf(st); let g = groups.find(x => x.m === m); if (!g) groups.push(g = { m, l: [] }); g.l.push(st); });
   const mLab = m => new Date(m + '-15T12:00').toLocaleDateString('en-CA', { month: 'long', year: 'numeric' });
   const row = st => { const L = st.lines || [], ch = L.reduce((a, l) => a + (+l.amt || 0), 0), ok = L.filter(l => l.ok).length, po = L.filter(l => l.poId).length;
-    return `<tr><td><button class="link" type="button" data-st="${st.id}"><b>${esc(st.cardName || 'Card')}</b></button>${isNew(st) ? ' <span class="tag red">New</span>' : ''}</td><td>${esc(dS(st.from))} – ${esc(dS(st.to))}</td><td class="n">${L.length}</td><td class="n">${money(ch)}</td><td><span class="tag ${ok === L.length ? 'green' : 'amber'}">${ok}/${L.length}</span></td><td>${po}</td><td><span class="tag ${st.status === 'exported' ? 'green' : 'amber'}">${st.status === 'exported' ? 'Sent to QuickBooks ' + esc(dS(ymd(st.exportedAt))) : 'Reviewing'}</span></td><td class="small muted">${st.by ? esc(X.pname(st.by).split(' ')[0]) + ' · ' : ''}${st.at ? esc(dS(ymd(st.at))) : ''}</td></tr>`; };
+    return `<tr><td><button class="link" type="button" data-st="${st.id}"><b>${esc(st.cardName || 'Card')}</b></button>${isNew(st) ? ' <span class="tag red">New</span>' : ''}</td><td>${esc(dS(st.from))} – ${esc(dS(st.to))}</td><td class="n">${L.length}</td><td class="n">${money(ch)}</td><td><span class="tag ${ok === L.length ? 'green' : 'amber'}">${ok}/${L.length}</span></td><td>${po}</td><td>${stTag(st)}</td><td class="small muted">${st.by ? esc(X.pname(st.by).split(' ')[0]) + ' · ' : ''}${st.at ? esc(dS(ymd(st.at))) : ''}</td></tr>`; };
   B.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h3 style="margin:0">Statements</h3><button class="btn sm primary" type="button" id="ccUp">⬆️ Upload statements</button></div>
     <p class="small muted">Upload each card’s statement every month: the PDF from RBC, or the CSV from your bank’s website. Every statement is kept here by month, so you can go back to any one.</p>
     ${A.stmts.length ? `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:6px"><select id="ccYr" style="width:auto"><option value="">All years</option>${yrs.map(y => `<option ${A.yr === y ? 'selected' : ''}>${y}</option>`).join('')}</select><select id="ccCard" style="width:auto"><option value="">All cards</option>${cards.map(c => `<option ${A.card === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select></div>` : ''}
@@ -220,7 +220,7 @@ const NOGST = /interest|annual fee|overlimit|over limit|late fee|nsf|cash advanc
 const gstOf = (l) => A.set.gstAuto === false || !l.amt || NOGST.test((l.desc || '') + ' ' + (l.payee || '')) || NOGST_GL.test(l.gl || '') ? 0 : r2(l.amt * 5 / 105);
 const autoGst = l => { if (!l.gstEd) l.gst = gstOf(l) || 0; };
 function autoFill(s, overwrite) {
-  (s.lines || []).forEach(l => { if (!l.poId) { const sg = suggest(s, l); if (sg.length && (sg.length === 1 || sg[0].score > sg[1].score) && sg[0].score >= 3) l.poId = sg[0].p.id; }
+  (s.lines || []).forEach(l => { if (l.exp) return; if (!l.poId) { const sg = suggest(s, l); if (sg.length && (sg.length === 1 || sg[0].score > sg[1].score) && sg[0].score >= 3) l.poId = sg[0].p.id; }
     const po = l.poId && allPOs().find(p => p.id === l.poId);
     if (overwrite ? l.glBy !== 'you' && !l.ok : !l.gl) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = po && po.acct && po.acct.gl === g ? 'po' : 'auto'; } }
     if (po) fromPO(l, po); if (po && (overwrite || !l.job)) l.job = po.jobCode || l.job;
@@ -245,23 +245,31 @@ function missingPOs(s) {
   const used = new Set(A.stmts.flatMap(x => (x.lines || []).map(l => l.poId).filter(Boolean))), lo = addDays(s.from, -3), hi = addDays(s.to, 3);
   return cardPOs(s).filter(p => !used.has(p.id) && ymd(p.at) >= lo && ymd(p.at) <= hi).sort((a, b) => a.at - b.at);
 }
+// Already in QuickBooks: a line entered by hand (e.g. it paid a bill already in A/P), left out of the import file.
+// exp: when the line went out in an import file, so it never goes out twice. Statements sent before per-line stamps count their reviewed, coded lines as sent then.
+const expAt = (s, l) => l.exp || (!l.inQB && s.status === 'exported' && s.exportedAt && !(s.lines || []).some(x => x.exp) && l.ok && l.gl ? s.exportedAt : 0);
+const leftOf = s => (s.lines || []).filter(l => +l.amt && !l.inQB && !expAt(s, l));
+const stTag = st => { const L = st.lines || [], left = leftOf(st).length, sent = L.some(l => expAt(st, l)), last = Math.max(st.exportedAt || 0, ...L.map(l => l.exp || 0));
+  return st.status === 'exported' && !left ? `<span class="tag green">Sent to QuickBooks ${esc(dS(ymd(last)))}</span>` : sent ? `<span class="tag amber">Part sent ${esc(dS(ymd(last)))} · ${left} left</span>` : '<span class="tag amber">Reviewing</span>'; };
 const addDays = (k, n) => { const d = new Date(k + 'T12:00'); d.setDate(d.getDate() + n); return ymd(d.getTime()); };
 function review(p, s) {
   // Opening it clears the alert for others; the uploader keeps theirs until Got it or it's sent to QuickBooks.
   if (s.by !== X.me() && !(s.seenBy || []).includes(X.me())) { s.seenBy = [...(s.seenBy || []), X.me()]; seen(s); }
-  const L = s.lines || [], codes = jobCodes(), ok = L.filter(l => l.ok).length, ex = s.status === 'exported';
-  const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok : A.f === 'nogl' ? !l.gl : A.f === 'nopo' ? !l.poId : true));
+  const L = s.lines || [], codes = jobCodes(), ok = L.filter(l => l.ok).length, nQB = L.filter(l => l.inQB).length, nEx = L.filter(l => expAt(s, l)).length;
+  const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok && !l.inQB : A.f === 'nogl' ? !l.gl && !l.inQB : A.f === 'nopo' ? !l.poId : A.f === 'inqb' ? l.inQB : A.f === 'sent' ? expAt(s, l) : A.f === 'left' ? +l.amt && !l.inQB && !expAt(s, l) : true));
   const tot = L.reduce((a, l) => a + l.amt, 0), gstT = r2(L.reduce((a, l) => a + (+l.gst || 0), 0));
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><button class="btn sm" type="button" id="rvBack">‹ Statements</button>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="rvAuto">✨ Fill in GL and match POs</button><button class="btn sm" type="button" id="rvAdd">+ Line</button><button class="btn sm" type="button" id="rvDel" style="color:#b8323a">Delete statement</button><button class="btn sm primary" type="button" id="rvIif">⬇️ QuickBooks file (.iif)</button></div></div>
     <h2 style="margin:8px 0 2px">${esc(s.cardName)} · ${esc(dS(s.from))} – ${esc(dS(s.to))}</h2>
-    <p class="small muted" style="margin:0">${L.length} lines · ${money(tot)} · <b>${ok}</b> reviewed · ${L.filter(l => l.poId).length} matched to a PO${ex ? ` · <span class="tag green">Sent to QuickBooks ${esc(dS(ymd(s.exportedAt)))}</span>` : ''}${s.file ? ' · from ' + esc(s.file) : ''}</p>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select id="rvF" style="width:auto">${[['all', 'All lines'], ['todo', 'Not reviewed'], ['nogl', 'No GL account'], ['nopo', 'No PO']].map(([v, l]) => `<option value="${v}" ${A.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <p class="small muted" style="margin:0">${L.length} lines · ${money(tot)} · <b>${ok}</b> reviewed · ${L.filter(l => l.poId).length} matched to a PO${nQB ? ` · <b>${nQB}</b> already in QuickBooks` : ''}${nEx ? ` · <b>${nEx}</b> sent in a file` : ''} · ${stTag(s)}${s.file ? ' · from ' + esc(s.file) : ''}</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select id="rvF" style="width:auto">${[['all', 'All lines'], ['todo', 'Not reviewed'], ['nogl', 'No GL account'], ['nopo', 'No PO'], ['left', 'Still to go to QuickBooks'], ['inqb', 'Already in QuickBooks'], ['sent', 'Sent in a file']].map(([v, l]) => `<option value="${v}" ${A.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="small">Set GL for the lines shown <select id="rvBulk" style="width:auto">${glOpts('', '…')}</select></label><button class="btn sm" type="button" id="rvAll">✓ Mark shown lines reviewed</button></div></div>
   <div class="card" style="padding:0;overflow:hidden">
   ${show.map(l => { const sg = suggest(s, l), po = l.poId && allPOs().find(x => x.id === l.poId);
-    return `<div class="ccl ${l.ok ? 'ok' : ''}">
+    const ea = expAt(s, l);
+    return `<div class="ccl ${l.ok ? 'ok' : ''} ${l.inQB || ea ? 'qb' : ''}">
       <div class="ccl1"><label class="cchk" title="Tick once the GL account and GST are right: that saves the line"><input type="checkbox" data-ok="${l.id}" ${l.ok ? 'checked' : ''}> Reviewed</label>
+        ${ea ? `<span class="tag green" title="Went out in the QuickBooks import file, so it won’t go in another one">Sent to QuickBooks ${esc(dS(ymd(ea)))}</span>` : `<label class="cchk qbchk" title="Tick if this charge is already entered in QuickBooks by hand (e.g. it paid a bill already in A/P). It’s left out of the import file."><input type="checkbox" data-qb="${l.id}" ${l.inQB ? 'checked' : ''}> Already in QuickBooks</label>${l.inQB && l.inQB.by ? `<span class="small muted">${esc(X.pname(l.inQB.by).split(' ')[0])} · ${esc(dS(ymd(l.inQB.at)))}</span>` : ''}`}
         <input type="date" data-lf="${l.id}|date" value="${esc(l.date)}" class="ccd">
         <div class="ccp"><input data-lf="${l.id}|payee" value="${esc(l.payee || '')}" placeholder="Payee"><div class="small muted">${esc(l.desc)}</div></div>
         <input type="number" step="0.01" data-lf="${l.id}|amt" value="${esc(l.amt === '' ? '' : (+l.amt).toFixed(2))}" class="cca" aria-label="Amount">
@@ -287,6 +295,7 @@ function review(p, s) {
   $$('[data-lf]', p).forEach(i => { const [id, k] = i.dataset.lf.split('|'), sel = i.tagName === 'SELECT';
     i.addEventListener(sel ? 'change' : 'input', () => { A.typing = !sel; upd(id, k, k === 'amt' || k === 'gst' ? (i.value === '' ? '' : r2(i.value)) : i.value, sel); }); });
   $$('[data-ok]', p).forEach(c => c.onchange = () => { const l = L.find(x => x.id === c.dataset.ok); if (c.checked && !l.gl) { c.checked = false; return toast('Pick a GL account first', 'bad'); } l.ok = c.checked; if (l.ok) learn(l); saveStmt(s, true); X.draw(); });
+  $$('[data-qb]', p).forEach(c => c.onchange = () => { const l = L.find(x => x.id === c.dataset.qb); if (c.checked) l.inQB = { by: X.me(), at: Date.now() }; else delete l.inQB; saveStmt(s, true); X.draw(); });
   $$('[data-lx]', p).forEach(b => b.onclick = () => { s.lines = L.filter(x => x.id !== b.dataset.lx); saveStmt(s, true); X.draw(); });
   $$('[data-gr]', p).forEach(b => b.onclick = () => { const l = L.find(x => x.id === b.dataset.gr); l.gstEd = false; autoGst(l); saveStmt(s, true); X.draw(); });
   $$('[data-opo]', p).forEach(b => b.onclick = () => openPO(b.dataset.opo));
@@ -304,11 +313,14 @@ const tsv = v => String(v ?? '').replace(/[\t\r\n"]/g, ' ').trim();
 const HEAD = '!TRNS\tTRNSID\tTRNSTYPE\tDATE\tACCNT\tNAME\tCLASS\tAMOUNT\tDOCNUM\tMEMO\n!SPL\tSPLID\tTRNSTYPE\tDATE\tACCNT\tNAME\tCLASS\tAMOUNT\tDOCNUM\tMEMO\n!ENDTRNS\n';
 function download(name, text) { const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain' })); a.download = name; a.click(); }
 function exportStmt(s) {
-  const L = s.lines || [], ready = L.filter(l => l.ok && l.gl && l.amt), notOk = L.length - ready.length;
+  const L = s.lines || [], qb = L.filter(l => l.inQB), sent = L.filter(l => !l.inQB && expAt(s, l)), rest = L.filter(l => !l.inQB && !expAt(s, l));
+  const ready = rest.filter(l => l.ok && l.gl && l.amt), notOk = rest.filter(l => +l.amt && !(l.ok && l.gl)).length;
+  if (!ready.length) return toast(rest.some(l => +l.amt) ? 'No reviewed lines left to send: tick Reviewed (with a GL account) first' : 'Nothing left to send: every line is already in QuickBooks or sent in a file', 'bad');
   const cardAcct = (A.set.cardAcct || {})[s.card] || '', gstA = A.set.gstAcct || '';
   if (!cardAcct) return toast('Set the QuickBooks account for this card in Settings first', 'bad');
   if (ready.some(l => +l.gst) && !gstA) return toast('Set the GST account in Settings first', 'bad');
-  X.dialog('QuickBooks import file', `<p>${ready.length} reviewed line${ready.length === 1 ? '' : 's'} will go in the file as credit card charges${notOk ? `; <b>${notOk}</b> not reviewed or without a GL are left out` : ''}.</p>
+  X.dialog('QuickBooks import file', `<p>${ready.length} reviewed line${ready.length === 1 ? '' : 's'} will go in the file as credit card charges.</p>
+    <ul class="tclist small" style="margin:0 0 8px">${qb.length ? `<li><b>${qb.length}</b> ticked Already in QuickBooks: left out</li>` : ''}${sent.length ? `<li><b>${sent.length}</b> already sent in an earlier file: left out</li>` : ''}${notOk ? `<li><b>${notOk}</b> not reviewed or without a GL: left out for now, they can go in a later file</li>` : ''}</ul>
     <p class="small muted">In QuickBooks Desktop: <b>File → Utilities → Import → IIF Files</b>, pick the file. Back up the company file first. Card account: <b>${esc(cardAcct)}</b>${gstA ? `, GST to <b>${esc(gstA)}</b>` : ''}.</p>
     <label class="chk"><input type="checkbox" id="exMark" checked> Mark the matched POs as entered in QuickBooks</label>`,
     [{ label: 'Cancel' }, { label: '⬇️ Download', cls: 'primary', run: async dd => {
@@ -321,8 +333,9 @@ function exportStmt(s) {
         t += 'ENDTRNS\n'; });
       download(`HL ${s.cardName.replace(/[^\w ]/g, '')} ${s.from} to ${s.to}.iif`, t);
       try {
-        s.status = 'exported'; s.exportedAt = Date.now(); saveStmt(s, true);
-        if ($('#exMark').checked) for (const l of ready.filter(x => x.poId)) { const po = allPOs().find(x => x.id === l.poId); if (po && po.status !== 'closed') await setPOStatus(po, 'closed', `Entered in QuickBooks (card statement ${s.cardName}, ${dS(s.to)})`, { books: { by: X.me(), at: Date.now(), ref: 'Card ' + s.to }, cc: { stmt: s.id, line: l.id } }); }
+        const now = Date.now(); if (s.status === 'exported' && s.exportedAt) L.forEach(l => { const e = expAt(s, l); if (e && !l.exp) l.exp = e; });
+        ready.forEach(l => { l.exp = now; }); s.exportedAt = now; s.status = leftOf(s).length ? 'part' : 'exported'; saveStmt(s, true);
+        if ($('#exMark').checked) for (const l of [...ready, ...qb].filter(x => x.poId)) { const po = allPOs().find(x => x.id === l.poId); if (po && po.status !== 'closed') await setPOStatus(po, 'closed', `Entered in QuickBooks (card statement ${s.cardName}, ${dS(s.to)})`, { books: { by: X.me(), at: Date.now(), ref: 'Card ' + s.to }, cc: { stmt: s.id, line: l.id } }); }
       } catch (e) { toast(errText(e), 'bad'); }
       dd.close(); X.draw(); } }]);
 }
