@@ -1554,6 +1554,8 @@ const stopNo = (r, id) => (r.stops || []).filter(x => S.sites[x.siteId]).findInd
 const runningQuick = () => running().filter(e => e.quick).map(e => ({ ev: e, r: S.routes.find(r => r.temp && (e.routes || []).includes(r.id)) })).filter(x => x.r);
 // "Not on a route" leaves out on-call sites and ones whose contract hasn't started: they're meant to be off the routes.
 const looseSite = s => !routesOfSite(s.id).length && !s.onCall && !(s.startsOn && Date.now() < s.startsOn);
+// On a route but no site map for the crews (no picture/PDF uploaded and no map file).
+const noMapSite = s => !s.mapAt && !s.mapFile && routesOfSite(s.id).length > 0;
 function adList() {
   const words = adFind.toLowerCase().split(/\s+/).filter(Boolean);
   let list = Object.values(S.sites).filter(s => { const hay = [s.name, s.owner || '', s.billTo || '', s.jobCode || '', ...addrList(s.addresses)].join(' ').toLowerCase(); return words.every(w => hay.includes(w)); });
@@ -1561,6 +1563,7 @@ function adList() {
   else if (adPlan === 'oncall') list = list.filter(s => s.onCall);
   else if (adPlan === 'later') list = list.filter(s => s.startsOn && Date.now() < s.startsOn);
   else if (adPlan === 'nopin') list = list.filter(s => s.lat == null || s.lon == null);
+  else if (adPlan === 'nomap') list = list.filter(noMapSite);
   else if (adPlan === 'est') list = list.filter(s => s.lat != null && s.pinExact === false);
   else if (adPlan) list = list.filter(s => routesOfSite(s.id).some(r => r.plan === adPlan));
   const key = s => adSort === 'addr' ? (addrList(s.addresses)[0] || '~') : adSort === 'owner' ? (s.owner || '~') : (s.name || '');
@@ -1574,7 +1577,7 @@ function adRowsHTML() {
     const rs = routesOfSite(s.id);
     return `<div class="stoprow" style="grid-template-columns:minmax(0,1fr) auto">
       <div><button class="link" data-adsite="${esc(s.id)}" type="button" style="font-weight:800;font-size:1rem;color:inherit;text-decoration:none;padding:0;text-align:left">${esc(s.name)}</button>${s.owner ? ` <span class="muted small">· ${esc(s.owner)}</span>` : ''}${s.billTo ? ` <span class="flag amber">Bill to ${esc(s.billTo)}</span>` : ''}${s.lat == null ? ' <span class="flag red">No map pin</span>' : ''}${onQuick.has(s.id) ? ' <span class="flag green">On a quick job now</span>' : ''}
-        <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.jobCode ? ` <span class="flag">${esc(s.jobCode)}</span>` : ''}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${s.priority ? ' <span class="flag amber">⭐ Priority</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
+        <div class="small">${addrList(s.addresses).map(esc).join(' / ') || '<span class="muted">No address entered</span>'}${s.jobCode ? ` <span class="flag">${esc(s.jobCode)}</span>` : ''}${s.onCall ? ' <span class="flag green">On call</span>' : ''}${s.priority ? ' <span class="flag amber">⭐ Priority</span>' : ''}${noMapSite(s) ? ' <span class="flag red">No site map</span>' : ''}${contractTag(s) ? ` <span class="flag amber">${esc(contractTag(s))}</span>` : ''}</div>
         <div class="row" style="gap:4px;margin-top:4px">${rs.map(r => `<button class="btn sm" data-adroute="${esc(r.id)}" type="button" ${modOk('dispatch') ? '' : 'disabled'} title="Open this route" style="border-color:${esc(r.color || '#1d5fa8')};border-left-width:6px">${esc(PLANS[r.plan].short)} · ${esc(r.label)} · stop ${stopNo(r, s.id)}</button>`).join('') || '<span class="small muted">Not on any route</span>'}</div></div>
       <div class="row"><a class="btn sm" href="${esc(mapLink(s))}" target="_blank" rel="noopener" title="Open in Google Maps">📍 Maps</a><button class="btn sm" data-admap="${esc(s.id)}" type="button">Details</button>${lvl('dispatch') === 'edit' ? `<button class="btn sm ${s.priority ? 'pri-on' : ''}" data-adpri="${esc(s.id)}" type="button" title="${s.priority ? 'Priority site: tap to take it off' : 'Make this a priority site'}" aria-pressed="${!!s.priority}">⭐</button>` : ''}${lvl('dispatch') === 'edit' ? `<button class="btn sm primary" data-adqj="${esc(s.id)}" type="button">+ Quick job</button>` : ''}</div></div>`;
   }).join('') + (list.length > shown.length ? `<p style="padding:10px 12px;margin:0"><button class="btn sm" id="adMore" type="button">Show more</button></p>` : '');
@@ -1609,16 +1612,17 @@ function addrBook(p) {
 }
 function sitesTab(p) {
   const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'day', 'checks'].filter(pl => S.routes.some(r => r.plan === pl && !r.archived));
-  const total = Object.keys(S.sites).length, loose = Object.values(S.sites).filter(looseSite).length, onCallN = Object.values(S.sites).filter(s => s.onCall).length, laterN = Object.values(S.sites).filter(s => s.startsOn && Date.now() < s.startsOn).length;
+  const total = Object.keys(S.sites).length, loose = Object.values(S.sites).filter(looseSite).length, nomap = Object.values(S.sites).filter(noMapSite).length, onCallN = Object.values(S.sites).filter(s => s.onCall).length, laterN = Object.values(S.sites).filter(s => s.startsOn && Date.now() < s.startsOn).length;
   const chip = (v, l) => `<button class="btn sm ${adPlan === v ? 'primary' : ''}" data-adplan="${v}" type="button">${esc(l)}</button>`;
-  p.innerHTML = `<div class="card noprint"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Addresses</h2><span class="small">${total} sites · ${loose ? `<button class="link" id="adLoose" type="button" style="font-weight:700">${loose} not on a route – show them</button>` : '<span class="muted">all on a route</span>'}</span><button class="btn sm primary" id="adNew" type="button">+ Add an address</button></div>
+  p.innerHTML = `<div class="card noprint"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Addresses</h2><span class="small">${total} sites · ${nomap ? `<button class="link" id="adNoMap" type="button" style="font-weight:700;color:#b42318">${nomap} on a route with no site map – show them</button> · ` : ''}${loose ? `<button class="link" id="adLoose" type="button" style="font-weight:700">${loose} not on a route – show them</button>` : '<span class="muted">all on a route</span>'}</span><button class="btn sm primary" id="adNew" type="button">+ Add an address</button></div>
       <p class="muted small">Every site in the app. Tap a site for its map, notes and routes, or send it out as a quick job.</p>
       <input id="adFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(adFind)}" autocomplete="off">
-      <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${onCallN ? chip('oncall', `On call (${onCallN})`) : ''}${laterN ? chip('later', `Starting later (${laterN})`) : ''}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}<button class="btn sm" id="adPinChk" type="button">🧭 Check pins that look wrong</button></div>
+      <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${onCallN ? chip('oncall', `On call (${onCallN})`) : ''}${laterN ? chip('later', `Starting later (${laterN})`) : ''}${chip('nomap', `No site map (${nomap})`)}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}<button class="btn sm" id="adPinChk" type="button">🧭 Check pins that look wrong</button></div>
       <label class="row small" style="margin-top:8px;gap:6px">Sort by <select id="adSort" style="width:auto;padding:5px 8px"><option value="name" ${adSort === 'name' ? 'selected' : ''}>Site name</option><option value="addr" ${adSort === 'addr' ? 'selected' : ''}>Address</option><option value="owner" ${adSort === 'owner' ? 'selected' : ''}>Client</option></select></label></div>
     <div class="card" style="padding:0" id="adRows">${adRowsHTML()}</div>`;
   const f = $('#adFind'); f.oninput = () => { adFind = f.value; adMax = 100; $('#adRows').innerHTML = adRowsHTML(); wireAdRows(p); };
   $('#adPinChk', p).onclick = pinCheckList;
+  if ($('#adNoMap', p)) $('#adNoMap', p).onclick = () => { adPlan = 'nomap'; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); };
   $$('[data-adplan]', p).forEach(b => b.onclick = () => { adPlan = b.dataset.adplan; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); });
   $('#adNew').onclick = () => newSite();
   if (viewLvl(tabMod(S.tab))) ['#adNew', '#adPinChk'].forEach(q => { const e = $(q, p); if (e) e.hidden = true; });
