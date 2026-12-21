@@ -11,7 +11,7 @@ import { header, printDoc, formTable } from './printkit.js';
 import { CATS, assetPapers, alertsOf } from './assets.js';
 import { catIcon } from './caticons.js';
 import { clockInfo } from './timeclock.js';
-import { woPartsHTML, wireWOParts, woPartsPrint, startInv, invWOValue } from './inventory.js';
+import { woPartsHTML, wireWOParts, woPartsPrint, startInv, invWOValue, settleWOParts } from './inventory.js';
 import { putFile, fileURL, delFile } from './filestore.js';
 
 const DAY = 864e5;
@@ -570,9 +570,9 @@ export function openWO(id) {
   btns.push({ label: 'Print', run: () => printSheet(w) });
   if (w.check) btns.push({ label: 'Print checklist', run: () => printChecklist(w) });
   if (w.inspId && W.insp.find(x => x.id === w.inspId)) btns.push({ label: `🖨 Print with ${w.inspNo || 'inspection'}`, run: () => printInsp(W.insp.find(x => x.id === w.inspId), true, w) });
-  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
+  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this work order for good. ' + retainNote('wo'), run: async d => { try { if (!(await settleWOParts(w, 'delete', W.wos.filter(isOpen)))) return openWO(w.id); await CX.backend.del('wos/' + w.id); d.close(); toast('Work order deleted'); } catch (e) { toast(errText(e), 'bad'); } } });
   // Mechanics (shop switch or Mechanic group) work on work orders but don't cancel them: the Shop Foreman and office do.
-  if (shop && open && w.status !== 'done' && isFore()) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: () => upd(w, { status: 'cancelled' }, 'Cancelled') });
+  if (shop && open && w.status !== 'done' && isFore()) btns.push({ label: 'Cancel WO', cls: 'danger', two: 'Tap again to cancel', run: async () => { if (!(await settleWOParts(w, 'cancel', W.wos.filter(isOpen)))) return openWO(w.id); await upd(w, { status: 'cancelled' }, 'Cancelled'); } });
   if (shop && open && isFore()) btns.push({ label: w.status === 'done' ? 'Change record of work' : w.ready ? 'Check work & finish' : 'Record work & finish', cls: w.status === 'done' ? '' : 'primary', run: () => finishForm(w) });
   else if (shop && open && w.status !== 'done') btns.push({ label: w.work ? '✎ Change recorded work' : 'Record work', cls: 'primary', run: () => finishForm(w, true) });
   if (w.status === 'done' && canClose()) btns.push({ label: '✓ Check & close', cls: 'primary', run: () => closeForm(w) });

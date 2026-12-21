@@ -1,7 +1,7 @@
 // Purchase orders. Anyone can request one (crew app or office). Approval follows each group's dollar limit:
 // at or under the requester's own limit it's approved straight away; over it, someone with a high enough limit approves.
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Coded (accounting checked GL, GST, job; or sent back to fix) → Entered in QuickBooks (closed).
-import { poToStock, invReady } from './inventory.js';
+import { poToStock, invReady, settlePOStock } from './inventory.js';
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt, pvMe, isOwner } from './groups.js';
 import { assetList, assetLabel, assetByUnit, CATS } from './assets.js';
@@ -282,14 +282,14 @@ export function openPO(id) {
   if (po.back && po.status === 'received' && (mine || g.poAll || g.poBooks)) btns.push({ label: '✓ Fixed: back to accounting', cls: 'primary', run: async () => { await setSt(po, 'received', 'Fixed, sent back to accounting', { back: null }); openPO(po.id); } });
   if (['received', 'coded', 'closed'].includes(po.status) && invReady()) btns.push({ label: po.invAt ? '📦 In stock ✓ (receive more)' : '📦 Receive into stock', run: () => poToStock(po, () => openPO(po.id)) });
   if (['received', 'coded', 'closed'].includes(po.status) && (mine || g.poReceive || g.poBooks || g.poAll)) btns.push({ label: '📷 Add photo or file', run: () => addPhotos(po) });
-  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this PO and its photos for good', run: async d => { await delPO(po); d.close(); } });
+  if (CX.app === 'office' && isOwner(mePerson())) btns.push({ label: 'Delete for good', cls: 'danger', two: 'Tap again: deletes this PO and its photos for good', run: async d => { if ((await delPO(po)) !== false) d.close(); } });
   if (CX.app !== 'crew') btns.push({ label: 'Close' });
   const d = dlg(`Purchase order ${po.no}`, body, btns); d.classList.add('podlg'); X.view = () => openPO(id);
   if ((po.photo || po.nPh) && $('#poPh')) Promise.all([po.photo ? CX.backend.get('pophotos/' + po.id) : null, ...Array.from({ length: po.nPh || 0 }, (_, i) => CX.backend.get(`pophotos/${po.id}~${i + 1}`))])
     .then(ps => { const el = $('#poPh'); if (el) el.innerHTML = ps.filter(p => p && p.img).map(p => `<a href="${p.img}" data-img="${esc(po.no)} receipt" target="_blank" rel="noopener"><img src="${p.img}" alt="Receipt or invoice"></a>`).join('') || 'No photos'; }).catch(() => {});
 }
 // Owner only: erase a PO and its photos (for test POs and mistakes). Nothing is kept.
-async function delPO(po) { try { const ids = [...(po.photo ? ['pophotos/' + po.id] : []), ...Array.from({ length: po.nPh || 0 }, (_, i) => `pophotos/${po.id}~${i + 1}`)];
+async function delPO(po) { try { if (!(await settlePOStock(po))) return false; const ids = [...(po.photo ? ['pophotos/' + po.id] : []), ...Array.from({ length: po.nPh || 0 }, (_, i) => `pophotos/${po.id}~${i + 1}`)];
   for (const x of ids) await CX.backend.del(x).catch(() => {}); await CX.backend.del('pos/' + po.id); toast(`${po.no} deleted`); CX.draw && CX.draw(); } catch (e) { toast(errText(e), 'bad'); } }
 async function setSt(po, status, what, extra = {}) {
   try { await CX.backend.update('pos/' + po.id, { status, ...extra, log: [...(po.log || []), { by: me(), at: Date.now(), what }] }); toast(what); }

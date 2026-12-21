@@ -236,13 +236,14 @@ service cloud.firestore {
     // A crew member with the 🔧 Work orders & shop time switch on their profile (people/{id}.extra.shop).
     function shopX() { return get(/databases/$(database)/documents/people/$(me())).data.get('extra', {}).get('shop', false) == true; }
     // Crews add purchase orders, receipt photos, work orders, problem reports and pre-use inspections; the office manages the rest.
+    // Deleting a PO or a work order for good (and a PO's photos) is the owner's alone; everyone else cancels.
     match /pos/{id} {
       allow read, create, update: if isCrew();
-      allow delete: if isAdmin();
+      allow delete: if isOwner();
     }
     match /pophotos/{id} {
       allow read, create, update: if isCrew();
-      allow delete: if isAdmin();
+      allow delete: if isOwner();
     }
     match /vendors/{id} {
       allow read, create, update: if isCrew();
@@ -260,7 +261,7 @@ service cloud.firestore {
     }
     match /wos/{id} {
       allow read, create, update: if isCrew();
-      allow delete: if isAdmin();
+      allow delete: if isOwner();
     }
     // Maintenance inspections (separate from work orders; an inspection can make a work order).
     match /minsp/{id} {

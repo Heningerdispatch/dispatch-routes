@@ -365,3 +365,54 @@ function printMoves(f, t, fs, ts) {
   pkPrint('Inventory movements', `<section class="pg">${pkHeader('Inventory movements', esc(fs + ' to ' + ts))}<table><thead><tr><th>Date</th><th>Item</th><th>What</th><th>Qty</th><th>Value</th><th>Unit / WO / job / PO</th><th>By</th></tr></thead><tbody>
     ${L.map(x => `<tr><td>${esc(day(x.at))}</td><td>${esc(x.item)}</td><td>${esc((KTXT[x.kind] || [x.kind])[0])}${x.note ? ' · ' + esc(x.note) : ''}</td><td>${x.kind === 'use' || x.qty < 0 ? '−' : '+'}${num(Math.abs(x.qty))} ${esc(uomShort(x.uom ? x : I.items.find(y => y.id === x.itemId) || {}))}</td><td>${money(x.value)}</td><td>${esc([x.unit, x.woNo, x.job, x.poNo].filter(Boolean).join(' · '))}</td><td>${esc(pn(x.by))}</td></tr>`).join('') || '<tr><td colspan="7">None.</td></tr>'}</tbody></table></section>`);
 }
+
+/* ---------- Cancelling or deleting a work order / deleting a PO: what happens to the stock on it ----------
+   Work order: each part still counted as used on it (taken out minus put back) can go back on the shelf, stay used (installed or scrapped),
+   or move to another open work order. PO: each item received into stock from it can be taken back out or kept as a stand-alone receipt.
+   Resolves true to go ahead (choices carried out), false if they backed out. Nothing on it, or inventory not loaded: true straight away. */
+const netBy = (L, sgn) => { const m = {}; L.forEach(t => { const k = t.itemId; if (!m[k]) m[k] = { itemId: k, item: t.item, uom: t.uom, cost: t.cost, assetId: t.assetId, unit: t.unit, job: t.job, qty: 0 }; m[k].qty += sgn(t) * (+t.qty || 0); });
+  return Object.values(m).map(r => ({ ...r, qty: Math.round(r.qty * 1000) / 1000 })).filter(r => r.qty > 0); };
+export const woNetParts = woId => invReady() ? netBy(invForWO(woId), t => t.kind === 'use' ? 1 : -1) : [];
+export const poNetStock = poId => invReady() ? netBy(I.tx.filter(t => t.poId === poId && (t.kind === 'in' || t.kind === 'adjust')), () => 1) : [];   // in is +qty, a count fix carries its own sign
+const qtyTxt = r => `${num(r.qty)} ${esc(uomShort(r.uom ? r : I.items.find(y => y.id === r.itemId) || {}))}`;
+export function settleWOParts(w, how, openWOs = []) {
+  const rows = woNetParts(w.id); if (!rows.length) return Promise.resolve(true);
+  const verb = how === 'delete' ? 'Deleting' : 'Cancelling', others = openWOs.filter(x => x.id !== w.id);
+  return new Promise(res => {
+    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    const d = dlg(`Parts on ${w.no || 'this work order'}`, `<p>${verb} <b>${esc(w.no || 'this work order')}</b>. These parts were taken out of stock for it. What happens to each?</p>
+      ${rows.map((r, i) => `<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>${esc(r.item)}</b> · ${qtyTxt(r)}${r.cost ? ` <span class="small muted">· ${money(r.qty * r.cost)}</span>` : ''}
+        <select data-sp="${i}" style="margin-top:6px"><option value="back">↩ Put back on the shelf (never used)</option><option value="keep">Leave as used (installed or scrapped)</option>${others.length ? `<optgroup label="Move to another open work order">${others.map(x => `<option value="wo:${x.id}">${esc(x.no || '')} · ${esc(x.unit || '')} · ${esc(x.title || '')}</option>`).join('')}</optgroup>` : ''}</select></div>`).join('')}
+      <p class="small muted">Put back adds it to the shelf count. Leave as used keeps the cost on ${esc(w.unit || 'the unit')}${how === 'delete' ? ' (the work order number stays on the movement)' : ''}.</p>`,
+      [{ label: 'Back', run: dd => { dd.close(); fin(false); } }, { label: how === 'delete' ? 'Do it and delete' : 'Do it and cancel', cls: 'primary', run: async dd => {
+        try {
+          for (const [i, r] of rows.entries()) { const c = $(`[data-sp="${i}"]`, dd).value, it = I.items.find(x => x.id === r.itemId); if (c === 'keep' || !it) continue;
+            const base = { assetId: r.assetId || w.assetId || '', unit: r.unit || w.unit || '', woId: w.id, woNo: w.no || '', job: r.job || '' };
+            if (c === 'back') await move(it, 'return', r.qty, { ...base, note: `${w.no || 'Work order'} ${how === 'delete' ? 'deleted' : 'cancelled'}` });
+            else { const to = others.find(x => 'wo:' + x.id === c); if (!to) continue;
+              await move(it, 'return', r.qty, { ...base, note: `Moved to ${to.no || 'another work order'}` });
+              const it2 = I.items.find(x => x.id === r.itemId) || it;
+              await move(it2, 'use', r.qty, { assetId: to.assetId || '', unit: to.unit || '', woId: to.id, woNo: to.no || '', note: `Moved from ${w.no || 'another work order'}` }); } }
+          dd.close(); fin(true);
+        } catch (e) { toast(errText(e), 'bad'); } } }]);
+    d.addEventListener('close', () => fin(false), { once: true });
+  });
+}
+export function settlePOStock(po) {
+  const rows = poNetStock(po.id); if (!rows.length) return Promise.resolve(true);
+  return new Promise(res => {
+    let done = false; const fin = v => { if (!done) { done = true; res(v); } };
+    const d = dlg(`Stock from ${po.no}`, `<p>Deleting <b>${esc(po.no)}</b>. These items were received into stock from it. What happens to each?</p>
+      ${rows.map((r, i) => { const it = I.items.find(x => x.id === r.itemId), have = it ? +it.qty || 0 : 0;
+        return `<div style="border-bottom:1px solid var(--line);padding:8px 0"><b>${esc(r.item)}</b> · ${qtyTxt(r)} received <span class="small muted">· ${num(have)} on the shelf now</span>
+        <select data-ps="${i}" style="margin-top:6px"><option value="out">Take it back out of stock (it never came, or went back)</option><option value="keep">Keep it in stock</option></select></div>`; }).join('')}
+      <p class="small muted">Take out logs a count fix on the item. Keep leaves the stock as received; the movement keeps the old PO number.</p>`,
+      [{ label: 'Back', run: dd => { dd.close(); fin(false); } }, { label: 'Do it and delete', cls: 'primary', run: async dd => {
+        try {
+          for (const [i, r] of rows.entries()) { if ($(`[data-ps="${i}"]`, dd).value !== 'out') continue; const it = I.items.find(x => x.id === r.itemId); if (!it) continue;
+            await move(it, 'adjust', -r.qty, { poId: po.id, poNo: po.no, note: `${po.no} deleted: taken back out` }); }
+          dd.close(); fin(true);
+        } catch (e) { toast(errText(e), 'bad'); } } }]);
+    d.addEventListener('close', () => fin(false), { once: true });
+  });
+}
