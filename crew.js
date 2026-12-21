@@ -895,6 +895,8 @@ function showRoute() {
   const isMineV = v => v.startBy === me || ((v.crew || []).includes(me) && myCrew.includes(v.startBy));
   const open = S.visits.find(v => v.routeId === r.id && v.status === 'open' && v.startBy === me) || S.visits.find(v => v.routeId === r.id && v.status === 'open' && isMineV(v));   // the site I started comes first, so I can always close my own
   const away = open ? null : S.visits.find(v => v.status === 'open' && isMineV(v) && v.routeId !== r.id);
+  // My open site was taken off this route (or moved) while I was on it: keep its card at the top so I can still finish or cancel it.
+  if (open && !stops.some(x => x.siteId === open.siteId) && S.sites[open.siteId]) tonight.unshift({ siteId: open.siteId, site: S.sites[open.siteId], n: '!', gone: true });
   const busyBy = {}; S.visits.filter(v => v.routeId === r.id && v.status === 'open' && !isMineV(v)).forEach(v => { busyBy[v.siteId] = v; });
   if (svcKinds(r).length) watchRecent(true);
   // Already done for this kind of work on another route / quick job in the last DUP_H hours: ask the crew to skip or do it again (their choice is kept on this phone).
@@ -1026,7 +1028,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
         : holdV && !checks ? '' : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go big1' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
-    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
+    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}${s.gone ? '<span class="tag" style="background:#b42318;color:#fff">TAKEN OFF YOUR ROUTE: finish it here</span>' : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     ${s._else && !vs.length && !s._dec ? `<div class="dupban"><div>✓ <b>Already done ${esc(dupTxt(s._else))}</b></div><div class="small">Same kind of work, on another route. Skip it, or do it again if it needs it.</div>
       <div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn sm primary" data-dupskip="${esc(s.siteId)}">Skip, already done</button><button type="button" class="btn sm" data-dupagain="${esc(s.siteId)}">Do it again</button></div></div>`
       : s._else && !vs.length && s._dec === 'again' ? `<div class="small" style="color:#3f6690;margin:4px 0">↻ Doing it again: it was done ${esc(dupTxt(s._else))}. <button type="button" class="link" data-dupundo="${esc(s.siteId)}">Change</button></div>` : ''}
@@ -1060,7 +1062,7 @@ function wireStops(stops, vOf, open) {
   $$('[data-flha]').forEach(b => b.onclick = () => { const v = (S.visits || []).find(x => x.id === b.dataset.vid); if (!v) return;
     if (b.dataset.flha === 'same') flhaSame(v); else flhaForm(v); });
   $$('li.stop').forEach(li => {
-    const s = stops.find(x => x.siteId === li.dataset.site); if (!s) return;
+    const s = stops.find(x => x.siteId === li.dataset.site) || (open && open.siteId === li.dataset.site ? { siteId: open.siteId, site: S.sites[open.siteId], gone: true } : null); if (!s) return;
     const mine = open && open.siteId === s.siteId ? open : null;
     const st = li.querySelector('[data-start]');
     if (st && !st.disabled) {
