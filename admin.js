@@ -2987,7 +2987,7 @@ function rpOutHTML(o) {
     ${cards ? visitCardsHTML(o.rows) : o.cols.length ? `<div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr>${o.cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>
     ${o.rows.map(r => `<tr style="${r.bad ? 'background:var(--warn-bg)' : ''}${r.sub ? 'background:color-mix(in srgb, var(--line) 45%, transparent)' : ''}">${r.c.map(x => `<td>${cellHTML(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}" class="muted">Nothing found for these filters.</td></tr>`}</tbody></table></div>` : ''}${o.extra || ''}`;
 }
-// Any report's table printed the company way: logo header, title, notes, then the table (landscape when it's wide). Link and button columns are left off.
+// Any report's table printed the company way: logo header, title, notes, then the table (portrait; smaller type past 6 columns, landscape only past 10). Link and button columns are left off.
 function rpPrintPro(o) {
   if (!o || !o.cols.length) return window.print();
   const skip = o.cols.map(c => /^(print|open)$/i.test(String(c).trim())), co = S.company || {};
@@ -2996,7 +2996,7 @@ function rpPrintPro(o) {
   const bars = mx ? `<h2>${esc(o.bars.title)}</h2><table><tbody>${o.bars.items.slice(0, 20).map(([l, v]) => `<tr><td style="width:30%">${esc(l)}</td><td><div style="height:9px;background:#2f6b3a;border-radius:2px;width:${Math.max(2, v / mx * 100)}%"></div></td><td class="n" style="width:12%">${esc(o.bars.fmt(v))}</td></tr>`).join('')}</tbody></table>` : '';
   const sub = (o.notes || []).filter(Boolean).map(esc).join('<br>');
   const table = `<table><thead><tr>${o.cols.map((c, i) => skip[i] ? '' : `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${o.rows.map(r => `<tr style="${r.bad ? 'background:#fdf1f0' : r.sub ? 'background:#eef3ef;font-weight:700' : ''}">${r.c.map((x, i) => skip[i] ? '' : `<td>${txt(x)}</td>`).join('')}</tr>`).join('') || `<tr><td colspan="${o.cols.length}">Nothing found for these filters.</td></tr>`}</tbody></table>`;
-  pkPrint(o.title, `<section class="pg">${pkHeader(o.title, sub, co)}${bars}${table}<p class="foot">Printed ${esc(day(Date.now()))} ${esc(t12(Date.now()))} by ${esc(nm(S.me))}</p></section>`, { landscape: o.cols.filter((c, i) => !skip[i]).length > 6 });
+  pkPrint(o.title, `<section class="pg${o.cols.filter((c, i) => !skip[i]).length > 6 ? ' tight' : ''}">${pkHeader(o.title, sub, co)}${bars}${table}<p class="foot">Printed ${esc(day(Date.now()))} ${esc(t12(Date.now()))} by ${esc(nm(S.me))}</p></section>`, { landscape: o.cols.filter((c, i) => !skip[i]).length > 10 });
 }
 function rpCSV(o) {
   const q = x => { const v = x == null ? '' : typeof x === 'object' ? (x.csv ?? x.t) : x; return `"${String(v).replace(/"/g, '""')}"`; };

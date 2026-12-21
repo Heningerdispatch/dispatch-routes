@@ -818,10 +818,10 @@ export function woReportForm() {
         .filter(w => !cat || (assetById(w.assetId) || {}).cat === cat).filter(w => !u || (w.unit || '').toUpperCase() === u).sort((a, b) => a.at - b.at);
       const parts = w => allPOs().filter(x => x.woId === w.id).reduce((s2, x) => s2 + poCost(x), 0), hrs = w => +(w.work && w.work.tech) || 0;
       const sub = `${esc(day(ymdMs(from)))} to ${esc(day(ymdMs(to)))}${cat ? ' · ' + esc(cat) : ''}${u ? ' · ' + esc(u) : ''}${st ? ' · ' + (st === 'open' ? 'open' : 'done / closed') : ''} · ${ws.length} work orders`;
-      printWin('Work order report', head('WORK ORDER REPORT', sub) + `<table><thead><tr><th>WO #</th><th>Opened</th><th>Unit</th><th>Asset</th><th>Problem</th><th>Kind</th><th>Status</th><th>Tech</th><th class="n">Tech hrs</th><th class="n">Parts</th><th>Finished</th></tr></thead><tbody>
+      printWin('Work order report', head('WORK ORDER REPORT', sub) + `<table class="tight"><thead><tr><th>WO #</th><th>Opened</th><th>Unit</th><th>Asset</th><th>Problem</th><th>Kind</th><th>Status</th><th>Tech</th><th class="n">Tech hrs</th><th class="n">Parts</th><th>Finished</th></tr></thead><tbody>
         ${ws.map(w => { const a = assetById(w.assetId); return `<tr><td>${esc(w.no)}</td><td>${esc(day(w.at))}</td><td><b>${esc(w.unit || '')}</b></td><td>${esc(a ? assetLabel(a) : '')}</td><td>${esc(w.title || '')}</td><td>${esc(KIND[w.kind] || '')}</td><td>${esc((WO_ST[w.status] || [w.status])[0])}</td><td>${esc(w.tech ? pn(w.tech) : (w.work && w.work.by ? pn(w.work.by) : ''))}</td><td class="n">${hrs(w) || ''}</td><td class="n">${parts(w) ? '$' + parts(w).toFixed(2) : ''}</td><td>${esc(w.work ? day(w.work.at) : '')}</td></tr>`; }).join('') || '<tr><td colspan="11" class="muted">None.</td></tr>'}
         <tr><th colspan="8">Totals</th><th class="n">${ws.reduce((s2, w) => s2 + hrs(w), 0).toFixed(1)}</th><th class="n">$${ws.reduce((s2, w) => s2 + parts(w), 0).toFixed(2)}</th><th></th></tr></tbody></table>
-        ${$('#wrD').checked && ws.length ? '<h2>Work orders in full</h2>' + ws.map(woBlockHTML).join('') : ''}`, { landscape: true });
+        ${$('#wrD').checked && ws.length ? '<h2>Work orders in full</h2>' + ws.map(woBlockHTML).join('') : ''}`);
       dd.close();
     } }]);
   $('#wrP', d).onchange = () => { $('#wrC', d).hidden = $('#wrP', d).value !== 'c'; };
@@ -874,7 +874,7 @@ export function preReportForm() {
 }
 async function runPreReport(kind, from, to, cat, unitId, days) {
   const inCat = r => !cat || ((assetById(r.assetId) || {}).cat === cat), range = `${esc(dLong(from))}${from !== to ? ' to ' + esc(dLong(to)) : ''}${cat ? ' · ' + esc(cat) : ''}`;
-  const pg = (t, sub, body, opt) => printDoc(t, `<section class="pg">${head(t, sub)}${body}</section>`, opt);
+  const pg = (t, sub, body, opt) => printDoc(t, `<section class="pg tight">${head(t, sub)}${body}</section>`, opt);
   if (kind === 'late') {
     const since = k2(Date.now() - days * DAY), rs = await preIn(k2(Date.now() - 400 * DAY), k2(Date.now()));
     const last = {}; rs.forEach(r => { if (!last[r.assetId] || r.at > last[r.assetId].at) last[r.assetId] = r; });
@@ -903,7 +903,7 @@ async function runPreReport(kind, from, to, cat, unitId, days) {
           <td class="${open ? 'red' : ''}">${w ? esc((WO_ST[w.status] || [w.status])[0]) : r.woNo ? '' : '<span class="muted">No work order</span>'}</td><td>${fixed ? esc(day(fixed)) : ''}</td><td class="n">${dd ?? ''}</td></tr>`; }).join('') || '<tr><td colspan="9" class="muted">No defects found in this period.</td></tr>'}</tbody></table>
       ${(() => { const f = rows.map(r => { const w = woOf(r); return w && w.work ? (w.work.at - r.at) / DAY : null; }).filter(x => x != null); const open = rows.filter(r => { const w = woOf(r); return w && isOpen(w); }).length;
         const nw = rows.filter(r => !woOf(r)).length;
-        return rows.length ? `<p><b>${rows.length - open - nw}</b> of ${rows.length} fixed through a work order${nw ? ` · ${nw} with no work order linked (e.g. from Nektar, or fixed on the spot)` : ''}${f.length ? ` · average <b>${(f.reduce((a, b) => a + b, 0) / f.length).toFixed(1)} days</b> to fix` : ''}${open ? ` · <span class="red">${open} still open</span>` : ''}.</p>` : ''; })()}`, { landscape: true });
+        return rows.length ? `<p><b>${rows.length - open - nw}</b> of ${rows.length} fixed through a work order${nw ? ` · ${nw} with no work order linked (e.g. from Nektar, or fixed on the spot)` : ''}${f.length ? ` · average <b>${(f.reduce((a, b) => a + b, 0) / f.length).toFixed(1)} days</b> to fix` : ''}${open ? ` · <span class="red">${open} still open</span>` : ''}.</p>` : ''; })()}`);
   }
   // Summary
   const byU = {}, byP = {}; rs.forEach(r => { const u = byU[r.assetId] = byU[r.assetId] || { r: [], days: new Set() }; u.r.push(r); u.days.add(r.day); const pk = who(r.by) || '—'; byP[pk] = byP[pk] || { n: 0, def: 0, units: new Set() }; byP[pk].n++; if (preDefects(r).length) byP[pk].def++; byP[pk].units.add(r.unit); });
@@ -916,7 +916,7 @@ async function runPreReport(kind, from, to, cat, unitId, days) {
     <h2>By unit</h2><table><thead><tr><th>Unit</th><th>Asset</th><th>Category</th><th class="n">Inspections</th><th class="n">Days inspected</th><th>Last inspected</th><th class="n">Defects found</th><th class="n">Still open</th></tr></thead><tbody>
       ${units.map(u => { const d2 = u.r.filter(r => preDefects(r).length), op = d2.filter(r => { const w = woOf(r); return w && isOpen(w); }).length; return `<tr><td><b>${esc(u.unit)}</b></td><td>${esc(u.a ? assetLabel(u.a) : '')}</td><td>${esc(u.a ? u.a.cat || '' : '')}</td><td class="n">${u.r.length}</td><td class="n">${u.days.size}</td><td>${esc(dLong(u.r[u.r.length - 1].day))}</td><td class="n">${d2.length || ''}</td><td class="n ${op ? 'red' : ''}">${op || ''}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">None in this period.</td></tr>'}</tbody></table>
     <h2>By operator</h2><table><thead><tr><th>Operator</th><th class="n">Inspections</th><th class="n">With defects</th><th>Units</th></tr></thead><tbody>
-      ${Object.entries(byP).sort((a, b) => b[1].n - a[1].n).map(([n, v]) => `<tr><td>${esc(n)}</td><td class="n">${v.n}</td><td class="n">${v.def || ''}</td><td>${esc([...v.units].sort().join(', '))}</td></tr>`).join('')}</tbody></table>`, { landscape: true });
+      ${Object.entries(byP).sort((a, b) => b[1].n - a[1].n).map(([n, v]) => `<tr><td>${esc(n)}</td><td class="n">${v.n}</td><td class="n">${v.def || ''}</td><td>${esc([...v.units].sort().join(', '))}</td></tr>`).join('')}</tbody></table>`);
 }
 const k2 = ms => ymd(new Date(ms));
 

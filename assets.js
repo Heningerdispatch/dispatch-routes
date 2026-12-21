@@ -365,7 +365,7 @@ function printList(list) {
   const body = cats.map(c => { const g = list.filter(a => c ? a.cat === c : !CATS.includes(a.cat)); return g.length ? `<h2>${esc(c || 'No category')} (${g.length})</h2><table><thead><tr><th>Unit</th><th>Year / make / model</th><th>Type</th><th>Serial / VIN</th><th>Plate</th><th>Status</th><th class="n">Hours / km</th><th>Registration</th><th>Insurance</th><th>Next service</th></tr></thead><tbody>
     ${g.map(a => `<tr><td><b>${esc(a.unit)}</b></td><td>${esc(assetLabel(a))}</td><td>${esc(a.type || '')}</td><td>${esc(a.vin || '')}</td><td>${esc(a.plate || '')}</td><td>${esc(a.status || '')}</td><td class="n">${[a.hours != null ? a.hours + ' h' : '', a.odo != null ? Number(a.odo).toLocaleString() + ' km' : ''].filter(Boolean).join('<br>')}</td>
       <td class="${a.regExp && ymdMs(a.regExp) < Date.now() ? 'red' : ''}">${esc(dd2(a.regExp))}</td><td class="${a.insExp && ymdMs(a.insExp) < Date.now() ? 'red' : ''}">${esc(dd2(a.insExp))}</td><td>${esc(dd2(a.svcNext))}${a.svcNextHrs ? ` / ${esc(a.svcNextHrs)} h` : ''}</td></tr>`).join('')}</tbody></table>` : ''; }).join('');
-  printDoc('Asset list', `<section class="pg">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `${list.length} assets${A.st ? ' · ' + esc(A.st) : ''}`, co)}${body}</section>`, { landscape: true });
+  printDoc('Asset list', `<section class="pg tight">${header(A.cat ? A.cat.toUpperCase() : 'ASSET LIST', `${list.length} assets${A.st ? ' · ' + esc(A.st) : ''}`, co)}${body}</section>`);
 }
 // Asset list with notes: unit, VIN, plate, year, make, model, and a ruled space to write by each asset. Grouped by category.
 function printNotes(list, cat = A.cat) {
@@ -387,7 +387,7 @@ function printNotes(list, cat = A.cat) {
       ${g.map(a => `<tr><td class="u">${esc(a.unit)}</td><td class="v">${esc(a.vin || '')}</td><td>${esc(a.plate || '')}</td><td>${esc(a.year || '')}</td><td>${esc(a.make || '')}</td><td>${esc(a.model || '')}</td><td class="nt" style="height:34px"></td></tr>`).join('')}</tbody></table>`; }).join('');
   printDoc('Asset list', css + `<section class="pg">${header(cat ? cat.toUpperCase() : 'ASSET LIST', `Unit, VIN, plate, year, make and model, with room for notes${A.st ? ' · ' + esc(A.st) : ''}`, co)}
     <div class="an-band"><div><b>${list.length}</b><span>Assets</span></div><div><b>${nCat}</b><span>Categories</span></div><div><b>${list.filter(a => a.plate).length}</b><span>Plated</span></div><div><b>${list.filter(a => !a.vin).length}</b><span>Missing VIN</span></div><div><b>${new Date().toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: 'numeric' })}</b><span>Printed</span></div></div>
-    ${body}<p style="font-size:9px;color:#6b7a87;margin-top:10px">From the HL app’s asset list. Write changes in the notes column and update the asset in Fleet &amp; Shop.</p></section>`, { landscape: true });
+    ${body}<p style="font-size:9px;color:#6b7a87;margin-top:10px">From the HL app’s asset list. Write changes in the notes column and update the asset in Fleet &amp; Shop.</p></section>`);
 }
 async function printCards(list, hist, docs, pkg = false, preFull = 0) {
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
