@@ -1038,7 +1038,7 @@ function routeDetail(rid, eid) {
     const busy = vs.some(v => v.status === 'open' || v.status === 'done');
     const acts = live ? (s.skip
         ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
-        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}`).replace(/ · $/, '') : '';
+        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}${vs.some(v => v.status === 'done') && !vs.some(v => v.status === 'open') ? `<button class="link" data-again="${esc(s.siteId)}" type="button" title="Keeps this visit on record and gives the site to another crew as a new stop">↻ Do it again (send to another route)</button>` : ''}`).replace(/ · $/, '') : '';
     const vDone = vs.filter(v => v.status === 'done'), vOpen = vs.some(v => v.status === 'open');
     const stCls = s.skip ? 'rs-skip' : vOpen ? 'rs-on' : vDone.length ? 'rs-done' : 'rs-todo';
     const pill = s.skip ? '' : vOpen ? '<span class="rspill on">● ON SITE NOW</span>' : vDone.length ? `<span class="rspill done">✓ DONE ${t12(Math.max(...vDone.map(v => v.endMs || 0)))}</span>` : '<span class="rspill todo">NOT DONE</span>';
@@ -1064,6 +1064,7 @@ function routeDetail(rid, eid) {
   $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
   $$('[data-unskip]', d).forEach(b => b.onclick = () => unskip(rid, eid, b.dataset.unskip));
   $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
+  $$('[data-again]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.again, true));
   $$('[data-scall]', d).forEach(b => b.onclick = () => callForm(b.dataset.scall, again));
   $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, again));
 }
@@ -1150,27 +1151,29 @@ async function unskip(rid, eid, siteId) {
   try { await backend.batch(ops); toast(sk.to ? 'Moved back' : 'Back on the route'); routeDetail(rid, eid); } catch (e) { toast(errText(e), 'bad'); }
 }
 /* Move a site to another running route for tonight: it comes off this one (marked "moved") and goes on theirs, at the end or as their next stop. */
-function moveSite(rid, eid, siteId) {
-  const s = S.sites[siteId] || {}, again = () => routeDetail(rid, eid), r = S.routes.find(x => x.id === rid);
+// again: the site is already done on this route; send it to another route as a new stop (a second pass), keeping this visit.
+function moveSite(rid, eid, siteId, again = false) {
+  const s = S.sites[siteId] || {}, back = () => routeDetail(rid, eid), r = S.routes.find(x => x.id === rid);
   const targets = running().flatMap(e => evRoutes(e).filter(x => !(x.id === rid && e.id === eid)).map(x => ({ e, x })));
   if (!targets.length) { toast('No other route is running', 'bad'); return; }
-  dialog(`Move ${s.name}`, `<label class="f" for="mvT">To which route</label><select id="mvT">${targets.map(({ e, x }, i) => {
+  dialog(again ? `Do it again: ${s.name}` : `Move ${s.name}`, `<label class="f" for="mvT">To which route</label><select id="mvT">${targets.map(({ e, x }, i) => {
       const st = routeStats(x, visitsOf(e.id), e);
       return `<option value="${i}">${esc(x.label)} · ${st.done.length}/${st.stops.length} done${running().length > 1 ? ' · ' + esc(e.name || '') : ''}</option>`; }).join('')}</select>
     <label class="f" for="mvP">Where on their list</label><select id="mvP"><option value="next">Next up (right after the site they’re on)</option><option value="end">At the end</option></select>
-    <p class="small muted">For tonight only. Both crews see the change right away; this route shows it as moved.</p><div class="err" id="mvErr"></div>`,
-    [{ label: 'Cancel', run: again }, { label: 'Move it', cls: 'primary', run: async () => {
+    <p class="small muted">${again ? 'For tonight only. This route keeps its finished visit; the other crew gets the site as a new stop (no “already done” message).' : 'For tonight only. Both crews see the change right away; this route shows it as moved.'}</p><div class="err" id="mvErr"></div>`,
+    [{ label: 'Cancel', run: back }, { label: again ? 'Send it' : 'Move it', cls: 'primary', run: async () => {
       const { e: te, x: tr } = targets[+$('#mvT').value], tst = routeStats(tr, visitsOf(te.id), te);
       const tItem = tst.list.find(y => y.siteId === siteId);
       if (tItem && !tItem.skip) { $('#mvErr').textContent = `${tr.label} already has this site.`; return; }
+      if (again && visitsOf(te.id).some(v => v.routeId === tr.id && v.siteId === siteId && v.status !== 'cancelled')) { $('#mvErr').textContent = `${tr.label} already did this site tonight.`; return; }
       let pos = null;
       if ($('#mvP').value === 'next') { const nx = tst.open ? tst.stops[tst.stops.findIndex(y => y.siteId === tst.open.siteId) + 1] : tst.nextS; pos = nx ? tst.list.findIndex(y => y.siteId === nx.siteId) : null; }
       const src = evStops(evById(eid), r, S.sites).find(y => y.siteId === siteId) || {}, own = (r.stops || []).some(y => y.siteId === siteId);
-      const srcEdit = m => { if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why: 'Moved to ' + tr.label, to: tr.id, toEv: te.id, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); };
-      const tgtEdit = m => { dropSkip(m, siteId); if (!tItem) { dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: src.lo ?? null, hi: src.hi ?? null, pos, from: rid, by: S.me, at: Date.now() }]; } };
+      const srcEdit = m => { if (again) return; if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why: 'Moved to ' + tr.label, to: tr.id, toEv: te.id, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); };
+      const tgtEdit = m => { dropSkip(m, siteId); if (!tItem) { dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: src.lo ?? null, hi: src.hi ?? null, pos, from: rid, by: S.me, at: Date.now(), ...(again ? { again: true } : {}) }]; } };
       const ops = te.id === eid ? [{ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: srcEdit, [tr.id]: tgtEdit }) } }]
         : [{ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: srcEdit }) } }, { op: 'update', path: 'events/' + te.id, data: { mods: modsData(te.id, { [tr.id]: tgtEdit }) } }];
-      try { await backend.batch(ops); toast(`Moved to ${tr.label}`); again(); } catch (err) { $('#mvErr').textContent = errText(err); }
+      try { await backend.batch(again ? ops.filter(o => !(o.path === 'events/' + eid && te.id !== eid)) : ops); toast(again ? `Sent to ${tr.label} to do again` : `Moved to ${tr.label}`); back(); } catch (err) { $('#mvErr').textContent = errText(err); }
     } }]);
 }
 

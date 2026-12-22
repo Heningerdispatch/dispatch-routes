@@ -901,7 +901,7 @@ function showRoute() {
   if (svcKinds(r).length) watchRecent(true);
   // Already done for this kind of work on another route / quick job in the last DUP_H hours: ask the crew to skip or do it again (their choice is kept on this phone).
   const routeOf = id => S.routes.find(x => x.id === id), dupKey = s => `dup:${S.event.id}:${r.id}:${s.siteId}`;
-  for (const s of stops) { s._else = vOf(s).length ? null : doneElsewhere(s.siteId, r, Date.now(), recent.filter(v => v.eventId !== S.event.id || v.routeId !== r.id), routeOf); s._dec = s._else ? lsGet(dupKey(s), '') : ''; }
+  for (const s of stops) { s._else = vOf(s).length || s.again ? null : doneElsewhere(s.siteId, r, Date.now(), recent.filter(v => v.eventId !== S.event.id || v.routeId !== r.id), routeOf); s._dec = s._else ? lsGet(dupKey(s), '') : ''; }
   const isDone = s => vOf(s).some(v => v.status === 'done' && fresh(v)) || (s._else && s._dec === 'skip');
   const doneN = stops.filter(isDone).length;
   const checks = r.plan === 'checks'; watchRecent(checks || svcKinds(r).length > 0);
@@ -1028,7 +1028,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
         : holdV && !checks ? '' : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go big1' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
-    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}${s.gone ? '<span class="tag" style="background:#b42318;color:#fff">TAKEN OFF YOUR ROUTE: finish it here</span>' : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
+    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.again ? 'DO AGAIN' : s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}${s.gone ? '<span class="tag" style="background:#b42318;color:#fff">TAKEN OFF YOUR ROUTE: finish it here</span>' : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     ${s._else && !vs.length && !s._dec ? `<div class="dupban"><div>✓ <b>Already done ${esc(dupTxt(s._else))}</b></div><div class="small">Same kind of work, on another route. Skip it, or do it again if it needs it.</div>
       <div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn sm primary" data-dupskip="${esc(s.siteId)}">Skip, already done</button><button type="button" class="btn sm" data-dupagain="${esc(s.siteId)}">Do it again</button></div></div>`
       : s._else && !vs.length && s._dec === 'again' ? `<div class="small" style="color:#3f6690;margin:4px 0">↻ Doing it again: it was done ${esc(dupTxt(s._else))}. <button type="button" class="link" data-dupundo="${esc(s.siteId)}">Change</button></div>` : ''}
