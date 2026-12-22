@@ -323,9 +323,10 @@ function places(mode, st) {
   return ps;
 }
 function nearest(g, list = places('out')) {
-  if (!g) return null; let best = null;
-  for (const p of list) { const d = metres(g, p); if (d != null && (!best || d < best.d)) best = { name: p.name, d }; }
-  return best;
+  if (!g) return null; let best = null, shop = null;
+  for (const p of list) { const d = metres(g, p); if (d == null) continue; if (!best || d < best.d) best = { name: p.name, d }; if (p.shop && (!shop || d < shop.d)) shop = { name: p.name, d }; }
+  // At the shop or a yard, it's the shop, even when a job site across the street (Paradise Bay Hot Tubs) is a little closer.
+  return shop && atPlace(g, shop) ? shop : best;
 }
 const atPlace = (g, n) => !!(g && n && n.d - Math.min(g.acc || 0, 150) <= C.cfg.radius);
 const pn2 = id => (CX && CX.pname ? CX.pname(id) : id).split(' ')[0];
