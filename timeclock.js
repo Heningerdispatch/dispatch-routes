@@ -500,6 +500,9 @@ async function locHelp(what, retry, still) {
 }
 async function clockIn() {
   const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
+  // Already on the clock (from another tab, a reinstalled app or a double tap)? Check the server first, so nobody gets two open shifts.
+  const already = openPunch() || ((await CX.backend.list('punches', [['personId', '==', CX.me()], ['status', '==', 'open']]).catch(() => [])) || []).sort((x, y) => y.inMs - x.inMs)[0];
+  if (already) { if (!C.punches.some(p => p.id === already.id)) C.punches = [...C.punches, already]; toast(`You’re already clocked in since ${t12(already.inMs)}`); drawClock(); return; }
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
   const why = [];
   if (!g) why.push('nogps'); else if (!atPlace(g, n)) why.push('far');
