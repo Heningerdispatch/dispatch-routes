@@ -1525,7 +1525,20 @@ function ckDetail(pid) {
   return `<table class="t"><thead><tr><th>Date</th><th>Clock in</th><th>Clock-in problems</th><th>Clock out</th><th>Clock-out problems</th></tr></thead><tbody>${ps.map(p => { const c = ckOf(p), off = p.src === 'office';
     const id = off ? '' : p.face && p.face.uv ? 'Face ID ✓' : p.face && p.face.ok ? 'face ✓' : p.face && p.face.enrolled ? 'face reference set' : p.selfie ? 'selfie' : '';
     return `<tr><td>${esc(day(p.inMs))}</td><td>${esc(t12(payIn(p)))}<div class="small muted">${ckWhere(p.inAt, p.inM, p.inGeo, off)}${id ? ' · ' + id : ''}</div></td><td>${c.i.map(tag).join(' ') || '<span class="muted">–</span>'}${p.req && p.req.note ? `<div class="small"><i>“${esc(p.req.note)}”</i></div>` : ''}${okBy(p.req)}</td>
-      <td>${p.outMs ? esc(t12(p.outMs)) + `<div class="small muted">${ckWhere(p.outAt, p.outM, p.outGeo, off)} · ${h2(hoursOf(p))} h</div>` : '<i>on the clock</i>'}</td><td>${c.o.map(tag).join(' ') || '<span class="muted">–</span>'}${p.outReq && p.outReq.note ? `<div class="small"><i>“${esc(p.outReq.note)}”</i></div>` : ''}${okBy(p.outReq)}${(p.edits || []).length ? `<div class="small muted">${(p.edits || []).map(e => esc(`${pn(e.by).split(' ')[0]}: ${e.note}`)).join('<br>')}</div>` : ''}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No shifts.</td></tr>'}</tbody></table>`;
+      <td>${p.outMs ? esc(t12(p.outMs)) + `<div class="small muted">${ckWhere(p.outAt, p.outM, p.outGeo, off)} · ${h2(hoursOf(p))} h</div>` : '<i>on the clock</i>'}</td><td>${c.o.map(tag).join(' ') || '<span class="muted">–</span>'}${p.outReq && p.outReq.note ? `<div class="small"><i>“${esc(p.outReq.note)}”</i></div>` : ''}${okBy(p.outReq)}${(p.edits || []).length ? `<div class="small muted">${(p.edits || []).map(e => esc(`${pn(e.by).split(' ')[0]}: ${e.note}`)).join('<br>')}</div>` : ''}${askHTML(p)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No shifts.</td></tr>'}</tbody></table>`;
+}
+const AUTO_NOTE = /^(Camera wouldn’t work|Didn’t use Face ID \/ fingerprint)$/;
+function ckComments(pid) {
+  const L = [];
+  (T.ck.data || []).filter(p => !pid || p.personId === pid).forEach(p => { const c = ckOf(p);
+    if (p.req && p.req.note) L.push({ p, at: p.inMs, kind: 'Clock in', text: p.req.note, auto: AUTO_NOTE.test(p.req.note), tags: c.i });
+    if (p.outReq && p.outReq.note) L.push({ p, at: p.outMs || p.inMs, kind: 'Clock out', text: p.outReq.note, auto: AUTO_NOTE.test(p.outReq.note), tags: c.o });
+    askThread({ kind: 'punch', id: p.id }).forEach(({ reps }) => reps.filter(x => x.by === p.personId).forEach(x => L.push({ p, at: x.at, kind: 'Answer to the office', text: x.text, tags: [] }))); });
+  return L.sort((a, b) => b.at - a.at);
+}
+function ckCommentsHTML(pid) {
+  const L = ckComments(pid).filter(x => !x.auto || T.ck.auto);
+  return `<table class="t"><thead><tr><th>When</th>${pid ? '' : '<th>Crew member</th>'}<th>At</th><th>Their comment</th><th>Problems</th></tr></thead><tbody>${L.map(x => `<tr><td style="white-space:nowrap">${esc(day(x.at))} ${esc(t12(x.at))}</td>${pid ? '' : `<td><button type="button" class="link" data-ckp="${esc(x.p.personId)}"><b>${esc(pn(x.p.personId))}</b></button></td>`}<td class="small">${esc(x.kind)}</td><td><i>“${esc(x.text)}”</i></td><td class="small">${x.tags.map(k => esc(CKL[k])).join(', ')}</td></tr>`).join('') || `<tr><td colspan="5" class="muted">No comments in these dates.</td></tr>`}</tbody></table>`;
 }
 function ckView() {
   ckLoad(); const c = T.ck, r = ckRange(), dv = ms => ymd(new Date(ms));
@@ -1533,7 +1546,9 @@ function ckView() {
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${[14, 30, 60, 90].map(n => `<button type="button" class="btn sm ${!c.from && c.days === n ? 'primary' : ''}" data-ckd="${n}">${n} days</button>`).join('')}<input type="date" id="ckF" value="${dv(r.from)}" style="width:auto" aria-label="From"><span class="small">to</span><input type="date" id="ckT" value="${dv(r.to)}" style="width:auto" aria-label="To"><button class="btn sm" id="ckPr" type="button">🖨 Print</button></div></div></div>`;
   if (!c.data) return head + '<p class="muted">Loading shifts…</p>';
   if (c.pid) return head + `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(pn(c.pid))}</h3><button class="btn sm" id="ckBack" type="button">‹ Everyone</button></div>${ckDetail(c.pid)}</div>`;
-  return head + `<div class="card"><h3 style="margin-top:0">Clock-in problems</h3>${ckTable('i', CK_IN)}</div><div class="card"><h3 style="margin-top:0">Clock-out problems</h3>${ckTable('o', CK_OUT)}</div><p class="small muted">Tap a name to see each of their shifts, their notes and who OK’d them.</p>`;
+  const nC = ckComments().filter(x => !x.auto).length;
+  return head + `<div class="card"><h3 style="margin-top:0">Clock-in problems</h3>${ckTable('i', CK_IN)}</div><div class="card"><h3 style="margin-top:0">Clock-out problems</h3>${ckTable('o', CK_OUT)}</div>
+    <div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Crew comments (${nC})</h3><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ckAuto" style="width:auto;margin:0" ${T.ck.auto ? 'checked' : ''}> also show the app’s automatic notes (camera wouldn’t work, no Face ID)</label></div><p class="small muted" style="margin:4px 0 8px">What they typed when they clocked in or out, and their answers to the office’s questions.</p>${ckCommentsHTML()}</div><p class="small muted">Tap a name to see each of their shifts, their notes and who OK’d them.</p>`;
 }
 function ckWire(p) {
   const c = T.ck;
@@ -1543,12 +1558,13 @@ function ckWire(p) {
   $$('[data-ckp]', p).forEach(b => b.onclick = () => { c.pid = b.dataset.ckp; OX.draw(); });
   if ($('#ckBack')) $('#ckBack').onclick = () => { c.pid = null; OX.draw(); };
   if ($('#ckPr')) $('#ckPr').onclick = () => ckPrint();
+  if ($('#ckAuto')) $('#ckAuto').onchange = e => { c.auto = e.target.checked; OX.draw(); };
 }
 function ckPrint() {
   const c = T.ck; if (!c.data) return; const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   const r = ckRange(), sub = `${esc(day(r.from))} to ${esc(day(r.to))}`;
   const body = c.pid ? `<section class="pg">${coHead('Clock-in checks: ' + pn(c.pid), sub)}${ckDetail(c.pid)}<div class="sig"><div>Employee</div><div>Manager</div><div>Date</div></div></section>`
-    : `<section class="pg">${coHead('Clock-in checks', sub)}<h3>Clock-in problems</h3>${ckTable('i', CK_IN)}<h3>Clock-out problems</h3>${ckTable('o', CK_OUT)}<p class="foot">Counts every shift where a step was missed, including ones the office OK’d.</p></section>`;
+    : `<section class="pg">${coHead('Clock-in checks', sub)}<h3>Clock-in problems</h3>${ckTable('i', CK_IN)}<h3>Clock-out problems</h3>${ckTable('o', CK_OUT)}<h3>Crew comments</h3>${ckCommentsHTML()}<p class="foot">Counts every shift where a step was missed, including ones the office OK’d.</p></section>`;
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock-in checks</title><style>${PRINT_CSS}@page{size:landscape}button.link{border:0;background:none;padding:0;font:inherit;color:inherit}.tag.red{background:#fde9e0;color:#a2410f}.tag.amber{background:#fff3d6;color:#8a5a00}.tag.green{background:#e2f2e5;color:#1d6b2f}.small{font-size:10px}.muted{color:#6b7a87}</style></head><body>${body}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();
 }
