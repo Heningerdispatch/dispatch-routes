@@ -851,6 +851,20 @@ export function timeTab(p, view = 'dash') {
 `;
   const H_NEED = `    ${need.length ? `<div class="card" style="border-left:4px solid #c96a12"><h3 style="margin-top:0">Needs a look (${need.length})</h3><ul class="tclist">${need.join('')}</ul></div>` : ''}
 `;
+  // Recently handled: what the office OK'd (or didn't) in the last 14 days, so a message that's gone from "Needs a look" can still be read.
+  const since = Date.now() - 14 * DAY, who = id => esc(pn(id || '').split(' ')[0] || '?'), when = ms => `${esc(day(ms))} ${esc(t12(ms))}`;
+  const done = [
+    ...T.devs.flatMap(d => (d.log || []).filter(e => e.at >= since).map(e => ({ at: e.at, h: `📱 <b>${esc(pn(d.id))}</b> clocked in on a different phone or browser (${esc(e.label || 'unknown')}${e.askAt ? ', ' + when(e.askAt) : ''})${e.from ? `. Their phone was ${esc(e.from)}` : ''}. <b>${esc({ ok: 'Made it their phone', both: 'Same phone, kept both', no: 'Not OK, kept their phone' }[e.kind] || e.kind)}</b> by ${who(e.by)}` }))),
+    ...T.devs.filter(d => !(d.log || []).length && d.okAt && d.okAt >= since).map(d => ({ at: d.okAt, h: `📱 <b>${esc(pn(d.id))}</b>: a second phone or browser was OK’d (same phone, kept both) by ${who(d.okBy)}` })),
+    ...T.devs.filter(d => !(d.log || []).length && d.by && d.prev && d.at >= since).map(d => ({ at: d.at, h: `📱 <b>${esc(pn(d.id))}</b>: ${esc(d.label || 'a new phone')} made their phone (was ${esc(d.prev.label || 'unknown')}) by ${who(d.by)}` })),
+    ...T.faces.filter(f => f.checked && f.checkedAt >= since).map(f => ({ at: f.checkedAt, h: `🙂 <b>${esc(pn(f.id))}</b>’s face check reference: <b>Yes, that’s them</b> by ${who(f.checkedBy)}` })),
+    ...T.punches.concat(T.recent || []).filter((v, i, a) => a.findIndex(y => y.id === v.id) === i).flatMap(r => [
+      r.req && r.req.ok != null && (r.req.at || r.inMs) >= since ? { at: r.req.at || r.inMs, h: `<b>${esc(pn(r.personId))}</b> clocked in ${when(r.inMs)}: ${esc((r.req.why || []).map(w => WHY[w] || w).join(', '))}${r.req.note ? ` <i>“${esc(r.req.note)}”</i>` : ''}. <b>${r.req.ok ? 'OK’d' : 'Not OK’d'}</b> by ${who(r.req.by)}` } : null,
+      r.outReq && r.outReq.ok != null && (r.outReq.at || r.outMs || 0) >= since ? { at: r.outReq.at || r.outMs, h: `<b>${esc(pn(r.personId))}</b> ${(r.outReq.why || []).includes('forgot') ? `forgot to clock out (said they finished ${when(r.outReq.finish)})` : `clocked out ${when(r.outMs)}: ${esc((r.outReq.why || []).map(w => WHY[w] || w).join(', '))}`}${r.outReq.note ? ` <i>“${esc(r.outReq.note)}”</i>` : ''}. <b>${r.outReq.ok ? 'OK’d' : 'Not OK’d'}</b> by ${who(r.outReq.by)}` } : null]).filter(Boolean),
+    ...T.lreq.filter(r => r.status !== 'pending' && (r.at2 || 0) >= since).map(r => ({ at: r.at2, h: `🌴 <b>${esc(pn(r.personId))}</b> asked for ${esc(ASK[r.kind] || r.kind)} ${esc(r.from)}${r.to && r.to !== r.from ? ' to ' + esc(r.to) : ''}. <b>${r.status === 'approved' ? 'Approved' : 'Not approved'}</b> by ${who(r.by)}` }))
+  ].sort((a, b) => b.at - a.at);
+  const H_DONE = done.length ? `    <details class="card"><summary><b>Recently handled (${done.length})</b> <span class="small muted">what was OK’d in the last 14 days</span></summary><ul class="tclist" style="margin-top:8px">${done.slice(0, 80).map(x => `<li><span class="small muted">${esc(day(x.at))} ${esc(t12(x.at))}</span> · ${x.h}</li>`).join('')}</ul></details>
+` : '';
   const H_ON = `    <div class="card"><h3 style="margin-top:0">On the clock now (${onNow.length})</h3>${onNow.length ? `<div class="row" style="gap:8px;flex-wrap:wrap">${onNow.map(o => { const px = OX.people().find(y => y.id === o.personId), h = px ? liveHrs(px, cur) : 0; return `<button type="button" class="tag flagbtn ${lvl(h) || (pending(o) ? 'amber' : 'green')}" data-onp="${o.id}" title="Change times or clock them out">${esc(pn(o.personId))} · since ${esc(t12(o.inMs))}${o.inAt ? ' · ' + esc(o.inAt) : ''} · ${h2(h)} h this period ✏️</button>`; }).join('')}</div><p class="small muted" style="margin:6px 0 0">Click someone to change their clock-in or clock them out (e.g. they forgot).</p>` : '<p class="muted small" style="margin:0">Nobody right now.</p>'}</div>
 `;
   // Timesheets: one row per person with only what's not zero, filters, progress, and one Export menu.
@@ -882,7 +896,7 @@ export function timeTab(p, view = 'dash') {
 `;
   const reqsOff = T.lreq.filter(r => r.status === 'pending').sort((a, b) => a.from.localeCompare(b.from));
   const V = {
-    dash: H_HEAD + H_NEED + H_ON + todayCard() + hoursCard(hourly) + offCard(),
+    dash: H_HEAD + H_NEED + H_DONE + H_ON + todayCard() + hoursCard(hourly) + offCard(),
     sheets: (need.length ? `<div class="banner warn small">⚠ ${need.length} thing${need.length === 1 ? '' : 's'} need a look on the Dashboard.</div>` : '') + H_SHEETS,
     off: `<div class="card"><div class="row" style="justify-content:space-between"><h3 style="margin:0">Time-off requests waiting (${reqsOff.length})</h3><button class="btn sm" id="tLeave" type="button">+ Absence</button></div>${reqsOff.length ? `<ul class="tclist">${reqsOff.map(reqLine).join('')}</ul>` : '<p class="muted small">None waiting.</p>'}</div>` + offCard(),
     sched: `<div class="row" style="gap:6px;margin:0 0 8px"><button class="btn sm primary" id="tShift" type="button">+ Schedule a shift</button></div>` + shiftsCard() + `<div class="card"><h3 style="margin-top:0">People: pay type, overtime, usual schedule</h3>${peopleTable(ppl)}</div>`,
@@ -1148,8 +1162,10 @@ function personTime(x) {
 /* ---------- Office: phones and selfies ---------- */
 async function phoneOk(kind, pid) {
   const d = T.devs.find(x => x.id === pid); if (!d || !d.ask) return;
-  const data = kind === 'ok' ? { dev: d.ask.id, label: d.ask.label, at: Date.now(), by: OX.me(), ask: null, ids: [], prev: { dev: d.dev || null, label: d.label || '', at: d.at || null } }
+  const logE = { kind, label: d.ask.label || '', askAt: d.ask.at || null, from: d.label || '', by: OX.me(), at: Date.now() };
+  const data0 = kind === 'ok' ? { dev: d.ask.id, label: d.ask.label, at: Date.now(), by: OX.me(), ask: null, ids: [], prev: { dev: d.dev || null, label: d.label || '', at: d.at || null } }
     : kind === 'both' ? { ids: [...(d.ids || []), d.ask.id].filter((v, i, a) => a.indexOf(v) === i), ask: null, okBy: OX.me(), okAt: Date.now() } : { ask: null, refused: { ...d.ask, by: OX.me(), at2: Date.now() } };
+  const data = { ...data0, log: [...(d.log || []), logE].slice(-30) };
   try { await OX.backend.update('devices/' + pid, data); toast(kind === 'ok' ? `That’s now ${pn(pid).split(' ')[0]}’s phone` : kind === 'both' ? 'OK: both count as their phone' : 'Kept their phone'); } catch (e) { toast(errText(e), 'bad'); }
 }
 // Selfies load only when shown (they're small photos kept apart from the time records).
