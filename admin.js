@@ -787,7 +787,7 @@ function crewForm(rid, eid) {
   const ppl = S.people.filter(x => x.active !== false).sort((a, b) => (cur.has(b.id) - cur.has(a.id)) || a.name.localeCompare(b.name));
   const mach = machineOf(ev, r), fleet = [...new Set([...FLEET, ...S.routes.map(x => x.machine).filter(Boolean)])];
   const body = `<p class="muted small">${esc(ev.name || '')}. Ticked people see this route at the top of their crew app.${r.temp ? '' : ' This is for this event only: the route’s usual crew stays the same.'}</p>
-    ${ci ? `<p class="small">Signed on at ${t12(ci.at)} by ${esc(first(ci.by))}. Changes here update the crew on the dashboard; people you add can also pick this route on their own phone.</p>` : ''}
+    ${ci ? `<p class="small">Signed on at ${t12(ci.at)} by ${esc(first(ci.by))}. Changes here go to the crew leader’s phone too: the next site, the site they’re on now (its ticket and FLHA sign-offs) use the new crew.</p>` : ''}
     <div class="checks" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:4px 8px">${ppl.map(x => `<label style="margin:0;padding:6px 8px;min-height:40px"><input type="checkbox" data-cfp value="${esc(x.id)}" ${cur.has(x.id) ? 'checked' : ''}>${esc(x.name)}${elsewhere[x.id] && !cur.has(x.id) ? ` <span class="small muted">(on ${esc(elsewhere[x.id])})</span>` : ''}${S.shift[x.id] && Date.now() - S.shift[x.id] > 10 * 3600e3 ? ` <span class="flag amber">${dur(Date.now() - S.shift[x.id])} on shift</span>` : ''}</label>`).join('')}</div>
     <div class="two"><div><label class="f" for="cfM">Machine</label><input id="cfM" list="cfFleet" value="${esc(mach)}"><datalist id="cfFleet">${fleet.map(m => `<option value="${esc(m)}">`).join('')}</datalist></div>
       <div><label class="f" for="cfMW">If you change it, why</label><select id="cfMW"><option>Planned</option><option>Breakdown</option><option>Needed a bigger machine</option><option>Other</option></select></div></div>
@@ -804,7 +804,8 @@ function crewForm(rid, eid) {
     }
     const ops = [{ op: 'update', path: 'events/' + eid, data }];
     if (r.temp) ops.push({ op: 'update', path: 'routes/' + rid, data: { members: ids, crewLabel: crewText(ids) } });
-    if (ci && ids.length) ops.push({ op: 'update', path: 'crews/' + ci.id, data: { crew: ids } });
+    // The crew's phones follow this change (officeAt): the next site, the open site's ticket and its FLHA sign-offs use the new crew.
+    if (ci && ids.length) ops.push({ op: 'update', path: 'crews/' + ci.id, data: { crew: ids, officeAt: Date.now(), officeBy: S.me } });
     try { await backend.batch(ops); d.close(); toast(`${r.label}: saved`); } catch (e) { $('#cfErr').textContent = errText(e); }
   } }]);
   wireWhen(d); wireTrig(d);

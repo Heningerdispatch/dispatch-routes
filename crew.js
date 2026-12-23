@@ -163,6 +163,16 @@ function startWatches() {
 }
 let visitUnsub = null, visitFor = null;
 let signUnsub = null;
+// The office changed this route's crew tonight (Crew for … in HL Office): use it on this phone, and on the site we're on now.
+function officeCrewSync() {
+  const r = S.route, d = r && (S.signonDoc || {})[r.id]; if (!d || !d.officeAt || !(d.crew || []).includes(myId())) return false;
+  const k = crewKey() + '-oa'; if (d.officeAt <= (lsGet(k, 0) || 0)) return false;
+  lsSet(k, d.officeAt); const was = (S.crew || []).slice().sort().join(); S.crew = d.crew.slice(); lsSet(crewKey(), S.crew); lsSet('dr-lastcrew', S.crew);
+  if (was === S.crew.slice().sort().join()) return false;
+  const open = (S.visits || []).find(v => v.status === 'open' && v.routeId === r.id && v.eventId === (S.event || {}).id && v.startBy === myId());
+  if (open) save(backend.update('visits/' + open.id, { crew: S.crew }));
+  toast(`The office updated your crew: ${S.crew.map(id => personName(id).split(' ')[0]).join(', ')}`); return true;
+}
 function watchVisits() {
   const want = S.event ? S.event.id : null;
   if (want === visitFor) return;
@@ -171,7 +181,7 @@ function watchVisits() {
   visitFor = want; S.visits = []; S.signon = {};
   if (!want) return;
   // Who each crew signed on with tonight (crews/{event}__{route}): people signed on together are one crew.
-  signUnsub = backend.watchList('crews', [['eventId', '==', want]], ds => { S.signon = Object.fromEntries(ds.map(d => [d.routeId, d.crew || []])); }, () => {});
+  signUnsub = backend.watchList('crews', [['eventId', '==', want]], ds => { S.signon = Object.fromEntries(ds.map(d => [d.routeId, d.crew || []])); S.signonDoc = Object.fromEntries(ds.map(d => [d.routeId, d])); if (officeCrewSync()) render(); }, () => {});
   let lastSig = null;
   visitUnsub = backend.watchList('visits', [['eventId', '==', want]], (vs, m) => {
     S.visits = vs; S.visitsMeta = m; netBadge(); if (crewBoardOpen()) crewBoard();
@@ -730,6 +740,7 @@ function render() {
   watchVisits();
   S.crew = lsGet(crewKey(), null);
   if (!S.crew) return showCrew();
+  officeCrewSync();
   showRoute();
 }
 
