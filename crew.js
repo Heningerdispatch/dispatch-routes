@@ -1122,6 +1122,19 @@ function cancelWhy(path, name) {
 }
 async function startVisit(s, vs, ok, clocked) {
   if (!clocked) return clockGate(() => startVisit(s, vs, ok, true), { what: 'Starting a site' });
+  // Already finished in the last 12 hours on this route (not a "do it again" from the office): ask first, and show the finished visit.
+  // After a site locks it leaves the to-do list, and crews have started a new, empty visit thinking their photos were lost.
+  if (!ok && !s.again && startVisit.okFor !== s.siteId) {
+    const fin = (vs || []).filter(v => v.status === 'done' && (v.endMs || 0) > Date.now() - 12 * 3600e3).sort((a, b) => (b.endMs || 0) - (a.endMs || 0))[0];
+    if (fin) { const d = document.createElement('dialog'), name = (s.site || S.sites[s.siteId] || {}).name || 'This site', np = photoCount(fin); d.className = 'podlg';
+      d.innerHTML = `<div class="dh">Already finished today</div><div class="db"><p><b>${esc(name)}</b> was finished at <b>${esc(new Date(fin.endMs).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }))}</b> by ${esc(personName(fin.endBy || fin.startBy))}${np ? ` with ${np} photo${np > 1 ? 's' : ''}` : ''}${fin.flha ? ' and the FLHA' : ''}.</p>
+        <p>✓ Those photos and the field ticket are saved on that visit. Nothing was lost.</p><p class="small muted">Only start a second visit if you’re really going back to do more work here.</p></div>
+        <div class="df" style="display:grid;gap:8px"><button class="btn primary" type="button" data-no>Don’t start: it’s done</button><button class="btn" type="button" data-yes>Yes, start a second visit</button></div>`;
+      document.body.appendChild(d); d.showModal(); d.addEventListener('close', () => d.remove());
+      d.querySelector('[data-no]').onclick = () => { d.close(); render(); };
+      d.querySelector('[data-yes]').onclick = () => { d.close(); startVisit.okFor = s.siteId; try { startVisit(s, vs, ok, true); } finally { startVisit.okFor = null; } };
+      return; }
+  }
   // One person can't be on two sites at once: if someone ticked as "with you" is on an open site with another crew, ask first.
   if (!ok) { const me = myId(), seen = new Set(), all = [...S.visits, ...recent].filter(v => !seen.has(v.id) && seen.add(v.id));
     const clash = (S.crew || []).filter(id => id !== me).map(id => ({ id, v: all.find(v => v.status === 'open' && v.startBy !== me && !(S.crew || []).includes(v.startBy) && (v.crew || []).includes(id)) })).filter(x => x.v);
