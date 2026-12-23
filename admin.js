@@ -1604,6 +1604,7 @@ async function sendQuickJob(name, siteIds, crew, callMs = null, svc = '', why = 
 }
 
 /* ---------- Addresses: browse every site, whether or not it's on a route ---------- */
+let adOpen = false;   // Addresses on a phone: filters shown again while searching
 let adFind = '', adPlan = lsGet('dr-ad-plan', ''), adSort = lsGet('dr-ad-sort', 'name'), adMax = 100;
 const routesOfSite = id => S.routes.filter(r => !r.archived && !r.temp && PLANS[r.plan] && (r.stops || []).some(x => x.siteId === id)).sort((a, b) => (a.order || 0) - (b.order || 0));
 const stopNo = (r, id) => (r.stops || []).filter(x => S.sites[x.siteId]).findIndex(x => x.siteId === id) + 1;
@@ -1673,13 +1674,21 @@ function sitesTab(p) {
   p.innerHTML = `<div class="card noprint"><div class="row" style="justify-content:space-between"><h2 style="margin:0">Addresses</h2><span class="small">${total} sites · ${nomap ? `<button class="link" id="adNoMap" type="button" style="font-weight:700;color:#b42318">${nomap} on a route with no site map – show them</button> · ` : ''}${loose ? `<button class="link" id="adLoose" type="button" style="font-weight:700">${loose} not on a route – show them</button>` : '<span class="muted">all on a route</span>'}</span><button class="btn sm primary" id="adNew" type="button">+ Add an address</button></div>
       <p class="muted small">Every site in the app. Tap a site for its map, notes and routes, or send it out as a quick job.</p>
       <input id="adFind" type="search" placeholder="🔍 Site name, client or address" value="${esc(adFind)}" autocomplete="off">
+      <button class="link small" type="button" id="adOptsBtn">⚙ Show filters</button><div id="adOpts">
       <div class="row" style="margin-top:8px;gap:6px">${chip('', 'All')}${plans.map(pl => chip(pl, PLANS[pl].label)).join('')}${chip('none', 'Not on a route')}${onCallN ? chip('oncall', `On call (${onCallN})`) : ''}${laterN ? chip('later', `Starting later (${laterN})`) : ''}${chip('nomap', `No site map (${nomap})`)}${chip('nopin', `No map pin (${Object.values(S.sites).filter(s => s.lat == null || s.lon == null).length})`)}${chip('est', `Pin estimated (${Object.values(S.sites).filter(s => s.lat != null && s.pinExact === false).length})`)}<button class="btn sm" id="adPinChk" type="button">🧭 Check pins that look wrong</button></div>
-      <label class="row small" style="margin-top:8px;gap:6px">Sort by <select id="adSort" style="width:auto;padding:5px 8px"><option value="name" ${adSort === 'name' ? 'selected' : ''}>Site name</option><option value="addr" ${adSort === 'addr' ? 'selected' : ''}>Address</option><option value="owner" ${adSort === 'owner' ? 'selected' : ''}>Client</option></select></label></div>
+      <label class="row small" style="margin-top:8px;gap:6px">Sort by <select id="adSort" style="width:auto;padding:5px 8px"><option value="name" ${adSort === 'name' ? 'selected' : ''}>Site name</option><option value="addr" ${adSort === 'addr' ? 'selected' : ''}>Address</option><option value="owner" ${adSort === 'owner' ? 'selected' : ''}>Client</option></select></label></div></div>
     <div class="card" style="padding:0" id="adRows">${adRowsHTML()}</div>`;
-  const f = $('#adFind'); f.oninput = () => { adFind = f.value; adMax = 100; $('#adRows').innerHTML = adRowsHTML(); wireAdRows(p); };
+  const f = $('#adFind'); f.oninput = () => { adFind = f.value; adMax = 100; $('#adRows').innerHTML = adRowsHTML(); wireAdRows(p); fold(); };
+  // Phones: while searching, the filter buttons fold away so the matches sit right under the search box (above the keyboard).
+  const card = f.closest('.card'), phone = () => matchMedia('(max-width: 760px)').matches;
+  const fold = () => { card.classList.toggle('adfold', phone() && !adOpen && (document.activeElement === f || !!adFind.trim())); };
+  f.onfocus = () => { fold(); if (phone()) setTimeout(() => { try { f.scrollIntoView({ block: 'start', behavior: 'smooth' }); } catch (e) {} }, 250); };
+  f.onblur = () => setTimeout(fold, 150);
+  $('#adOptsBtn', p).onclick = () => { adOpen = true; fold(); };
+  fold();
   $('#adPinChk', p).onclick = pinCheckList;
   if ($('#adNoMap', p)) $('#adNoMap', p).onclick = () => { adPlan = 'nomap'; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); };
-  $$('[data-adplan]', p).forEach(b => b.onclick = () => { adPlan = b.dataset.adplan; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); });
+  $$('[data-adplan]', p).forEach(b => b.onclick = () => { adOpen = false; adPlan = b.dataset.adplan; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); });
   $('#adNew').onclick = () => newSite();
   if (viewLvl(tabMod(S.tab))) ['#adNew', '#adPinChk'].forEach(q => { const e = $(q, p); if (e) e.hidden = true; });
   if ($('#adLoose')) $('#adLoose').onclick = () => { adPlan = 'none'; adFind = ''; lsSet('dr-ad-plan', adPlan); adMax = 100; drawNow(); };

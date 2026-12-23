@@ -1312,3 +1312,9 @@ tr.flash td { animation: tsflash 2.4s ease-out } @keyframes tsflash { 0%, 40% { 
 
 /* 🧮 Show the math */
 .mathT td { vertical-align: top } .mathT td.n { white-space: nowrap; text-align: right; width: 1% } .mathT tr.tot td { border-top: 2px solid var(--ink, #222); font-weight: 700 }
+
+/* Addresses search on a phone: filters fold away while searching */
+#adOptsBtn { display: none; margin-top: 4px }
+.adfold #adOpts, .adfold > p.muted { display: none }
+.adfold #adOptsBtn { display: inline }
+.adfold #adFind { scroll-margin-top: 70px }
