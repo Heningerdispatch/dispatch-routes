@@ -1258,6 +1258,7 @@ function events(p) {
   const hiddenN = S.routes.filter(r => !r.archived && r.hidden).length;
   const pick = S.dpick || null, isTouch = pick === 'touch';
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
+    ...(S.routes.some(r => r.plan === 'heavy' && !r.archived && !r.hidden) ? [['heavy', '❄️', 'Heavy Snow Site Checks', 'Heavy 1 and Heavy 2: sidewalk crews with a skid steer', '#0b6e4f']] : []),
     ['checks', '👀', 'Follow behind the crews', 'Same day: check sites as crews finish', DKIND.checks[2]], ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
   p.innerHTML = `${ooSetupHTML()}${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
@@ -1265,7 +1266,7 @@ function events(p) {
         <div class="row" style="gap:6px;flex-wrap:nowrap">${e.quick ? `<button class="btn sm" data-qjren="${e.id}" type="button">✎ Rename</button>` : ''}<button class="btn sm" data-evd="${e.id}" type="button">Details</button><button class="btn sm danger" data-end="${e.id}" type="button">End</button></div></div>`).join('')}</div>` : ''}
     <div class="small muted" style="margin:10px 0 6px">Send something out</div>
     <div class="dacts noprint">${ACT.map(([k, ic, t, sub, c]) => `<button type="button" class="dact ${pick === k ? 'on' : ''}" data-dpick="${k}" style="--dc:${c}"><b>${ic} ${esc(t)}</b><span>${esc(sub)}</span></button>`).join('')}</div>
-    <div class="card dcard" id="evCard" style="--dc:${DKIND[isTouch ? 'touch' : 'routes'][2]}" ${pick === 'snow' || pick === 'touch' ? '' : 'hidden'}><div class="row" style="justify-content:space-between;align-items:flex-start">${dHead(isTouch ? 'touch' : 'routes', isTouch ? 'Site checks & touch-ups' : 'Snow event', isTouch ? 'Send routes back out to check each site and touch up (FLHA and photos at every site)' : 'Send out whole routes for a snow event')}<button class="btn sm" type="button" data-dclose>✕</button></div>
+    <div class="card dcard" id="evCard" style="--dc:${DKIND[isTouch ? 'touch' : 'routes'][2]}" ${pick === 'snow' || pick === 'touch' || pick === 'heavy' ? '' : 'hidden'}><div class="row" style="justify-content:space-between;align-items:flex-start">${dHead(isTouch ? 'touch' : 'routes', isTouch ? 'Site checks & touch-ups' : 'Snow event', isTouch ? 'Send routes back out to check each site and touch up (FLHA and photos at every site)' : 'Send out whole routes for a snow event')}<button class="btn sm" type="button" data-dclose>✕</button></div>
       <p class="muted small">Tick the routes going out. You can run more than one snow event at once, for example sidewalks at 5 AM and plows at 8 PM. A route already in a running event can’t be added to another.</p>
       ${(soon => soon.length ? `<div class="banner info" style="margin:6px 0">📅 ${soon.map(x => `<b>${esc(x.name)}</b> ${Date.now() < x.startsOn ? 'starts' : 'started'} ${esc(day(x.startsOn))}${routesOfSite(x.id).length ? '' : ' <span class="small">(not on a route yet)</span>'}`).join(' · ')}</div>` : '')(Object.values(S.sites).filter(x => x.startsOn && x.startsOn > Date.now() - 3 * 864e5 && x.startsOn < Date.now() + 7 * 864e5))}
       <div hidden><div id="evKind">
@@ -1291,6 +1292,10 @@ function events(p) {
     <input id="pastQ" type="search" placeholder="🔍 Search past events by name or date" value="${esc(S.pastQ || '')}" style="margin:8px 0">
     ${pastEventsHTML()}</details>${ctSwitchHTML()}`;
   wireOoSetup(p);
+  // Heavy Snow Site Checks tile: the snow event card with the heavy routes ticked and their group open (untick or add others as needed).
+  if (pick === 'heavy') setTimeout(() => { const g = $('details.dgrp[data-grp="heavy"]', p); if (g) g.open = true;
+    $$('input[data-plan="heavy"]:not(:disabled)', p).forEach(i => { if (!i.checked) { i.checked = true; i.dispatchEvent(new Event('change', { bubbles: true })); } });
+    const c = $('#evCard', p); if (c) c.scrollIntoView({ block: 'start', behavior: 'smooth' }); }, 0);
   $$('[data-all]', p).forEach(b => b.onclick = () => { const bs = $$(`input[data-plan="${b.dataset.all}"]:not(:disabled)`, p); const on = bs.some(x => !x.checked); bs.forEach(x => { x.checked = on; }); b.textContent = on ? 'Clear' : 'Select all'; $$('[data-gcount]', p).forEach(t => { const n = $$(`input[data-plan="${t.dataset.gcount}"]:checked`, p).length; t.hidden = !n; t.textContent = n + ' picked'; }); });
   const defTouch = 'Site checks & touch-ups – ' + day(Date.now());
   // The name follows what's picked (routes, kind, crew start day) until someone types their own.
