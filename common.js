@@ -12,7 +12,8 @@ export const PLANS = {
   day: { label: 'Day crew', short: 'Day crew' },
   sanding: { label: 'Sanding', short: 'Sanding' },
   quick: { label: 'Quick jobs', short: 'Quick job' },
-  checks: { label: 'Site checks', short: 'Site check' }
+  checks: { label: 'Site checks', short: 'Site check' },
+  heavy: { label: 'Heavy Snow Site Checks', short: 'Heavy snow check' }
 };
 // Same service done twice: what kind of work a route does (plow / sidewalk / sanding). A site already done on another route
 // within DUP_H hours by work that covers everything this route does (plow covers plow; a day crew covers all three) is flagged.
@@ -486,7 +487,7 @@ export async function shrinkPhoto(file, stamp) {
    A visit's FLHA: { task, alone, ppe: [], muster, erp, rows: [{ h, c, s, l }], same, at, by }. At least 3 hazard rows are required. */
 export const FLHA_DEFAULT = {
   tasks: ['Sidewalk Clear', 'Plowing', 'Sanding', 'Ice Melt Only', 'Site Check'],
-  taskByPlan: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', drivelanes: 'Plowing', sanding: 'Sanding', day: 'Plowing', checks: 'Site Check' },
+  taskByPlan: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', drivelanes: 'Plowing', sanding: 'Sanding', day: 'Plowing', checks: 'Site Check', heavy: 'Site Check' },
   taskBySvc: { sidewalk: 'Sidewalk Clear', plow: 'Plowing', sanding: 'Sanding', melt: 'Ice Melt Only', checks: 'Site Check' },
   hazards: ['1. Slip, Trips, & Falls', '2. Extreme Weather', '3. Traffic & Pedestrian Hazards', '4. Pinch Points, Rotating, Flying Debris', '5. Crushing & Entanglement',
     '6. Lifting and Repetitive Motion', '7. Handling Materials - De-Icer', '8. Loading & Unloading Equipment', '9. Working Alone'],
@@ -710,7 +711,7 @@ export async function openFile(url, title = 'File') {
 
 // What a route's crew is there to do, in words (shown on Dispatch, the Live dashboard and the crew's route).
 const SVC_WORD = { plow: 'plowing', sidewalk: 'sidewalks', sanding: 'sanding', melt: 'ice melt', checks: 'site check', other: 'other work', drivelanes: 'plowing (drive lanes)' };
-const PLAN_SVC = { plow: ['plow'], drivelanes: ['drivelanes'], sidewalk: ['sidewalk'], day: ['plow', 'sidewalk'], sanding: ['sanding'], checks: ['checks'], touch: ['checks'] };
+const PLAN_SVC = { plow: ['plow'], drivelanes: ['drivelanes'], sidewalk: ['sidewalk'], day: ['plow', 'sidewalk'], sanding: ['sanding'], checks: ['checks'], touch: ['checks'], heavy: ['checks'] };
 export const svcText = r => { if (!r) return ''; const k = r.plan === 'quick' ? (r.svcs && r.svcs.length ? r.svcs : r.svc ? [r.svc] : []) : PLAN_SVC[r.plan] || [];
   const w = k.map(x => SVC_WORD[x] || x); return w.length ? w.join(' + ').replace(/^./, c => c.toUpperCase()) : ''; };
 export const planSvcText = pl => svcText({ plan: pl });

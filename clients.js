@@ -16,7 +16,7 @@ export function startClients(ctx) { CX = ctx;
   return ctx.backend.watchList('clients', [], l => { K.list = l; if (ctx.tab() === 'contracts') ctx.draw(); }, () => {}); }
 // Routes (read only): a site's routes by their label, with the route colour.
 // The "All sites" checking route covers every site, so it isn't shown. "Route 2" gets its plan in front: Plow Route 2, Drive lanes Route 2.
-const PLAN_N = { plow: 'Plow', drivelanes: 'Drive lanes', sidewalk: 'Sidewalk', sanding: 'Sanding', day: 'Day crew' }, PLAN_O = ['plow', 'drivelanes', 'sidewalk', 'sanding', 'day'];
+const PLAN_N = { plow: 'Plow', drivelanes: 'Drive lanes', sidewalk: 'Sidewalk', sanding: 'Sanding', day: 'Day crew', heavy: 'Heavy snow check' }, PLAN_O = ['plow', 'drivelanes', 'sidewalk', 'heavy', 'sanding', 'day'];
 const liveRoutes = () => ((CX.routes && CX.routes()) || []).filter(r => !r.temp && !r.archived && r.plan !== 'checks').sort((a, b) => (PLAN_O.indexOf(a.plan) + 1 || 99) - (PLAN_O.indexOf(b.plan) + 1 || 99) || String(a.label || '').localeCompare(String(b.label || ''), undefined, { numeric: true }));
 const rLab = r => { const l = r.label || r.name || r.id; return /^route\b/i.test(l) && PLAN_N[r.plan] ? `${PLAN_N[r.plan]} ${l}` : l; };
 const routesOf = ids => { ids = [].concat(ids); return liveRoutes().filter(r => (r.stops || []).some(x => ids.includes(x.siteId))); };
