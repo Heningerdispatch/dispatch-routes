@@ -275,6 +275,7 @@ function checkStale() {
 }
 async function forgotOut(o, fin, note) {
   const now = Date.now(), g = await getGeo().catch(() => null), n = nearest(g, places('out'));
+  tryLog('out', 'forgot', { g, n, note });
   const d2 = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed', outDev: devId(),
     outReq: { why: ['forgot'], note, finish: fin, ok: null, m: n ? n.d : null, near: n ? n.name : '' } };
   C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock();
@@ -315,8 +316,11 @@ function drawClock() {
 // puts them there: a scheduled shift that starts at a site, or (if turned on in settings) a dispatched route's sites.
 const siteIdsFor = st => st ? (st.site ? [st.site] : st.route && C.cfg.routeSites ? st.sites || [] : []) : [];
 const whereTxt = st => { const ids = siteIdsFor(st), ss = CX.sites() || {}; return ids.length ? (ids.length === 1 ? (ss[ids[0]] || {}).name || 'the job site' : 'your route’s sites or the shop') : 'the shop'; };
+// The shop's pin for the time clock: Settings can move it to where crews really stand at the yard (the built-in pin was 160 m off,
+// closer to Paradise Bay Hot Tubs across the street).
+const shopPin = c => c && c.shop && c.shop.lat != null && c.shop.lon != null ? { ...YARD, lat: +c.shop.lat, lon: +c.shop.lon } : YARD;
 function places(mode, st) {
-  const ps = [YARD, ...(C.cfg.yards || [])].map(y => ({ name: y.name, lat: y.lat, lon: y.lon, shop: true })), ss = CX.sites() || {};
+  const ps = [shopPin(C.cfg), ...(C.cfg.yards || [])].map(y => ({ name: y.name, lat: y.lat, lon: y.lon, shop: true })), ss = CX.sites() || {};
   const pin = s => s && s.lat != null && s.lon != null && s.active !== false ? { name: s.name, lat: s.lat, lon: s.lon } : null;
   if (mode === 'out') Object.values(ss).forEach(s => { const p = pin(s); if (p) ps.push(p); });   // clock out at the shop or any job site
   else siteIdsFor(st).forEach(id => { const p = pin(ss[id]); if (p) ps.push(p); });
@@ -496,13 +500,22 @@ async function locHelp(what, retry, still) {
   crewDlg('Your location is off', `<div class="banner warn"><b>You can’t ${what} without your location.</b> The time clock needs it to show you’re at the shop or a job site.</div>
     <p>${denied ? 'This phone is set to <b>block location</b> for the app. Turn it back on:' : 'Your phone didn’t give a location. Check it’s on:'}</p>${steps}
     <p class="small muted">Inside a building or in a dead spot? Step outside for a few seconds, then try again.</p>`,
-    [{ label: 'Still not working', run: d => { d.close(); still(); } }, { label: 'Try again', cls: 'primary', run: d => { d.close(); retry(); } }]);
+    [{ label: 'Still not working', run: d => { tryLog(/out/.test(what) ? 'out' : 'in', 'still', { err: denied ? 'location blocked for the app' : '' }); d.close(); still(); } }, { label: 'Try again', cls: 'primary', run: d => { tryLog(/out/.test(what) ? 'out' : 'in', 'retry', { err: denied ? 'location blocked for the app' : '' }); d.close(); retry(); } }]);
+}
+// Every clock-in / clock-out attempt on the phone, step by step (tapped, no location, cancelled, note sent, saved, save failed),
+// so the office can see exactly what happened when someone says "the app won't clock me out". clocktries/{id}, read in Clock-in checks.
+function tryLog(kind, step, x = {}) {
+  try { const g = x.g, n = x.n;
+    CX.backend.set('clocktries/' + CX.backend.newId(), { personId: CX.me(), at: Date.now(), kind, step, dev: devId(), label: devLabel(),
+      geo: g ? { lat: +(+g.lat).toFixed(6), lon: +(+g.lon).toFixed(6), acc: Math.round(g.acc || 0) } : null, near: n ? n.name : '', m: n ? Math.round(n.d) : null,
+      ...(x.why ? { why: x.why } : {}), ...(x.err ? { err: String(x.err).slice(0, 200) } : {}), ...(x.note ? { note: String(x.note).slice(0, 200) } : {}) }).catch(() => {});
+  } catch (e) {}
 }
 async function clockIn() {
   const b = $('#tcIn'); if (b) { b.disabled = true; b.textContent = 'Finding you…'; }
   // Already on the clock (from another tab, a reinstalled app or a double tap)? Check the server first, so nobody gets two open shifts.
   const already = openPunch() || ((await CX.backend.list('punches', [['personId', '==', CX.me()], ['status', '==', 'open']]).catch(() => [])) || []).sort((x, y) => y.inMs - x.inMs)[0];
-  if (already) { if (!C.punches.some(p => p.id === already.id)) C.punches = [...C.punches, already]; toast(`You’re already clocked in since ${t12(already.inMs)}`); drawClock(); return; }
+  if (already) { tryLog('in', 'already'); if (!C.punches.some(p => p.id === already.id)) C.punches = [...C.punches, already]; toast(`You’re already clocked in since ${t12(already.inMs)}`); drawClock(); return; }
   const now = Date.now(), g = await getGeo(), { okNow, later } = nextStart(now), st = okNow || later, n = nearest(g, places('in', st));
   const why = [];
   if (!g) why.push('nogps'); else if (!atPlace(g, n)) why.push('far');
@@ -514,9 +527,10 @@ async function clockIn() {
   const base = { personId: CX.me(), inMs: now, inSrv: CX.backend.serverTime(), inGeo: g || null, inAt: n && atPlace(g, n) ? n.name : '', inM: n ? n.d : null, status: 'open', src: 'app', dev: devId(), devLabel: devLabel() };
   if (others.length) base.sharedWith = others;
   if (why.includes('early')) base.reqStart = later.ms;
+  tryLog('in', 'tap', { g, n, why });
   const write = (req, sf, face, ref) => {
     const id = CX.backend.newId(), rec = { ...base, req, selfie: !!sf, ...(face ? { face } : {}) };
-    const t0 = Date.now(); CX.backend.set('punches/' + id, rec).then(() => clockCheck(id, 'in', t0)).catch(e => { C.punches = C.punches.filter(p => p.id !== id); drawClock(); saveFailed('clock-in', e); });
+    const t0 = Date.now(); CX.backend.set('punches/' + id, rec).then(() => { tryLog('in', 'saved', { why: req ? req.why || [] : [] }); clockCheck(id, 'in', t0); }).catch(e => { tryLog('in', 'savefail', { err: errText(e) }); C.punches = C.punches.filter(p => p.id !== id); drawClock(); saveFailed('clock-in', e); });
     if (sf) CX.backend.set('selfies/' + id, { personId: CX.me(), data: sf, at: now }).catch(() => {});
     if (ref) { ref.punchId = id; CX.backend.set('faces/' + CX.me(), ref).then(() => { C.face = ref; }).catch(() => {}); }
     notePhone(CX.me());
@@ -532,7 +546,7 @@ async function clockIn() {
     withPhoto(req, extra);
   });
   if (!why.length) return save(null);
-  if (why.includes('nogps')) return locHelp('clock in', () => clockIn(), () => askIn());
+  if (why.includes('nogps')) { tryLog('in', 'nogps'); return locHelp('clock in', () => clockIn(), () => askIn()); }
   askIn();
   function askIn() {
   drawClock();
@@ -546,9 +560,9 @@ async function clockIn() {
   crewDlg(why.some(w => w === 'phone' || w === 'shared') ? 'Check before you clock in' : 'Can’t clock in yet', `${lines.map(l => `<p>${l}</p>`).join('')}
     <p class="small muted">If the office asked you to start now, send them a note and clock in. They’ll OK it before payroll.</p>
     <label class="f" for="tcWhy">Note for the office</label><textarea id="tcWhy" rows="2" placeholder="${why.includes('phone') || why.includes('shared') ? 'e.g. My phone died, using Mike’s' : 'e.g. Art called me in early for the Strathmore sites'}"></textarea>`,
-    [{ label: 'Cancel' }, { label: 'Clock in and ask the office', cls: 'primary', run: d => {
+    [{ label: 'Cancel', run: d => { tryLog('in', 'cancel', { g, n, why }); d.close(); } }, { label: 'Clock in and ask the office', cls: 'primary', run: d => {
       const note = $('#tcWhy').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
-      d.close(); save({ why, note, ok: null });
+      tryLog('in', 'note', { why, note }); d.close(); save({ why, note, ok: null });
     } }]);
   }
 }
@@ -558,13 +572,15 @@ async function clockOut() {
   const b = $('#tcOut'); if (b) { b.disabled = true; b.textContent = 'Clocking out…'; }
   const now = Date.now(), g = await getGeo(), n = nearest(g, places('out'));
   const data = { outMs: now, outSrv: CX.backend.serverTime(), outGeo: g || null, outAt: n && atPlace(g, n) ? n.name : '', outM: n ? n.d : null, status: 'closed' };
+  tryLog('out', 'tap', { g, n, why: !g ? ['outnogps'] : atPlace(g, n) ? [] : ['outfar'] });
   const save = outReq => {
     const d2 = { ...data, outReq, outDev: devId() }; notePhone(CX.me());
-    const t0 = Date.now(); CX.backend.update('punches/' + o.id, d2).then(() => clockCheck(o.id, 'out', t0)).catch(e => { C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); });
+    const t0 = Date.now(); CX.backend.update('punches/' + o.id, d2).then(() => { tryLog('out', 'saved', { why: outReq ? outReq.why : [] }); clockCheck(o.id, 'out', t0); }).catch(e => { tryLog('out', 'savefail', { err: errText(e) }); C.punches = C.punches.map(p => p.id === o.id ? o : p); drawClock(); saveFailed('clock-out', e); });
     C.punches = C.punches.map(p => p.id === o.id ? { ...p, ...d2 } : p); drawClock(); try { window.dispatchEvent(new Event('hlclockout')); } catch (e) {}
     toast(outReq ? 'Clocked out. The office will check the time.' : `Clocked out ${t12(now)} · ${hm(now - o.inMs)}`);
   };
   if (g && atPlace(g, n)) return save(null);
+  if (!g && !clockOut.still) tryLog('out', 'nogps');
   if (!g && !clockOut.still) return locHelp('clock out', () => clockOut(), () => { clockOut.still = true; askOut(); });
   askOut();
   function askOut() {
@@ -573,9 +589,9 @@ async function clockOut() {
   crewDlg('You’re not at the shop or a job site', `<p>${g ? `You’re ${far(n.d)} from the nearest one (${esc(n.name)}).` : 'Your phone didn’t give a location.'} Clock out at the shop or the job site where your work ends, not after you get home.</p>
     <p class="small muted">If you’re somewhere else for work (picking up parts, dropping off a machine), say so and clock out. The office will check the time before payroll.</p>
     <label class="f" for="tcOw">Note for the office</label><textarea id="tcOw" rows="2" placeholder="e.g. Dropped the skid steer at Brandt"></textarea>`,
-    [{ label: 'Cancel' }, { label: 'Clock out and tell the office', cls: 'primary', run: d => {
+    [{ label: 'Cancel', run: d => { tryLog('out', 'cancel', { g, n, why: [g ? 'outfar' : 'outnogps'] }); d.close(); } }, { label: 'Clock out and tell the office', cls: 'primary', run: d => {
       const note = $('#tcOw').value.trim(); if (!note) { toast('Add a short note for the office', 'bad'); return; }
-      d.close(); save({ why: [g ? 'outfar' : 'outnogps'], note, ok: null, m: n ? n.d : null, near: n ? n.name : '' });
+      tryLog('out', 'note', { note }); d.close(); save({ why: [g ? 'outfar' : 'outnogps'], note, ok: null, m: n ? n.d : null, near: n ? n.name : '' });
     } }]);
   }
 }
@@ -991,6 +1007,11 @@ function settingsHTML() {
     <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
     <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
     <label class="f">Final approval (can approve without the Operations Manager)</label><div>${box('fin', c.finBy)}</div><p class="small muted">Nobody ticked for final = any office admin can approve.</p>
+    <label class="f" for="tsShop">Shop pin: ${esc(YARD.name)} (${esc(YARD.address)}) <span class="small muted">the spot the clock-in distance is measured from</span></label>
+    <div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><input id="tsShop" style="flex:1 1 220px" value="${esc(`${shopPin(c).lat}, ${shopPin(c).lon}`)}" placeholder="51.0124, -114.0625">
+      <button class="btn sm" type="button" id="tsShopAvg">📍 Where crews really clock in at the shop</button><button class="btn sm" type="button" id="tsShopHere">📍 Where I am now</button>
+      <a class="btn sm" id="tsShopMap" target="_blank" rel="noopener" href="https://www.google.com/maps/search/?api=1&query=${shopPin(c).lat},${shopPin(c).lon}">See it on the map</a></div>
+    <p class="small muted" id="tsShopTxt" style="margin:2px 0 0">${c.shop ? `Moved from the built-in pin (${metres(YARD, shopPin(c))} m).` : 'The built-in pin. Use the first button to move it to the average of where crews’ phones are when they clock in or out at the shop.'} Save to keep it.</p>
     <label class="f" for="tsY">Other shops or yards crews can clock in at, one per line: <i>Name | Google Maps pin</i></label>
     <textarea id="tsY" rows="3" placeholder="Shop 2 | 51.0412, -114.0101">${esc((c.yards || []).map(y => `${y.name} | ${y.lat}, ${y.lon}`).join('\n'))}</textarea>
     <p class="small muted">Crews clock in at ${esc(YARD.name)} (4605 1st Street SE) or these yards, unless their start is at a job site. They can clock out at the shop or any job site with a map pin; anywhere else needs a note and an OK.</p>
@@ -1000,6 +1021,15 @@ function settingsHTML() {
 }
 function wireSettings() {
   const b = $('#tsSave'); if (!b) return;
+  const setShop = (ll, txt) => { $('#tsShop').value = `${ll.lat.toFixed(6)}, ${ll.lon.toFixed(6)}`; $('#tsShopMap').href = `https://www.google.com/maps/search/?api=1&query=${ll.lat.toFixed(6)},${ll.lon.toFixed(6)}`; $('#tsShopTxt').textContent = txt + ' Save to keep it.'; };
+  if ($('#tsShopAvg')) $('#tsShopAvg').onclick = async () => {
+    try { const since = Date.now() - 60 * 86400e3, ps = await OX.backend.list('punches', [['inMs', '>=', since]]), pts = [];
+      ps.forEach(p => { if (p.inAt === YARD.name && p.inGeo && p.inGeo.acc && p.inGeo.acc <= 30) pts.push(p.inGeo); if (p.outAt === YARD.name && p.outGeo && p.outGeo.acc && p.outGeo.acc <= 30) pts.push(p.outGeo); });
+      if (pts.length < 5) return toast('Not enough precise clock-ins at the shop yet', 'bad');
+      const med = k => { const a = pts.map(g => g[k]).sort((x, y) => x - y); return a[a.length >> 1]; }, ll = { lat: med('lat'), lon: med('lon') };
+      setShop(ll, `Middle of ${pts.length} precise phone locations at the shop in the last 60 days: ${metres(YARD, ll)} m from the built-in pin.`);
+    } catch (e) { toast(errText(e), 'bad'); } };
+  if ($('#tsShopHere')) $('#tsShopHere').onclick = async () => { const g = await getGeo(); if (!g) return toast('No location from this device', 'bad'); setShop(g, `Where this device is now (±${Math.round(g.acc || 0)} m).`); };
   b.onclick = async () => {
     const yards = [];
     for (const line of $('#tsY').value.split('\n').map(l => l.trim()).filter(Boolean)) {
@@ -1012,6 +1042,7 @@ function wireSettings() {
       // keep each type's key once made (absences already entered keep their name); new names get a new key
       leaveTypes: [...new Set(($('#tsLT') ? $('#tsLT').value : '').split('\n').map(l => l.trim()).filter(Boolean))].map(label => { const old = XTYPES.find(t => t.label.toLowerCase() === label.toLowerCase()); return old ? { k: old.k, label } : { k: 'x-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30), label }; })
         .concat(XTYPES.filter(t => !($('#tsLT') ? $('#tsLT').value : '').toLowerCase().split('\n').map(l => l.trim()).includes(t.label.toLowerCase())).map(t => ({ ...t, gone: true }))).filter(t => !t.gone) };
+    if ($('#tsShop')) { const ll = parseLatLon($('#tsShop').value); if (!ll) return toast('Can’t read the shop pin. Use: 51.0124, -114.0625', 'bad'); data.shop = metres(YARD, ll) < 3 ? null : { lat: ll.lat, lon: ll.lon }; }
     try { await OX.backend.set('meta/time', data, { merge: true }); toast('Saved'); } catch (e) { toast(errText(e), 'bad'); }
   };
 }
@@ -1547,6 +1578,21 @@ function ckDetail(pid) {
     return `<tr><td>${esc(day(p.inMs))}</td><td>${esc(t12(payIn(p)))}<div class="small muted">${ckWhere(p.inAt, p.inM, p.inGeo, off)}${id ? ' · ' + id : ''}</div></td><td>${c.i.map(tag).join(' ') || '<span class="muted">–</span>'}${p.req && p.req.note ? `<div class="small"><i>“${esc(p.req.note)}”</i></div>` : ''}${okBy(p.req)}</td>
       <td>${p.outMs ? esc(t12(p.outMs)) + `<div class="small muted">${ckWhere(p.outAt, p.outM, p.outGeo, off)} · ${h2(hoursOf(p))} h</div>` : '<i>on the clock</i>'}</td><td>${c.o.map(tag).join(' ') || '<span class="muted">–</span>'}${p.outReq && p.outReq.note ? `<div class="small"><i>“${esc(p.outReq.note)}”</i></div>` : ''}${okBy(p.outReq)}${(p.edits || []).length ? `<div class="small muted">${(p.edits || []).map(e => esc(`${pn(e.by).split(' ')[0]}: ${e.note}`)).join('<br>')}</div>` : ''}${askHTML(p)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted">No shifts.</td></tr>'}</tbody></table>`;
 }
+// What the person's phone did at each clock-in / clock-out attempt (from clocktries), for the dates shown.
+const TRY_STEP = { tap: k => k === 'in' ? 'Tapped Clock in' : 'Tapped Clock out', already: () => 'Already clocked in (nothing new saved)', nogps: () => 'Phone gave no location: “Your location is off” screen',
+  retry: () => 'Tapped Try again', still: () => 'Tapped Still not working', cancel: k => k === 'in' ? 'Cancelled: did NOT clock in' : 'Cancelled: did NOT clock out', note: () => 'Sent a note to the office',
+  saved: () => '✓ Saved', savefail: () => '✗ Didn’t save', forgot: () => 'Told the app they forgot to clock out' };
+const TRY_WHY = { far: 'away from the start place', nogps: 'no location', early: 'before start time', nosched: 'no start time', phone: 'not their phone', shared: 'shared phone', outfar: 'away from the shop and every site', outnogps: 'no location' };
+function triesFor(pid) { const c = T.ck, r = ckRange(); c.tries = c.tries || {}; const k = pid + '|' + r.key;
+  if (!c.tries[k]) { c.tries[k] = { busy: true, list: [] }; OX.backend.list('clocktries', [['personId', '==', pid]]).then(l => { c.tries[k] = { list: l.filter(x => x.at >= r.from && x.at <= r.to).sort((a, b) => b.at - a.at) }; OX.draw(); }).catch(e => { c.tries[k] = { list: [], err: errText(e) }; OX.draw(); }); }
+  return c.tries[k]; }
+function triesHTML(pid) {
+  const t = triesFor(pid); if (t.busy) return '<p class="small muted">Loading…</p>'; if (t.err) return `<p class="small muted">Couldn’t load: ${esc(t.err)}</p>`;
+  if (!t.list.length) return '<p class="small muted">Nothing recorded for these dates. (Attempts are recorded from Dec 22, 2026, once their phone has the update.)</p>';
+  const loc = x => !x.geo ? '<span style="color:#b8323a">no location</span>' : x.geo.acc > 500 ? `<span style="color:#8a5a00">rough location only (±${x.geo.acc >= 1000 ? (x.geo.acc / 1000).toFixed(1) + ' km' : x.geo.acc + ' m'})</span>${x.near ? `, ${x.m} m from ${esc(x.near)}` : ''}` : `±${x.geo.acc} m${x.near ? `, ${x.m} m from ${esc(x.near)}` : ''}`;
+  return `<table class="t"><thead><tr><th>When</th><th></th><th>What happened</th><th>Location</th><th>Phone</th></tr></thead><tbody>${t.list.map(x => { const bad = /cancel|savefail|nogps|still/.test(x.step), good = x.step === 'saved';
+    return `<tr><td style="white-space:nowrap">${esc(day(x.at))} ${esc(t12(x.at))}</td><td>${x.kind === 'in' ? 'In' : 'Out'}</td><td style="${bad ? 'color:#b8323a;font-weight:600' : good ? 'color:#1e7b45' : ''}">${esc((TRY_STEP[x.step] || (() => x.step))(x.kind))}${(x.why || []).length && x.step !== 'saved' ? ` <span class="small muted">(${esc(x.why.map(w => TRY_WHY[w] || w).join(', '))})</span>` : ''}${x.err ? `<div class="small">${esc(x.err)}</div>` : ''}${x.note ? `<div class="small"><i>“${esc(x.note)}”</i></div>` : ''}</td><td class="small">${loc(x)}</td><td class="small muted">${esc(x.label || '')}</td></tr>`; }).join('')}</tbody></table>`;
+}
 const AUTO_NOTE = /^(Camera wouldn’t work|Didn’t use Face ID \/ fingerprint)$/;
 function ckComments(pid) {
   const L = [];
@@ -1565,7 +1611,8 @@ function ckView() {
   const head = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;align-items:center"><div><h3 style="margin:0">Clock-in checks</h3><p class="small muted" style="margin:2px 0 0">Every shift where someone didn’t follow the clock-in or clock-out steps, even ones the office already OK’d.</p></div>
     <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap">${[14, 30, 60, 90].map(n => `<button type="button" class="btn sm ${!c.from && c.days === n ? 'primary' : ''}" data-ckd="${n}">${n} days</button>`).join('')}<input type="date" id="ckF" value="${dv(r.from)}" style="width:auto" aria-label="From"><span class="small">to</span><input type="date" id="ckT" value="${dv(r.to)}" style="width:auto" aria-label="To"><button class="btn sm" id="ckPr" type="button">🖨 Print</button></div></div></div>`;
   if (!c.data) return head + '<p class="muted">Loading shifts…</p>';
-  if (c.pid) return head + `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(pn(c.pid))}</h3><button class="btn sm" id="ckBack" type="button">‹ Everyone</button></div>${ckDetail(c.pid)}</div>`;
+  if (c.pid) return head + `<div class="card"><div class="row" style="justify-content:space-between;align-items:center"><h3 style="margin:0">${esc(pn(c.pid))}</h3><button class="btn sm" id="ckBack" type="button">‹ Everyone</button></div>${ckDetail(c.pid)}</div>
+    <div class="card"><h3 style="margin-top:0">📱 What their phone did</h3><p class="small muted" style="margin-top:0">Every time they tapped Clock in or Clock out: where the phone said they were, any screen that stopped them, and whether they cancelled or it saved.</p>${triesHTML(c.pid)}</div>`;
   const nC = ckComments().filter(x => !x.auto).length;
   return head + `<div class="card"><h3 style="margin-top:0">Clock-in problems</h3>${ckTable('i', CK_IN)}</div><div class="card"><h3 style="margin-top:0">Clock-out problems</h3>${ckTable('o', CK_OUT)}</div>
     <div class="card"><div class="row" style="justify-content:space-between;align-items:center;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Crew comments (${nC})</h3><label class="small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" id="ckAuto" style="width:auto;margin:0" ${T.ck.auto ? 'checked' : ''}> also show the app’s automatic notes (camera wouldn’t work, no Face ID)</label></div><p class="small muted" style="margin:4px 0 8px">What they typed when they clocked in or out, and their answers to the office’s questions.</p>${ckCommentsHTML()}</div><p class="small muted">Tap a name to see each of their shifts, their notes and who OK’d them.</p>`;
@@ -1583,7 +1630,7 @@ function ckWire(p) {
 function ckPrint() {
   const c = T.ck; if (!c.data) return; const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
   const r = ckRange(), sub = `${esc(day(r.from))} to ${esc(day(r.to))}`;
-  const body = c.pid ? `<section class="pg">${coHead('Clock-in checks: ' + pn(c.pid), sub)}${ckDetail(c.pid)}<div class="sig"><div>Employee</div><div>Manager</div><div>Date</div></div></section>`
+  const body = c.pid ? `<section class="pg">${coHead('Clock-in checks: ' + pn(c.pid), sub)}${ckDetail(c.pid)}<h3>What their phone did</h3>${triesHTML(c.pid)}<div class="sig"><div>Employee</div><div>Manager</div><div>Date</div></div></section>`
     : `<section class="pg">${coHead('Clock-in checks', sub)}<h3>Clock-in problems</h3>${ckTable('i', CK_IN)}<h3>Clock-out problems</h3>${ckTable('o', CK_OUT)}<h3>Crew comments</h3>${ckCommentsHTML()}<p class="foot">Counts every shift where a step was missed, including ones the office OK’d.</p></section>`;
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Clock-in checks</title><style>${PRINT_CSS}@page{size:landscape}button.link{border:0;background:none;padding:0;font:inherit;color:inherit}.tag.red{background:#fde9e0;color:#a2410f}.tag.amber{background:#fff3d6;color:#8a5a00}.tag.green{background:#e2f2e5;color:#1d6b2f}.small{font-size:10px}.muted{color:#6b7a87}</style></head><body>${body}<script>setTimeout(()=>print(),400)<\/script></body></html>`);
   w.document.close();

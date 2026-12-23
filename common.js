@@ -377,7 +377,7 @@ export const legendHTML = () => MAP_LEGEND.map(([c, l]) => `<span style="display
 // A site can have several maps: sitemaps/{siteId}, then {siteId}~2, {siteId}~3 … (site.mapN says how many).
 export const mapDocIds = site => Array.from({ length: site.mapN || (site.mapAt ? 1 : 0) }, (_, i) => i ? site.id + '~' + (i + 1) : site.id);
 export const loadSiteMaps = (get, site) => Promise.all(mapDocIds(site).map(id => get('sitemaps/' + id)))
-  .then(ds => ds.map((d, i) => d && { img: d.img, label: d.label || (site.mapNames || [])[i] || '' }).filter(Boolean));
+  .then(ds => ds.map((d, i) => d && { img: d.img, label: d.label || (site.mapNames || [])[i] || '', note: d.note || '' }).filter(Boolean));
 export async function mapViewer(title, load) {
   let ov = document.getElementById('smapView'); if (ov) ov.remove();
   ov = document.createElement('div'); ov.id = 'smapView';
@@ -434,6 +434,9 @@ export async function mapViewer(title, load) {
     box.innerHTML = `<img src="${list[i].img}" alt="Site map" style="display:block;max-width:none;user-select:none;-webkit-user-select:none">`;
     const img = box.querySelector('img'); img.onload = size; if (img.complete) size();
     ov.querySelectorAll('[data-mt]').forEach(b => { const on = +b.dataset.mt === i; b.style.background = on ? '#f5b301' : '#e9edf1'; b.style.color = '#111'; });
+    // the office's note for this map (where piles go, what to avoid)
+    let nb = ov.querySelector('[data-mnote]'); if (!nb) { nb = document.createElement('div'); nb.setAttribute('data-mnote', ''); nb.style.cssText = 'background:#fff7d6;color:#111;padding:8px 12px;font-size:1rem;line-height:1.35;border-top:1px solid #33404d'; box.before(nb); }
+    nb.textContent = list[i].note ? '📝 ' + list[i].note : ''; nb.style.display = list[i].note ? '' : 'none';
   };
   try {
     const got = await load(); list = Array.isArray(got) ? got : got ? [{ img: got, label: '' }] : [];

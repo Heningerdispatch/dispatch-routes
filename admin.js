@@ -1683,9 +1683,10 @@ function siteDetail(id) {
   if (s.mapAt) getSiteMaps(id).then(list => {
     const el = $('#sdMaps', d); if (!el) return;
     if (!list.length) { el.textContent = 'Couldn’t load the map.'; return; }
-    el.outerHTML = `<div id="sdMaps">${list.map((m, i) => `<div style="margin:6px 0">${list.length > 1 || m.label ? `<div class="small"><b>${esc(m.label || 'Map ' + (i + 1))}</b></div>` : ''}
+    el.outerHTML = `<div id="sdMaps">${list.map((m, i) => `<div style="margin:6px 0">${list.length > 1 || m.label ? `<div class="small"><b>${esc(m.label || 'Map ' + (i + 1))}</b></div>` : ''}${m.note ? `<div class="small" style="background:#fff7d6;border-left:4px solid #f5b301;padding:4px 8px;margin:2px 0 4px">📝 ${esc(m.note)}</div>` : ''}
       <button type="button" data-smo style="border:0;padding:0;background:none;cursor:zoom-in;display:block"><img src="${m.img}" alt="Site map" style="max-width:100%;max-height:300px;border-radius:8px;display:block"></button>
-      <button class="link small" type="button" data-smx="${i}" style="color:var(--warn)">Remove this map</button></div>`).join('')}</div>`;
+      <button class="link small" type="button" data-smn="${i}">✎ Name and note</button> · <button class="link small" type="button" data-smx="${i}" style="color:var(--warn)">Remove this map</button></div>`).join('')}</div>`;
+    $$('[data-smn]', d).forEach(b => b.onclick = () => { d.close(); mapNameForm(id, +b.dataset.smn, () => siteDetail(id)); });
     $$('[data-smo]', d).forEach(b => b.onclick = () => openSiteMap(id));
     $$('[data-smx]', d).forEach(b => twoTap(b, 'Tap again to remove it', async () => { try { await dropSiteMap(id, +b.dataset.smx); toast('Map removed'); siteDetail(id); } catch (err) { toast(errText(err), 'bad'); } }));
   });
@@ -1807,13 +1808,22 @@ function shrinkMap(src) {
 // Saves a site's whole list of maps, replacing what it had (an empty list removes them all).
 async function saveSiteMaps(siteId, list) {
   const st = S.sites[siteId] || { id: siteId }, old = mapDocIds({ ...st, id: siteId }), at = Date.now(), did = i => i ? siteId + '~' + (i + 1) : siteId;
-  const ops = list.map((m, i) => ({ op: 'set', path: 'sitemaps/' + did(i), data: { img: m.img, w: m.w || null, h: m.h || null, label: m.label || '', file: m.file || '', at, by: S.me } }));
+  const ops = list.map((m, i) => ({ op: 'set', path: 'sitemaps/' + did(i), data: { img: m.img, w: m.w || null, h: m.h || null, label: m.label || '', note: m.note || '', file: m.file || '', at, by: S.me } }));
   for (let i = list.length; i < old.length; i++) ops.push({ op: 'delete', path: 'sitemaps/' + did(i) });
   ops.push({ op: 'update', path: 'sites/' + siteId, data: list.length ? { mapAt: at, mapN: list.length, mapNames: list.map(m => m.label || '') } : { mapAt: null, mapN: 0, mapNames: [] } });
   await backend.batch(ops);
-  smapCache[siteId] = { at, list: list.map(m => ({ img: m.img, label: m.label || '' })) };
+  smapCache[siteId] = { at, list: list.map(m => ({ img: m.img, w: m.w, h: m.h, file: m.file, label: m.label || '', note: m.note || '' })) };
 }
 const addSiteMap = async (siteId, m) => saveSiteMaps(siteId, [...await getSiteMaps(siteId), m]);
+// Name and note for one map (e.g. "Building B: east lot", "Push snow to the north fence, not by the doors"): shown as the tab and a note strip on the crew's map.
+function mapNameForm(siteId, i, back) {
+  getSiteMaps(siteId).then(list => { const m = list[i]; if (!m) return;
+    dialog(`Map ${i + 1}: name and note`, `<label class="f" for="mnL">Name (the tab the crew taps)</label><input id="mnL" value="${esc(m.label || '')}" placeholder="e.g. Building B / East lot / Walks only">
+      <label class="f" for="mnN">Note for the crew on this map <span class="muted small">(optional)</span></label><textarea id="mnN" rows="3" placeholder="e.g. Piles go along the north fence. Don’t block the loading dock.">${esc(m.note || '')}</textarea>`,
+      [{ label: 'Cancel', run: d => { d.close(); back(); } }, { label: 'Save', cls: 'primary', run: async d => {
+        const nl = list.map((x, k) => k === i ? { ...x, label: $('#mnL').value.trim(), note: $('#mnN').value.trim() } : x);
+        try { await saveSiteMaps(siteId, nl); toast('Map saved'); d.close(); back(); } catch (e) { toast(errText(e), 'bad'); } } }]); });
+}
 const dropSiteMap = async (siteId, i) => saveSiteMaps(siteId, (await getSiteMaps(siteId)).filter((x, k) => k !== i));
 const openSiteMap = id => mapViewer((S.sites[id] || {}).name || 'Site map', () => getSiteMaps(id));
 

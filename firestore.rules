@@ -252,6 +252,12 @@ service cloud.firestore {
       allow update: if isAdmin() || (isCrew() && resource.data.by == me() && request.resource.data.by == me());
       allow delete: if isAdmin() || (isCrew() && resource.data.by == me());
     }
+    // Each clock-in / clock-out attempt from a crew phone (tapped, no location, cancelled, saved, failed): crew add their own, the office reads.
+    match /clocktries/{id} {
+      allow create: if isCrew() && request.resource.data.personId == me();
+      allow read: if isAdmin();
+      allow delete: if isOwner();
+    }
     match /cardrcptimg/{id} {
       allow read: if isCrew();
       allow create, update: if isCrew() && request.resource.data.img is string && request.resource.data.img.size() < 1000000;
