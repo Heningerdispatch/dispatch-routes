@@ -836,7 +836,7 @@ function eventForm(eid) {
   const ers = evRoutes(ev);
   const own = canDeleteEvents();   // renaming an event is for the owner login only (firestore.rules)
   const qr = ev.quick ? ers.find(r => r.plan === 'quick') || ers[0] : null, qst = qr && ev.active === true ? evStops(ev, qr, S.sites).filter(x => !x.skip) : [];
-  const d = dialog('Event details', `${qr ? `<div class="banner info" style="margin:0 0 10px"><b>Sites on this quick job (${qst.length})</b><div class="small" style="margin:2px 0 6px">${qst.map(x => esc((S.sites[x.siteId] || {}).name || x.siteId) + (svcDiff(qr, x.siteId) ? ` <span class="muted">(${esc(svcNames(svcDiff(qr, x.siteId)))})</span>` : '')).join(' · ') || 'None yet'}</div>${ev.active === true ? '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm primary" type="button" id="edAddSite">+ Add a site</button><button class="btn sm" type="button" id="edPick">✎ Pick sites & order</button></div>' : '<span class="small muted">This job has ended.</span>'}</div>` : ''}<label class="f" for="edN">Name${own ? '' : ' <span class="muted small">(only Jody can rename an event)</span>'}</label><input id="edN" value="${esc(ev.name || '')}" ${own ? '' : 'disabled'}>${snowFields(ev)}
+  const d = dialog('Event details', `${qr ? `<div class="banner info" style="margin:0 0 10px"><b>Sites on this quick job (${qst.length})</b><div class="small" style="margin:2px 0 6px">${qst.map(x => esc((S.sites[x.siteId] || {}).name || x.siteId) + (svcDiff(qr, x.siteId) ? ` <span class="muted">(${esc(svcNames(svcDiff(qr, x.siteId)))})</span>` : '')).join(' · ') || 'None yet'}</div>${ev.active === true ? '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="edWork">🧰 Work & billing</button><button class="btn sm primary" type="button" id="edAddSite">+ Add a site</button><button class="btn sm" type="button" id="edPick">✎ Pick sites & order</button></div>' : '<div class="row" style="gap:6px;flex-wrap:wrap;align-items:center"><button class="btn sm" type="button" id="edWork">🧰 Work & billing</button><span class="small muted">This job has ended.</span></div>'}</div>` : ''}<label class="f" for="edN">Name${own ? '' : ' <span class="muted small">(only Jody can rename an event)</span>'}</label><input id="edN" value="${esc(ev.name || '')}" ${own ? '' : 'disabled'}>${snowFields(ev)}
     ${whenField('edCall', ev.callMs)}
     <label class="f">By route: trigger and start time <button class="link small" type="button" data-rcall-all>Use the main start time for every route</button></label>${ers.map((r, i) => `<div class="row" style="gap:8px;align-items:center;margin:3px 0;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding-left:8px"><span class="small" style="min-width:140px"><b>${esc(r.label)}</b></span><div style="flex:1;min-width:200px">${trigSelect('edTr' + i, trigOf(ev, r.id), false)}</div>${routeTimeSel(r.id, (ev.callBy || {})[r.id] || null)}</div>`).join('')}
     <label class="f" for="edNote">Note to every crew <span class="muted small">(optional)</span></label><textarea id="edNote" rows="2">${esc(allNote ? allNote.text : '')}</textarea>
@@ -851,6 +851,7 @@ function eventForm(eid) {
   wireWhen(d); wireTrig(d); wireRouteTimes(d);
   const as = d.querySelector('#edAddSite'); if (as) as.onclick = () => { d.close(); addForm(qr, null, ev); };
   const pk = d.querySelector('#edPick'); if (pk) pk.onclick = () => { d.close(); pickTonight(qr.id, ev.id); };
+  const wk = d.querySelector('#edWork'); if (wk) wk.onclick = () => { d.close(); qjWorkForm(qr.id, ev.id); };
 }
 // Trigger per route for this event (ev.trig[routeId]): what set it off for that route. Older events kept one trigger for the whole event.
 const TRIGGERS = ['Trace', '1 cm', '2 cm', '3 cm', '4 cm', '5 cm', 'Thaw/Freeze'];
@@ -3612,6 +3613,32 @@ function siteForm(r, i) {
   wirePinTools(sd);
 }
 /* Add a site to a route. From the Live dashboard (ev given) a regular route can take it for this event only, or for good. */
+// Change a quick job's work and billing after it started: the job's own, and any site that's different. Tickets and the monthly counts
+// are worked out from the route, so finished visits follow the change too.
+function qjWorkForm(rid, eid) {
+  const r = S.routes.find(x => x.id === rid); if (!r) return;
+  const ev = evById(eid), stops = ev ? evStops(ev, r, S.sites).filter(x => !x.skip) : (r.stops || []), job = qjSvcs(r);
+  const sv = (name, cur) => QJ_TASKS.map(([k, l]) => `<label class="chk" style="display:inline-flex;margin:2px 10px 2px 0"><input type="checkbox" data-${name}="${k}" ${cur.includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('');
+  const bl = (id, cur, same) => `<select id="${id}">${same ? `<option value="">Same as the job</option>` : ''}${QJ_BILL.map(([k, l]) => `<option value="${k}" ${cur === k ? 'selected' : ''}>${esc(l.split(':')[0])}</option>`).join('')}</select>`;
+  const d = dialog(`🧰 Work & billing: ${r.label}`, `<p class="small muted" style="margin-top:0">Fix the work or billing on this quick job. Finished visits’ field tickets and the monthly counts follow the change.</p>
+    <label class="f">Work on the job</label><div>${sv('jw', job)}</div>
+    <label class="f" for="jwB">Billing for the job</label>${bl('jwB', r.bill || 'contract', false)}
+    <h3 style="margin:14px 0 4px">Sites</h3><p class="small muted" style="margin:0 0 6px">Leave a site on “Same as the job” unless it’s different.</p>
+    ${stops.map((x, i) => { const st = (r.stops || []).find(y => y.siteId === x.siteId) || {}, own = st.svcs && st.svcs.length && !sameSvcs(st.svcs, job);
+      return `<div style="border-top:1px solid var(--line);padding:8px 0"><b>${esc((S.sites[x.siteId] || {}).name || x.siteId)}</b>
+        <div class="row" style="gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px"><label class="small">Work <select data-sw="${i}"><option value="">Same as the job</option><option value="own" ${own ? 'selected' : ''}>Different…</option></select></label>
+        <label class="small">Billing ${bl('sb' + i, st.bill && st.bill !== r.bill ? st.bill : '', true)}</label></div>
+        <div data-swbox="${i}" style="${own ? '' : 'display:none'};margin-top:4px">${sv('s' + i, own ? st.svcs : job)}</div></div>`; }).join('') || '<p class="muted">No sites yet.</p>'}`,
+    [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
+      const nj = $$('[data-jw]', d).filter(c => c.checked).map(c => c.dataset.jw); if (!nj.length) return toast('Pick the work on the job', 'bad');
+      const bill = $('#jwB', d).value, siteSet = {};
+      stops.forEach((x, i) => { const own = d.querySelector(`[data-sw="${i}"]`).value === 'own', ks = $$(`[data-s${i}]`, d).filter(c => c.checked).map(c => c.dataset['s' + i]), b = $('#sb' + i, d).value;
+        siteSet[x.siteId] = { svcs: own && ks.length && !sameSvcs(ks, nj) ? ks : null, bill: b && b !== bill ? b : null }; });
+      const ns = (r.stops || []).map(st => { const o = { ...st }, z = siteSet[st.siteId]; if (!z) return o; delete o.svcs; delete o.bill; if (z.svcs) o.svcs = z.svcs; if (z.bill) o.bill = z.bill; return o; });
+      try { await backend.update('routes/' + rid, { svcs: nj, svc: nj[0], bill, stops: ns, editedBy: S.me, editedMs: Date.now() }); toast('Work & billing saved'); d.close(); }
+      catch (e) { toast(errText(e), 'bad'); } } }]);
+  $$('[data-sw]', d).forEach(sel => sel.onchange = () => { d.querySelector(`[data-swbox="${sel.dataset.sw}"]`).style.display = sel.value === 'own' ? '' : 'none'; });
+}
 function addForm(r, after, ev) {
   const tonight = !!(ev && !r.temp && ev.active === true);
   const used = new Set((tonight ? evStops(ev, r, S.sites).filter(x => !x.skip) : (r.stops || [])).map(s => s.siteId));
