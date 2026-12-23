@@ -987,6 +987,9 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
   const done = vs.filter(v => v.status === 'done' && fresh(v)), earlier = vs.filter(v => v.status === 'done' && !fresh(v)).sort((a, b) => a.endMs - b.endMs);
   const cls = mine ? 'onsite' : done.length ? 'done' : (next && next.siteId === s.siteId ? 'next' : '');
   const wait = checks && checks.crewsOut && !checks.ready && !done.length && !mine;
+  // Quick job: this site gets different work from the rest of the job (the office picked it when adding the site).
+  const qjWork = x => { const r0 = S.route || {}; if (r0.plan !== 'quick' || !x.svcs || !x.svcs.length) return ''; const job = r0.svcs && r0.svcs.length ? r0.svcs : r0.svc ? [r0.svc] : [];
+    return x.svcs.slice().sort().join() === job.slice().sort().join() ? '' : `<span class="tag" style="background:#b45309;color:#fff">🧰 ${esc(svcText({ plan: 'quick', svcs: x.svcs }))} here</span>`; };
   const tag = mine ? '<span class="tag on">ON SITE</span>' : done.length ? '' : (next && next.siteId === s.siteId ? '<span class="tag next">NEXT</span>' : wait ? '<span class="tag" style="background:#8a96a3;color:#fff">WAIT</span>' : '');
   const ticks = (mine && mine.addrTicks) || [];
   let addrs = '';
@@ -1028,7 +1031,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
         : holdV && !checks ? '' : `<div class="acts"><button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go big1' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
-    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.again ? 'DO AGAIN' : s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}${s.gone ? '<span class="tag" style="background:#b42318;color:#fff">TAKEN OFF YOUR ROUTE: finish it here</span>' : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
+    <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${qjWork(s)}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.again ? 'DO AGAIN' : s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}${s.gone ? '<span class="tag" style="background:#b42318;color:#fff">TAKEN OFF YOUR ROUTE: finish it here</span>' : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
     ${s._else && !vs.length && !s._dec ? `<div class="dupban"><div>✓ <b>Already done ${esc(dupTxt(s._else))}</b></div><div class="small">Same kind of work, on another route. Skip it, or do it again if it needs it.</div>
       <div class="row" style="gap:6px;margin-top:6px"><button type="button" class="btn sm primary" data-dupskip="${esc(s.siteId)}">Skip, already done</button><button type="button" class="btn sm" data-dupagain="${esc(s.siteId)}">Do it again</button></div></div>`
       : s._else && !vs.length && s._dec === 'again' ? `<div class="small" style="color:#3f6690;margin:4px 0">↻ Doing it again: it was done ${esc(dupTxt(s._else))}. <button type="button" class="link" data-dupundo="${esc(s.siteId)}">Change</button></div>` : ''}

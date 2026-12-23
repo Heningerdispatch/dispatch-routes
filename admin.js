@@ -159,7 +159,7 @@ function start() {
     openReport: (type, mk) => { const [y, m] = mk.split('-').map(Number); RP.type = type; lsSet('dr-rp-type', type); RP.month = mk; RP.from = RP.dFrom = dateVal(new Date(y, m - 1, 1)); RP.to = RP.dTo = dateVal(new Date(y, m, 0)); RP.out = null; S.tab = 'reports'; lsSet('dr-admin-tab', 'reports'); tabHome('reports'); window.scrollTo(0, 0); drawNowForce(); },
     reportTypes: () => rtypes().map(r => [r[0], r[1], r[2]]),
     // What a completed visit was, for Month-end billing: the job's name, its services and how the dispatcher said to bill it.
-    job: v => { const r = routeById(v.routeId); if (!r) return null; const q = r.plan === 'quick';
+    job: v => { const r = rFor(routeById(v.routeId), v.siteId); if (!r) return null; const q = r.plan === 'quick';
       return { name: q ? r.label || 'Quick job' : `${(PLANS[r.plan] || {}).label || r.plan}${r.label ? ' · ' + r.label : ''}`, quick: q, plan: r.plan, svcs: q ? qjSvcs(r) : ({ day: dayKinds(v.startMs), drivelanes: ['plow'] }[r.plan] || [r.plan]), lines: svcLines(r), bill: q ? r.bill || 'contract' : 'contract' }; } }));
   S.unsubs.push(startGift({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab }));
   S.unsubs.push(startOfficeDaily({ backend, me: () => S.me, people: () => S.people, sites: () => S.sites || {}, draw, dialog, view: () => S.tab, flhaCfg: () => S.flha, openTickets: (vs, title) => openTickets(vs, title), coHeader: () => coHeaderHTML(), tkCss: () => TK_CSS, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
@@ -588,8 +588,13 @@ const qjSvcs = r => r && r.svcs && r.svcs.length ? r.svcs : r && r.svc ? [r.svc]
 // oc: an on-call contract also counts quick jobs billed "Not on a contract – on call".
 // A site added to a running quick job can be billed differently from the job (stop.bill). billOf/rFor give the billing for one site.
 const billOf = (r, siteId) => { const st = r && r.plan === 'quick' && siteId && (r.stops || []).find(x => x.siteId === siteId); return (st && st.bill) || (r && r.bill) || ''; };
-const rFor = (r, siteId) => { const b = billOf(r, siteId); return r && r.plan === 'quick' && b && b !== r.bill ? { ...r, bill: b } : r; };
-const mixedBill = r => !!r && r.plan === 'quick' && (r.stops || []).some(x => x.bill && x.bill !== r.bill);
+// A quick job site can have its own billing (stop.bill) and its own work (stop.svcs, e.g. sanding only): rFor gives the job as it applies to that site.
+const sameSvcs = (a, b) => (a || []).slice().sort().join() === (b || []).slice().sort().join();
+const rFor = (r, siteId) => { if (!r || r.plan !== 'quick' || !siteId) return r; const st = (r.stops || []).find(x => x.siteId === siteId); if (!st) return r;
+  let o = r; if (st.bill && st.bill !== r.bill) o = { ...o, bill: st.bill }; if (st.svcs && st.svcs.length && !sameSvcs(st.svcs, qjSvcs(r))) o = { ...o, svcs: st.svcs, svc: st.svcs[0] }; return o; };
+const mixedBill = r => !!r && r.plan === 'quick' && (r.stops || []).some(x => (x.bill && x.bill !== r.bill) || (x.svcs && x.svcs.length && !sameSvcs(x.svcs, qjSvcs(r))));
+const svcDiff = (r, siteId) => { const st = r && r.plan === 'quick' && (r.stops || []).find(x => x.siteId === siteId); return st && st.svcs && st.svcs.length && !sameSvcs(st.svcs, qjSvcs(r)) ? st.svcs : null; };
+const svcNames = ks => ks.map(k => (QJ_TASKS.find(t => t[0] === k) || [k, k])[1]).join(' + ');
 const kindsOf = (r, oc, ms) => !r ? [] : r.svc !== undefined && r.plan === 'quick' ? (!r.bill || r.bill === 'contract' || (oc && r.bill === 'none') ? qjSvcs(r).filter(k => SVC[k]) : []) : ({ sidewalk: ['sidewalk'], plow: ['plow'], drivelanes: ['plow'], sanding: ['sanding'], day: dayKinds(ms) }[r.plan] || []);
 const maxOf = (siteId, kind) => { const mm = (S.sites[siteId] || {}).monthMax; return mm && typeof mm === 'object' ? +mm[kind] || 0 : 0; };
 function svcInfo(siteId, eid, kind, vis = S.monthVis, oc = false) {   // vis: that month's visits (reports pass older months)
@@ -810,7 +815,8 @@ function eventForm(eid) {
   const allNote = (ev.notes || {})['*'];
   const ers = evRoutes(ev);
   const own = canDeleteEvents();   // renaming an event is for the owner login only (firestore.rules)
-  const d = dialog('Event details', `<label class="f" for="edN">Name${own ? '' : ' <span class="muted small">(only Jody can rename an event)</span>'}</label><input id="edN" value="${esc(ev.name || '')}" ${own ? '' : 'disabled'}>${snowFields(ev)}
+  const qr = ev.quick ? ers.find(r => r.plan === 'quick') || ers[0] : null, qst = qr && ev.active === true ? evStops(ev, qr, S.sites).filter(x => !x.skip) : [];
+  const d = dialog('Event details', `${qr ? `<div class="banner info" style="margin:0 0 10px"><b>Sites on this quick job (${qst.length})</b><div class="small" style="margin:2px 0 6px">${qst.map(x => esc((S.sites[x.siteId] || {}).name || x.siteId) + (svcDiff(qr, x.siteId) ? ` <span class="muted">(${esc(svcNames(svcDiff(qr, x.siteId)))})</span>` : '')).join(' · ') || 'None yet'}</div>${ev.active === true ? '<div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm primary" type="button" id="edAddSite">+ Add a site</button><button class="btn sm" type="button" id="edPick">✎ Pick sites & order</button></div>' : '<span class="small muted">This job has ended.</span>'}</div>` : ''}<label class="f" for="edN">Name${own ? '' : ' <span class="muted small">(only Jody can rename an event)</span>'}</label><input id="edN" value="${esc(ev.name || '')}" ${own ? '' : 'disabled'}>${snowFields(ev)}
     ${whenField('edCall', ev.callMs)}
     <label class="f">By route: trigger and start time <button class="link small" type="button" data-rcall-all>Use the main start time for every route</button></label>${ers.map((r, i) => `<div class="row" style="gap:8px;align-items:center;margin:3px 0;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding-left:8px"><span class="small" style="min-width:140px"><b>${esc(r.label)}</b></span><div style="flex:1;min-width:200px">${trigSelect('edTr' + i, trigOf(ev, r.id), false)}</div>${routeTimeSel(r.id, (ev.callBy || {})[r.id] || null)}</div>`).join('')}
     <label class="f" for="edNote">Note to every crew <span class="muted small">(optional)</span></label><textarea id="edNote" rows="2">${esc(allNote ? allNote.text : '')}</textarea>
@@ -823,6 +829,8 @@ function eventForm(eid) {
       try { await backend.update('events/' + eid, { ...(own ? { name: $('#edN').value.trim() || ev.name } : {}), ...readSnow(), notes, callMs: readWhen('edCall'), callBy, trig }); d.close(); toast('Saved'); } catch (e) { $('#edErr').textContent = errText(e); }
     } }]);
   wireWhen(d); wireTrig(d); wireRouteTimes(d);
+  const as = d.querySelector('#edAddSite'); if (as) as.onclick = () => { d.close(); addForm(qr, null, ev); };
+  const pk = d.querySelector('#edPick'); if (pk) pk.onclick = () => { d.close(); pickTonight(qr.id, ev.id); };
 }
 // Trigger per route for this event (ev.trig[routeId]): what set it off for that route. Older events kept one trigger for the whole event.
 const TRIGGERS = ['Trace', '1 cm', '2 cm', '3 cm', '4 cm', '5 cm', 'Thaw/Freeze'];
@@ -1049,7 +1057,7 @@ function routeDetail(rid, eid) {
     const vDone = vs.filter(v => v.status === 'done'), vOpen = vs.some(v => v.status === 'open');
     const stCls = s.skip ? 'rs-skip' : vOpen ? 'rs-on' : vDone.length ? 'rs-done' : 'rs-todo';
     const pill = s.skip ? '' : vOpen ? '<span class="rspill on">● ON SITE NOW</span>' : vDone.length ? `<span class="rspill done">✓ DONE ${t12(Math.max(...vDone.map(v => v.endMs || 0)))}</span>` : '<span class="rspill todo">NOT DONE</span>';
-    return `<div class="stoprow rsrow ${stCls}" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${vDone.length && !vOpen ? '✓' : s.n ?? '–'}</span><div>${pill}${r.plan === 'quick' && billOf(r, s.siteId) !== r.bill ? `<span class="tag amber" style="margin-right:4px">💲 ${esc((QJ_BILL.find(x => x[0] === billOf(r, s.siteId)) || ['', '?'])[1].split(/:\s*|\s+-\s+/)[0])}</span>` : ''}${ev.prio && isPriSite(ev, s.siteId, s.site) ? '<span class="pristar" title="Priority site">⭐</span> ' : ''}<b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
+    return `<div class="stoprow rsrow ${stCls}" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${vDone.length && !vOpen ? '✓' : s.n ?? '–'}</span><div>${pill}${svcDiff(r, s.siteId) ? `<span class="tag amber" title="Different work from the rest of the job">🧰 ${esc(svcNames(svcDiff(r, s.siteId)))}</span> ` : ''}${r.plan === 'quick' && billOf(r, s.siteId) !== r.bill ? `<span class="tag amber" style="margin-right:4px">💲 ${esc((QJ_BILL.find(x => x[0] === billOf(r, s.siteId)) || ['', '?'])[1].split(/:\s*|\s+-\s+/)[0])}</span>` : ''}${ev.prio && isPriSite(ev, s.siteId, s.site) ? '<span class="pristar" title="Priority site">⭐</span> ' : ''}<b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
       ${s.added ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
@@ -2175,7 +2183,7 @@ function ticketHTML(vs) {
       ${site.jobCode ? `<tr><th>Job code</th><td><b>${esc(site.jobCode)}</b></td><th></th><td></td></tr>` : ''}</table>
     <h2>Services</h2>
     <table class="svc"><thead><tr><th style="width:27%">Service</th><th class="cst" style="width:12%">Start</th><th style="width:12%">Complete</th><th style="width:26%">Crew</th><th>Weather at start</th></tr></thead><tbody>
-      ${vs.map(v => { const ev = evById(v.eventId), r = routeById(v.routeId), trig = ev && r ? trigOf(ev, r.id) : '';
+      ${vs.map(v => { const ev = evById(v.eventId), r = rFor(routeById(v.routeId), v.siteId), trig = ev && r ? trigOf(ev, r.id) : '';
         return `<tr><td><b>${(ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r, v.startMs) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[billOf(r, v.siteId)] ? `<div class="m">${esc(BILL_NOTE[billOf(r, v.siteId)])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
           <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
@@ -2808,7 +2816,7 @@ async function rpShifts() {
 }
 // Dispatch summary: one block per site, each visit by date, then the site's counts.
 const SVC_SHORT = { 'Snow plowing': 'Plow', 'Snow plowing (drive lanes)': 'Drive lanes', 'Sidewalk snow clearing': 'Sidewalks', 'Sanding / ice control': 'Sanding', 'Site inspection': 'Site checks', 'Site check & touch-up': 'Touch-ups', 'Ice melt application': 'Ice melt', 'Snow & ice service': 'Snow & ice' };
-const visitSvcs = v => { const ev = evById(v.eventId), r = routeById(v.routeId); return (ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r, v.startMs) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(x => SVC_SHORT[x] || x); };
+const visitSvcs = v => { const ev = evById(v.eventId), r = rFor(routeById(v.routeId), v.siteId); return (ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r, v.startMs) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(x => SVC_SHORT[x] || x); };
 async function rpSummary() {
   if (RP.dTo < RP.dFrom) RP.dTo = RP.dFrom;
   const from = dayMs(RP.dFrom), to = nextDay(RP.dTo), L = await loadVisits(from, to), q = (RP.sq || '').toLowerCase().split(/\s+/).filter(Boolean);
@@ -3560,7 +3568,8 @@ function addForm(r, after, ev) {
   const opts = Object.values(S.sites).filter(s => !used.has(s.id)).sort((a, b) => a.name.localeCompare(b.name));
   const d = dialog(`Add a site to ${r.label}`, `<label class="f">Find a site</label><input id="aFind" type="search" placeholder="Type a name or address to narrow the list" autocomplete="off"><select id="aPick" style="margin-top:6px"><option value="__new">+ A new site</option>${opts.map(s => `<option value="${s.id}">${esc(s.name)} – ${esc(addrList(s.addresses)[0] || '')}</option>`).join('')}</select>
     ${tonight ? `<label class="f">Add it</label><div class="checks"><label><input type="radio" name="aWhen" value="ev" checked> For this event only <span class="small muted">(the route stays as it is)</span></label><label><input type="radio" name="aWhen" value="route"> To the route for good</label></div>` : ''}
-    ${r.plan === 'quick' ? `<label class="f" for="aBill">Billing for this site</label><select id="aBill"><option value="">Same as the job (${esc((QJ_BILL.find(x => x[0] === r.bill) || ['', 'not set'])[1].split(/:\s*|\s+-\s+/)[0])})</option>${QJ_BILL.filter(x => x[0] !== r.bill).map(([k, l]) => `<option value="${k}">${esc(l.split(/:\s*|\s+-\s+/)[0])}</option>`).join('')}</select><p class="small muted" style="margin:2px 0 0">Its field ticket and the monthly service counts use this billing.</p>` : ''}
+    ${r.plan === 'quick' ? `<label class="f" for="aBill">Billing for this site</label><select id="aBill"><option value="">Same as the job (${esc((QJ_BILL.find(x => x[0] === r.bill) || ['', 'not set'])[1].split(/:\s*|\s+-\s+/)[0])})</option>${QJ_BILL.filter(x => x[0] !== r.bill).map(([k, l]) => `<option value="${k}">${esc(l.split(/:\s*|\s+-\s+/)[0])}</option>`).join('')}</select><p class="small muted" style="margin:2px 0 0">Its field ticket and the monthly service counts use this billing.</p>
+      <label class="f">Work at this site <span class="small muted">(the job is: ${esc(svcNames(qjSvcs(r)) || 'not set')})</span></label><div class="chips" id="aSvc">${QJ_TASKS.map(([k, l]) => `<label class="chk" style="display:inline-flex;margin:2px 10px 2px 0"><input type="checkbox" data-asv="${k}" ${qjSvcs(r).includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div><p class="small muted" style="margin:2px 0 0">Leave it as the job if it’s the same work. Change it if this site gets something different (e.g. sanding only).</p>` : ''}
     <label class="f">Put it at stop number</label><input id="aPos" inputmode="numeric" value="${(tonight ? evStops(ev, r, S.sites).length : (r.stops || []).length) + 1}">
     <div id="aNew">${siteFields(null, null)}</div><div id="aOld" hidden><div class="two"><div><label class="f">Planned hrs</label><input id="oLo" inputmode="decimal"></div><div><label class="f">Up to hrs</label><input id="oHi" inputmode="decimal"></div></div></div>`,
     [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', run: async d => {
@@ -3575,6 +3584,7 @@ function addForm(r, after, ev) {
         ns.splice(pos, 0, { siteId: $('#aPick').value, lo, hi });
       }
       if (r.plan === 'quick' && $('#aBill') && $('#aBill').value) ns[pos] = { ...ns[pos], bill: $('#aBill').value };
+      if (r.plan === 'quick' && $('#aSvc')) { const ks = $$('[data-asv]').filter(c => c.checked).map(c => c.dataset.asv); if (!ks.length) { toast('Pick the work at this site', 'bad'); return; } if (!sameSvcs(ks, qjSvcs(r))) ns[pos] = { ...ns[pos], svcs: ks }; }
       if (evOnly) {
         // Tonight only: goes on the event, at that spot in tonight's list. A skipped stop just comes back.
         const add = ns[pos], cur = evStops(ev, r, S.sites).find(x => x.siteId === add.siteId);
