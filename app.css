@@ -874,6 +874,7 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 @keyframes bspin { to { transform: rotate(360deg) } }
 @media (prefers-reduced-motion: reduce) { #busyPill .bspin { animation-duration: 2.4s } }
 #busyPill[popover] { inset: auto; left: 50%; bottom: 18px; margin: 0; border: 0; overflow: visible }
+#busyPill.top, #busyPill.top[popover] { bottom: auto; top: calc(10px + env(safe-area-inset-top)) }
 /* Quick job form: task tiles and billing cards */
 .qjsec { margin-top: 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: color-mix(in srgb, #7c3aed 4%, transparent) }
 .qjh { font-weight: 700; margin-bottom: 8px } .qjh .small { font-weight: 400; margin-left: 6px }
