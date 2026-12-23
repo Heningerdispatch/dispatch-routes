@@ -209,6 +209,8 @@ function ensureVisits(eid) {
 const visitsOf = eid => S.visitsBy[eid] || [];
 const pname = id => (S.people.find(p => p.id === id) || {}).name || id || '';
 const first = id => pname(id).split(' ')[0];
+// A route closed on its own while the rest of the event keeps going: ev.closedR[routeId] = { at, by }.
+const rClosed = (ev, rid) => !!(ev && ev.closedR && ev.closedR[rid]);
 const evRoutes = ev => !ev ? [] : S.routes.filter(r => (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)) && (!r.archived || ev.routes));
 const stopsOf = r => (r.stops || []).map((st, i) => ({ ...st, n: i + 1, site: S.sites[st.siteId] })).filter(s => s.site);
 const evById = id => S.events.find(e => e.id === id) || null;
@@ -662,6 +664,14 @@ function dash(p) {
   };
   $$('[data-qadd]', p).forEach(b => b.onclick = () => addForm(S.routes.find(x => x.id === b.dataset.qadd), null, evById(b.dataset.ev)));
   $$('[data-crewf]', p).forEach(b => b.onclick = () => crewForm(b.dataset.crewf, b.dataset.ev));
+  $$('[data-rclose]', p).forEach(b => { const ev = evById(b.dataset.ev), r = S.routes.find(x => x.id === b.dataset.rclose); if (!ev || !r) return;
+    const op = visitsOf(ev.id).find(v => v.routeId === r.id && v.status === 'open');
+    if (op) { b.onclick = () => toast(`${first(op.startBy)} is still on site at ${siteNm(op.siteId)}. Close the route when they finish (or close their visit in Details & fixes).`, 'bad'); return; }
+    twoTap(b, `Tap again: close ${r.label} only`, async () => { try { await backend.update('events/' + ev.id, { closedR: { ...(ev.closedR || {}), [r.id]: { at: Date.now(), by: S.me } } });
+      const left = evRoutes(ev).filter(x => x.id !== r.id && !rClosed(ev, x.id)).length; toast(left ? `${r.label} closed · ${left} route${left > 1 ? 's' : ''} still out` : `${r.label} closed · that was the last route: end the event on Dispatch when you’re ready`); } catch (e) { toast(errText(e), 'bad'); } }); });
+  $$('[data-ropen]', p).forEach(b => b.onclick = async () => { const ev = evById(b.dataset.ev), rid = b.dataset.ropen, r = S.routes.find(x => x.id === rid); if (!ev) return;
+    const other = running().find(e => e.id !== ev.id && evRoutes(e).some(x => x.id === rid) && !rClosed(e, rid)); if (other) return toast(`${r ? r.label : 'That route'} is out in ${other.name} now`, 'bad');
+    const c = { ...(ev.closedR || {}) }; delete c[rid]; try { await backend.update('events/' + ev.id, { closedR: c }); toast(`${r ? r.label : 'Route'} reopened`); } catch (e) { toast(errText(e), 'bad'); } });
   $$('[data-sendhelp]', p).forEach(b => b.onclick = () => sendHelp(b.dataset.ev, b.dataset.sendhelp));
   $$('[data-dualfix]', p).forEach(b => b.onclick = () => dualFix(b.dataset.dualfix));
   $$('[data-note]', p).forEach(b => b.onclick = () => noteForm(b.dataset.ev, b.dataset.note));
@@ -746,7 +756,8 @@ function routeCard(r, ev) {
   const note = (ev.notes || {})[r.id];
   const helps = ((ev.mods || {})[r.id] || {}).help || [], dual = live ? dualOpen() : {};
   const duals = Object.keys(dual).filter(id => dual[id].some(v => v.ev.id === ev.id && v.routeId === r.id));
-  return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}"><div class="row" style="justify-content:space-between"><h3>${esc(r.label)}${mixedBill(r) ? ' <span class="tag amber" title="Some sites on this quick job are billed differently from the job">💲 mixed billing</span>' : ''}</h3><b>${st.done.length}/${st.stops.length}</b></div>
+  const cl = ev.closedR && ev.closedR[r.id];
+  return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}${cl ? ';opacity:.6' : ''}">${cl ? `<div class="small" style="background:#e7ecf0;color:#334;border-radius:6px;padding:4px 8px;margin-bottom:4px">🔒 <b>Route closed</b> ${esc(t12(cl.at))} by ${esc(first(cl.by))}: crews no longer see it. The rest of the event keeps going.</div>` : ''}<div class="row" style="justify-content:space-between"><h3>${esc(r.label)}${mixedBill(r) ? ' <span class="tag amber" title="Some sites on this quick job are billed differently from the job">💲 mixed billing</span>' : ''}</h3><b>${st.done.length}/${st.stops.length}</b></div>
     ${routeSvcText(r) ? `<div class="svcline">${esc(routeSvcText(r))}</div>` : ''}<div class="crew">${crewLine}${mach ? ` <span class="muted">· ${esc(mach)}${ml && ml.length > 1 ? ' (swapped)' : ''}</span>` : ''}</div>
     <div class="prog"><div class="bar"><b style="width:${st.stops.length ? st.done.length / st.stops.length * 100 : 0}%"></b></div></div>
     ${st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(Date.now() - st.open.startMs)}</div>`
@@ -759,7 +770,7 @@ function routeCard(r, ev) {
     ${helps.length ? `<div class="small" style="margin-top:3px">🤝 <b>Helping</b> (from the bottom up): ${helps.map(h => esc(h.crew.map(first).join(', '))).join(' · ')}</div>` : ''}
     ${duals.map(id => `<div class="dualflag">⚠ <b>${esc(first(id))}</b> is on ${dual[id].length} open sites (${esc(dual[id].map(v => siteNm(v.siteId)).join(', '))}) <button class="btn sm" type="button" data-dualfix="${esc(id)}">Fix</button></div>`).join('')}
     <div>${flags.map(([c, t]) => `<span class="flag ${c}">${esc(t)}</span>`).join('')}</div>
-    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button><button class="btn sm" type="button" data-sendhelp="${esc(r.id)}" data-ev="${esc(ev.id)}">🤝 Send to help</button><button class="btn sm" type="button" data-qadd="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add a site</button><button class="btn sm" type="button" data-note="${esc(r.id)}" data-ev="${esc(ev.id)}">📝 ${note ? 'Edit note' : 'Note'}</button>` : ''}</p></div>`;
+    <p style="margin:8px 0 0" class="row"><button class="btn sm" type="button" data-rd="${esc(r.id)}" data-ev="${esc(ev.id)}">Details & fixes</button>${live && !r.temp && evRoutes(ev).length > 1 ? (cl ? `<button class="btn sm" type="button" data-ropen="${esc(r.id)}" data-ev="${esc(ev.id)}">🔓 Reopen route</button>` : `<button class="btn sm" type="button" data-rclose="${esc(r.id)}" data-ev="${esc(ev.id)}">🔒 Close this route</button>`) : ''}${live && !cl ? `<button class="btn sm" type="button" data-crewf="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add crew</button><button class="btn sm" type="button" data-sendhelp="${esc(r.id)}" data-ev="${esc(ev.id)}">🤝 Send to help</button><button class="btn sm" type="button" data-qadd="${esc(r.id)}" data-ev="${esc(ev.id)}">+ Add a site</button><button class="btn sm" type="button" data-note="${esc(r.id)}" data-ev="${esc(ev.id)}">📝 ${note ? 'Edit note' : 'Note'}</button>` : ''}</p></div>`;
 }
 /* + Add crew on a running route: who's on it for this event, the machine, and its crew start time.
    Ticked people see the route at the top of their crew app. A normal route's usual crew doesn't change; a quick job's crew does. */
@@ -1252,7 +1263,7 @@ const dHead = (k, title, sub) => `<div class="dhead" style="--dc:${DKIND[k][2]}"
 /* ---------- Dispatch (snow events and quick jobs) ---------- */
 function events(p) {
   const run = running(), busy = {};
-  for (const e of run) for (const r of evRoutes(e)) busy[r.id] = e;
+  for (const e of run) for (const r of evRoutes(e)) if (!rClosed(e, r.id)) busy[r.id] = e;
   const def = 'Snow event – ' + day(Date.now()) + ' ' + t12(Date.now());
   const plans = ['plow', 'drivelanes', 'sanding', 'sidewalk', 'heavy', 'day'].map(pl => [pl, S.routes.filter(r => r.plan === pl && !r.archived && !r.hidden)]).filter(x => x[1].length);
   const hiddenN = S.routes.filter(r => !r.archived && r.hidden).length;
@@ -1450,7 +1461,7 @@ async function deleteRoute(rid) {
 function editEvent(eid) {
   const ev = evById(eid); if (!ev || !canDeleteEvents()) return;
   const cur = new Set(evRoutes(ev).map(r => r.id));
-  const busy = {}; for (const e of running()) if (e.id !== eid) for (const r of evRoutes(e)) busy[r.id] = e;
+  const busy = {}; for (const e of running()) if (e.id !== eid) for (const r of evRoutes(e)) if (!rClosed(e, r.id)) busy[r.id] = e;
   const vis = visitsOf(eid);
   const plans = Object.keys(PLANS).map(pl => [pl, S.routes.filter(r => r.plan === pl && (cur.has(r.id) || (!r.archived && !r.hidden)))]).filter(x => x[1].length);
   const body = `<label class="f" for="eeN">Name</label><input id="eeN" value="${esc(ev.name || '')}">

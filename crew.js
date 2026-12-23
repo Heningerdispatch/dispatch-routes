@@ -646,7 +646,8 @@ function wireSiteMaps() {
   $$('[data-smapfile]').forEach(b => b.onclick = () => { const st = S.sites[b.dataset.smapfile] || {};
     mapViewer(st.name || 'Site map', async () => 'maps/' + encodeURIComponent(st.mapFile)); });
 }
-const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
+// a route the office closed on its own (the rest of the event keeps going) drops off the crews' list
+const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden && !(ev.closedR && ev.closedR[r.id]) && (ev.routes ? ev.routes.includes(r.id) : [ev.plowPlan || 'plow', 'sidewalk', 'day'].includes(r.plan)));
 
 /* ---------- Screens ---------- */
 // POs and equipment buttons only for people whose group has them, and only once the module is turned on for staff (Owner always).
