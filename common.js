@@ -356,7 +356,9 @@ export function evStops(ev, r, sites) {
   const list = ((r && r.stops) || []).map(st => ({ ...st }));
   const have = new Set(list.map(x => x.siteId));
   for (const a of m.add || []) {
-    if (have.has(a.siteId)) continue; have.add(a.siteId);
+    // "Do it again" on the same route: the stop moves to the spot picked and counts from now (since), so it's to do again; the earlier visit stays.
+    if (have.has(a.siteId)) { if (a.again) { const j = list.findIndex(x => x.siteId === a.siteId); if (j >= 0) { const [st] = list.splice(j, 1); const i = a.pos == null ? list.length : Math.max(0, Math.min(list.length, a.pos)); list.splice(i, 0, { ...st, ...a, added: true, since: a.at }); } } continue; }
+    have.add(a.siteId);
     const i = a.pos == null ? list.length : Math.max(0, Math.min(list.length, a.pos));
     list.splice(i, 0, { ...a, added: true });
   }

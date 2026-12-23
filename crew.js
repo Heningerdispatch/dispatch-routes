@@ -887,7 +887,7 @@ function stopsOf(r) { return (r.stops || []).map(st => ({ ...st, site: S.sites[s
 function showRoute() {
   const r = S.route, tonight = evStops(S.event, r, S.sites), stops = tonight.filter(s => !s.skip), me = myId();
   const vi = visitIndex(S.visits.filter(v => v.routeId === r.id));
-  const vOf = s => vi[r.id + '|' + s.siteId] || [];
+  const vOf = s => (vi[r.id + '|' + s.siteId] || []).filter(v => !s.since || (v.startMs || 0) >= s.since);   // sent back to do again: counts from then
   // One open site per crew, not per route: a crew that comes over to help can start any site that isn't done or being worked,
   // while each crew still has to finish its own open site (FLHA, addresses, photos) before starting another anywhere.
   // Only visits I started, or that someone on my own crew (as ticked on this phone) started, count as mine: another crew that listed me by mistake can't lock my route.

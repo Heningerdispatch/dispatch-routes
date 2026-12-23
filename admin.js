@@ -527,7 +527,8 @@ function dialog(title, body, buttons) {
 /* ---------- Live dashboard ---------- */
 function routeStats(r, vis, ev) {
   const list = evStops(ev, r, S.sites), stops = list.filter(s => !s.skip), vi = visitIndex(vis.filter(v => v.routeId === r.id));
-  const vOf = s => vi[r.id + '|' + s.siteId] || [];
+  // A stop sent back to do again on this route (s.since) only counts visits from then; the earlier one shows as done earlier.
+  const vOf = s => (vi[r.id + '|' + s.siteId] || []).filter(v => !s.since || (v.startMs || 0) >= s.since);
   const all = vis.filter(v => v.routeId === r.id && v.status !== 'cancelled');
   const open = all.find(v => v.status === 'open');
   const done = stops.filter(s => vOf(s).some(v => v.status === 'done'));
@@ -1053,12 +1054,12 @@ function routeDetail(rid, eid) {
     const busy = vs.some(v => v.status === 'open' || v.status === 'done');
     const acts = live ? (s.skip
         ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
-        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}${vs.some(v => v.status === 'done') && !vs.some(v => v.status === 'open') ? `<button class="link" data-again="${esc(s.siteId)}" type="button" title="Keeps this visit on record and gives the site to another crew as a new stop">↻ Do it again (send to another route)</button>` : ''}`).replace(/ · $/, '') : '';
+        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}${vs.some(v => v.status === 'done') && !vs.some(v => v.status === 'open') ? `<button class="link" data-again="${esc(s.siteId)}" type="button" title="Keeps this visit on record and puts the site back on this route, or on another route, as a new stop">↻ Do it again</button>` : ''}`).replace(/ · $/, '') : '';
     const vDone = vs.filter(v => v.status === 'done'), vOpen = vs.some(v => v.status === 'open');
     const stCls = s.skip ? 'rs-skip' : vOpen ? 'rs-on' : vDone.length ? 'rs-done' : 'rs-todo';
     const pill = s.skip ? '' : vOpen ? '<span class="rspill on">● ON SITE NOW</span>' : vDone.length ? `<span class="rspill done">✓ DONE ${t12(Math.max(...vDone.map(v => v.endMs || 0)))}</span>` : '<span class="rspill todo">NOT DONE</span>';
     return `<div class="stoprow rsrow ${stCls}" style="${s.skip ? 'opacity:.6' : ''}"><span class="n">${vDone.length && !vOpen ? '✓' : s.n ?? '–'}</span><div>${pill}${svcDiff(r, s.siteId) ? `<span class="tag amber" title="Different work from the rest of the job">🧰 ${esc(svcNames(svcDiff(r, s.siteId)))}</span> ` : ''}${r.plan === 'quick' && billOf(r, s.siteId) !== r.bill ? `<span class="tag amber" style="margin-right:4px">💲 ${esc((QJ_BILL.find(x => x[0] === billOf(r, s.siteId)) || ['', '?'])[1].split(/:\s*|\s+-\s+/)[0])}</span>` : ''}${ev.prio && isPriSite(ev, s.siteId, s.site) ? '<span class="pristar" title="Priority site">⭐</span> ' : ''}<b>${esc(s.site.name)}</b> <span class="muted small">${esc(hrs(s.lo, s.hi))}</span>
-      ${s.added ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
+      ${s.since ? ` <span class="flag amber">↻ DO AGAIN${(() => { const e0 = visitsOf(eid).filter(v => v.routeId === rid && v.siteId === s.siteId && v.status === 'done' && (v.startMs || 0) < s.since).sort((a, b) => b.endMs - a.endMs)[0]; return e0 ? ': done earlier at ' + t12(e0.endMs) : ''; })()}</span>` : ''}${s.added && !(s.since && s.from === rid) ? ` <span class="flag green">${s.from ? 'moved here from ' + esc((S.routes.find(x => x.id === s.from) || {}).label || 'another route') : 'added tonight'}</span>` : ''}
       ${s.skip ? ` <span class="flag amber">${esc(s.skip.why || 'Skipped')}</span>` : ''}
       ${svs.map(sv => ` <span class="flag ${sv.extra ? 'red' : 'green'}">${esc(svcText(sv))}${sv.extra ? ': extra billing' : ''}</span>`).join('')}
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
@@ -1169,15 +1170,24 @@ async function unskip(rid, eid, siteId) {
 // again: the site is already done on this route; send it to another route as a new stop (a second pass), keeping this visit.
 function moveSite(rid, eid, siteId, again = false) {
   const s = S.sites[siteId] || {}, back = () => routeDetail(rid, eid), r = S.routes.find(x => x.id === rid);
-  const targets = running().flatMap(e => evRoutes(e).filter(x => !(x.id === rid && e.id === eid)).map(x => ({ e, x })));
+  // Do it again: this same route can take it back (it goes on its list again as DO AGAIN), or another running route.
+  const targets = [...(again && r ? [{ e: evById(eid), x: r, same: true }] : []), ...running().flatMap(e => evRoutes(e).filter(x => !(x.id === rid && e.id === eid)).map(x => ({ e, x })))];
   if (!targets.length) { toast('No other route is running', 'bad'); return; }
-  dialog(again ? `Do it again: ${s.name}` : `Move ${s.name}`, `<label class="f" for="mvT">To which route</label><select id="mvT">${targets.map(({ e, x }, i) => {
+  dialog(again ? `Do it again: ${s.name}` : `Move ${s.name}`, `<label class="f" for="mvT">${again ? 'Which route goes' : 'To which route'}</label><select id="mvT">${targets.map((t, i) => { const { e, x } = t;
       const st = routeStats(x, visitsOf(e.id), e);
-      return `<option value="${i}">${esc(x.label)} · ${st.done.length}/${st.stops.length} done${running().length > 1 ? ' · ' + esc(e.name || '') : ''}</option>`; }).join('')}</select>
+      return `<option value="${i}">${t.same ? `Same route: ${esc(x.label)} (the same crew goes back)` : `${esc(x.label)} · ${st.done.length}/${st.stops.length} done`}${running().length > 1 && !t.same ? ' · ' + esc(e.name || '') : ''}</option>`; }).join('')}</select>
     <label class="f" for="mvP">Where on their list</label><select id="mvP"><option value="next">Next up (right after the site they’re on)</option><option value="end">At the end</option></select>
-    <p class="small muted">${again ? 'For tonight only. This route keeps its finished visit; the other crew gets the site as a new stop (no “already done” message).' : 'For tonight only. Both crews see the change right away; this route shows it as moved.'}</p><div class="err" id="mvErr"></div>`,
+    <p class="small muted">${again ? 'For tonight only. The finished visit stays as it is. The site goes back on the list as <b>DO AGAIN</b> (a new visit, FLHA and photos when they go), with no “already done” message.' : 'For tonight only. Both crews see the change right away; this route shows it as moved.'}</p><div class="err" id="mvErr"></div>`,
     [{ label: 'Cancel', run: back }, { label: again ? 'Send it' : 'Move it', cls: 'primary', run: async () => {
-      const { e: te, x: tr } = targets[+$('#mvT').value], tst = routeStats(tr, visitsOf(te.id), te);
+      const { e: te, x: tr, same } = targets[+$('#mvT').value], tst = routeStats(tr, visitsOf(te.id), te);
+      if (same) {   // back on this route's own list, marked DO AGAIN; done again once a visit after now is finished
+        let pos = null;
+        if ($('#mvP').value === 'next') { const nx = tst.open ? tst.stops[tst.stops.findIndex(y => y.siteId === tst.open.siteId) + 1] : tst.nextS; pos = nx ? tst.list.findIndex(y => y.siteId === nx.siteId) : null; }
+        const cur = tst.list.find(y => y.siteId === siteId) || {};
+        const ed = m => { dropSkip(m, siteId); dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: cur.lo ?? null, hi: cur.hi ?? null, pos, from: rid, by: S.me, at: Date.now(), again: true }]; };
+        try { await backend.update('events/' + eid, { mods: modsData(eid, { [rid]: ed }) }); toast(`Back on ${tr.label} to do again`); back(); } catch (err) { $('#mvErr').textContent = errText(err); }
+        return;
+      }
       const tItem = tst.list.find(y => y.siteId === siteId);
       if (tItem && !tItem.skip) { $('#mvErr').textContent = `${tr.label} already has this site.`; return; }
       if (again && visitsOf(te.id).some(v => v.routeId === tr.id && v.siteId === siteId && v.status !== 'cancelled')) { $('#mvErr').textContent = `${tr.label} already did this site tonight.`; return; }
