@@ -667,11 +667,11 @@ function dash(p) {
   $$('[data-rclose]', p).forEach(b => { const ev = evById(b.dataset.ev), r = S.routes.find(x => x.id === b.dataset.rclose); if (!ev || !r) return;
     const op = visitsOf(ev.id).find(v => v.routeId === r.id && v.status === 'open');
     if (op) { b.onclick = () => toast(`${first(op.startBy)} is still on site at ${siteNm(op.siteId)}. Close the route when they finish (or close their visit in Details & fixes).`, 'bad'); return; }
-    twoTap(b, `Tap again: close ${r.label} only`, async () => { try { await backend.update('events/' + ev.id, { closedR: { ...(ev.closedR || {}), [r.id]: { at: Date.now(), by: S.me } } });
+    twoTap(b, `Tap again: close ${r.label} only`, async () => { try { await backend.update('events/' + ev.id, { closedR: { ...(ev.closedR || {}), [r.id]: { at: Date.now(), by: S.me } }, mods: modsData(ev.id, { [r.id]: m => logMod(m, 'close') }) });
       const left = evRoutes(ev).filter(x => x.id !== r.id && !rClosed(ev, x.id)).length; toast(left ? `${r.label} closed · ${left} route${left > 1 ? 's' : ''} still out` : `${r.label} closed · that was the last route: end the event on Dispatch when you’re ready`); } catch (e) { toast(errText(e), 'bad'); } }); });
   $$('[data-ropen]', p).forEach(b => b.onclick = async () => { const ev = evById(b.dataset.ev), rid = b.dataset.ropen, r = S.routes.find(x => x.id === rid); if (!ev) return;
     const other = running().find(e => e.id !== ev.id && evRoutes(e).some(x => x.id === rid) && !rClosed(e, rid)); if (other) return toast(`${r ? r.label : 'That route'} is out in ${other.name} now`, 'bad');
-    const c = { ...(ev.closedR || {}) }; delete c[rid]; try { await backend.update('events/' + ev.id, { closedR: c }); toast(`${r ? r.label : 'Route'} reopened`); } catch (e) { toast(errText(e), 'bad'); } });
+    const c = { ...(ev.closedR || {}) }; const was = c[rid]; delete c[rid]; try { await backend.update('events/' + ev.id, { closedR: c, mods: modsData(ev.id, { [rid]: m => logMod(m, 'reopen', null, was ? { closedAt: was.at, closedBy: was.by } : {}) }) }); toast(`${r ? r.label : 'Route'} reopened`); } catch (e) { toast(errText(e), 'bad'); } });
   $$('[data-sendhelp]', p).forEach(b => b.onclick = () => sendHelp(b.dataset.ev, b.dataset.sendhelp));
   $$('[data-dualfix]', p).forEach(b => b.onclick = () => dualFix(b.dataset.dualfix));
   $$('[data-note]', p).forEach(b => b.onclick = () => noteForm(b.dataset.ev, b.dataset.note));
@@ -1121,14 +1121,15 @@ function pickTonight(rid, eid) {
   let rows = evStops(ev, r, S.sites).map(s => ({ id: s.siteId, name: s.site.name, addr: addrList(s.site.addresses)[0] || '', on: !s.skip, moved: !!(s.skip && s.skip.to), other: !!(s.skip && !s.skip.pick && !s.skip.to), added: !!s.added }));
   const vis = visitsOf(eid).filter(v => v.routeId === rid), started = id => vis.some(v => v.siteId === id);
   const d = dialog(`${r.label}: pick sites & order for ${ev.name || 'this event'}`, '<div id="ptBody"></div>', [{ label: 'Cancel', run: again },
-    { label: 'Back to the normal route', two: 'Tap again: every site, usual order', run: async () => { const mods = modsData(eid, { [rid]: m => { delete m.order; for (const [k, v] of Object.entries(m.skip || {})) if (v.pick) delete m.skip[k]; } }, ev.mods);
+    { label: 'Back to the normal route', two: 'Tap again: every site, usual order', run: async () => { const mods = modsData(eid, { [rid]: m => { delete m.order; const back = Object.entries(m.skip || {}).filter(([, v]) => v.pick).map(([k]) => k); for (const k of back) delete m.skip[k]; logMod(m, 'picknormal', null, { back }); } }, ev.mods);
       try { await backend.update('events/' + eid, { mods }); toast('Back to the normal route'); again(); } catch (e) { toast(errText(e), 'bad'); } } },
     { label: 'Save for this event', cls: 'primary', run: async () => {
       if (!rows.some(x => x.on)) return toast('Tick at least one site', 'bad');
       const mods = modsData(eid, { [rid]: m => { m.order = rows.map(x => x.id); m.skip = m.skip || {};
         for (const x of rows) { if (x.moved || x.other) continue;
           if (x.on) { if (m.skip[x.id] && m.skip[x.id].pick) delete m.skip[x.id]; }
-          else if (own(x.id)) m.skip[x.id] = { why: 'Not on this run', pick: true, by: S.me, at: Date.now() }; else dropAdd(m, x.id); } } }, ev.mods);
+          else if (own(x.id)) m.skip[x.id] = { why: 'Not on this run', pick: true, by: S.me, at: Date.now() }; else dropAdd(m, x.id); }
+        logMod(m, 'pick', null, { off: rows.filter(x => !x.on && !x.moved && !x.other).map(x => x.id), on: rows.filter(x => x.on).map(x => x.id) }); } }, ev.mods);
       try { await backend.update('events/' + eid, { mods }); toast(`${rows.filter(x => x.on).length} sites on ${r.label} for this event`); again(); } catch (e) { toast(errText(e), 'bad'); } } }]);
   const paint = () => { const n = rows.length, on = rows.filter(x => x.on).length; let k = 0;
     $('#ptBody', d).innerHTML = `<p class="small muted" style="margin-top:0">Only this event changes: untick the sites the crew isn’t doing and use ▲ ▼ to set the order. The next time ${esc(r.label)} goes out it’s back to normal. Crews see the change right away.</p>
@@ -1150,6 +1151,8 @@ function modsData(eid, edits, base) {
   for (const [rid, fn] of Object.entries(edits)) { mods[rid] = mods[rid] || {}; fn(mods[rid]); }
   return mods;
 }
+// Audit trail for Site history: every skip, undo, move, pick and route close/reopen is kept in ev.mods[rid].log (the skip itself can be undone; the log stays).
+const logMod = (m, k, siteId, x = {}) => { m.log = [...(m.log || []), { k, ...(siteId ? { siteId } : {}), ...x, by: S.me, at: Date.now() }].slice(-400); };
 const dropAdd = (m, siteId) => { m.add = (m.add || []).filter(a => a.siteId !== siteId); };
 const dropSkip = (m, siteId) => { if (m.skip) delete m.skip[siteId]; };
 function skipForm(rid, eid, siteId) {
@@ -1169,7 +1172,7 @@ function skipForm(rid, eid, siteId) {
       const picks = [{ e: evById(eid), r: S.routes.find(x => x.id === rid) }, ...others.filter((_, i) => { const c = $(`[data-sko="${i}"]`); return c && c.checked; })];
       // One update per event, with every route's skip in it. A site only added tonight just comes off again; a regular stop is marked skipped.
       const byEv = {}; picks.forEach(p => { (byEv[p.e.id] = byEv[p.e.id] || []).push(p.r); });
-      const ops = Object.entries(byEv).map(([id, rs]) => ({ op: 'update', path: 'events/' + id, data: { mods: modsData(id, Object.fromEntries(rs.map(r => [r.id, m => { if ((r.stops || []).some(x => x.siteId === siteId)) { m.skip = m.skip || {}; m.skip[siteId] = { why, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); }]))) } }));
+      const ops = Object.entries(byEv).map(([id, rs]) => ({ op: 'update', path: 'events/' + id, data: { mods: modsData(id, Object.fromEntries(rs.map(r => [r.id, m => { if ((r.stops || []).some(x => x.siteId === siteId)) { m.skip = m.skip || {}; m.skip[siteId] = { why, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); logMod(m, 'skip', siteId, { why }); }]))) } }));
       try { await backend.batch(ops); toast(picks.length > 1 ? `Skipped on ${picks.length} routes for tonight` : 'Skipped for tonight'); again(); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
   const all = $('#skAll'), one = $('#skOne'); if (all) all.onclick = () => $$('[data-sko]').forEach(c => { c.checked = true; }); if (one) one.onclick = () => $$('[data-sko]').forEach(c => { c.checked = false; });
@@ -1178,10 +1181,10 @@ async function unskip(rid, eid, siteId) {
   const ev = evById(eid), sk = (((ev.mods || {})[rid] || {}).skip || {})[siteId] || {};
   const ops = [];
   if (sk.to && sk.toEv && sk.toEv !== eid) {
-    ops.push({ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: m => dropSkip(m, siteId) }) } });
-    ops.push({ op: 'update', path: 'events/' + sk.toEv, data: { mods: modsData(sk.toEv, { [sk.to]: m => dropAdd(m, siteId) }) } });
+    ops.push({ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: m => { dropSkip(m, siteId); logMod(m, 'unmove', siteId, { why: sk.why || '' }); } }) } });
+    ops.push({ op: 'update', path: 'events/' + sk.toEv, data: { mods: modsData(sk.toEv, { [sk.to]: m => { dropAdd(m, siteId); logMod(m, 'takenback', siteId, { from: rid }); } }) } });
   } else {
-    const edits = { [rid]: m => dropSkip(m, siteId) }; if (sk.to) edits[sk.to] = m => dropAdd(m, siteId);
+    const edits = { [rid]: m => { dropSkip(m, siteId); logMod(m, sk.to ? 'unmove' : 'unskip', siteId, { why: sk.why || '' }); } }; if (sk.to) edits[sk.to] = m => { dropAdd(m, siteId); logMod(m, 'takenback', siteId, { from: rid }); };
     ops.push({ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, edits) } });
   }
   try { await backend.batch(ops); toast(sk.to ? 'Moved back' : 'Back on the route'); routeDetail(rid, eid); } catch (e) { toast(errText(e), 'bad'); }
@@ -1204,7 +1207,7 @@ function moveSite(rid, eid, siteId, again = false) {
         let pos = null;
         if ($('#mvP').value === 'next') { const nx = tst.open ? tst.stops[tst.stops.findIndex(y => y.siteId === tst.open.siteId) + 1] : tst.nextS; pos = nx ? tst.list.findIndex(y => y.siteId === nx.siteId) : null; }
         const cur = tst.list.find(y => y.siteId === siteId) || {};
-        const ed = m => { dropSkip(m, siteId); dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: cur.lo ?? null, hi: cur.hi ?? null, pos, from: rid, by: S.me, at: Date.now(), again: true }]; };
+        const ed = m => { dropSkip(m, siteId); dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: cur.lo ?? null, hi: cur.hi ?? null, pos, from: rid, by: S.me, at: Date.now(), again: true }]; logMod(m, 'again', siteId); };
         try { await backend.update('events/' + eid, { mods: modsData(eid, { [rid]: ed }) }); toast(`Back on ${tr.label} to do again`); back(); } catch (err) { $('#mvErr').textContent = errText(err); }
         return;
       }
@@ -1214,8 +1217,8 @@ function moveSite(rid, eid, siteId, again = false) {
       let pos = null;
       if ($('#mvP').value === 'next') { const nx = tst.open ? tst.stops[tst.stops.findIndex(y => y.siteId === tst.open.siteId) + 1] : tst.nextS; pos = nx ? tst.list.findIndex(y => y.siteId === nx.siteId) : null; }
       const src = evStops(evById(eid), r, S.sites).find(y => y.siteId === siteId) || {}, own = (r.stops || []).some(y => y.siteId === siteId);
-      const srcEdit = m => { if (again) return; if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why: 'Moved to ' + tr.label, to: tr.id, toEv: te.id, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); };
-      const tgtEdit = m => { dropSkip(m, siteId); if (!tItem) { dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: src.lo ?? null, hi: src.hi ?? null, pos, from: rid, by: S.me, at: Date.now(), ...(again ? { again: true } : {}) }]; } };
+      const srcEdit = m => { if (again) return; if (own) { m.skip = m.skip || {}; m.skip[siteId] = { why: 'Moved to ' + tr.label, to: tr.id, toEv: te.id, by: S.me, at: Date.now() }; } else dropAdd(m, siteId); logMod(m, 'moveout', siteId, { to: tr.id }); };
+      const tgtEdit = m => { dropSkip(m, siteId); if (!tItem) { dropAdd(m, siteId); m.add = [...(m.add || []), { siteId, lo: src.lo ?? null, hi: src.hi ?? null, pos, from: rid, by: S.me, at: Date.now(), ...(again ? { again: true } : {}) }]; } logMod(m, again ? 'again' : 'movein', siteId, { from: rid }); };
       const ops = te.id === eid ? [{ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: srcEdit, [tr.id]: tgtEdit }) } }]
         : [{ op: 'update', path: 'events/' + eid, data: { mods: modsData(eid, { [rid]: srcEdit }) } }, { op: 'update', path: 'events/' + te.id, data: { mods: modsData(te.id, { [tr.id]: tgtEdit }) } }];
       try { await backend.batch(again ? ops.filter(o => !(o.path === 'events/' + eid && te.id !== eid)) : ops); toast(again ? `Sent to ${tr.label} to do again` : `Moved to ${tr.label}`); back(); } catch (err) { $('#mvErr').textContent = errText(err); }
@@ -1692,6 +1695,71 @@ async function drawSiteMap(el, s) {
   map.setView([s.lat, s.lon], 16);
   setTimeout(() => map.invalidateSize(), 80);
 }
+/* Site history: every snow event and quick job in a date range, each route the site was on, and what happened to it there:
+   done (who, when), open, skipped (who, why), moved, picked off the run, held back by the priority pass, route closed, or event ended with it not done.
+   Skips that were undone and route closes that were reopened show from the audit log (kept from Dec 23, 2026). */
+let SH = { range: 'month' };
+async function siteHistory(siteId, back) {
+  const s = S.sites[siteId] || {}, now = new Date();
+  const ranges = { week: ['Last 7 days', Date.now() - 7 * 864e5], month: ['This month', new Date(now.getFullYear(), now.getMonth(), 1).getTime()], last: ['Last month', new Date(now.getFullYear(), now.getMonth() - 1, 1).getTime(), new Date(now.getFullYear(), now.getMonth(), 1).getTime()],
+    season: ['This winter (since Oct 1)', new Date(now.getMonth() >= 9 ? now.getFullYear() : now.getFullYear() - 1, 9, 1).getTime()] };
+  const d = dialog(`📜 ${s.name || 'Site'}: history`, `<div class="row" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">${Object.entries(ranges).map(([k, v]) => `<button type="button" class="btn sm${SH.range === k ? ' primary' : ''}" data-shr="${k}">${esc(v[0])}</button>`).join('')}<span style="flex:1"></span><button type="button" class="btn sm" id="shPrint">🖨 Print</button></div><div id="shBody"><p class="small muted">Loading…</p></div>`,
+    [{ label: 'Back', run: back }]); d.classList.add('wide');
+  $$('[data-shr]', d).forEach(b => b.onclick = () => { SH.range = b.dataset.shr; d.close(); siteHistory(siteId, back); });
+  const [, from, to = Date.now() + 864e5] = ranges[SH.range];
+  let vs = [];
+  try { vs = (await backend.list('visits', [['siteId', '==', siteId]])).filter(v => (v.startMs || 0) >= from - 864e5 && (v.startMs || 0) < to); }
+  catch (e) { try { vs = (await loadVisits(from, to)).all.filter(v => v.siteId === siteId); } catch (e2) { $('#shBody', d).innerHTML = `<p class="bad">${esc(errText(e2))}</p>`; return; } }
+  const byRef = new Map(); for (const v of vs) { const k = v.eventId + '|' + v.routeId; (byRef.get(k) || byRef.set(k, []).get(k)).push(v); }
+  const evs = S.events.filter(e => (e.startMs || 0) >= from && (e.startMs || 0) < to).sort((a, b) => (a.startMs || 0) - (b.startMs || 0));
+  const rlab = id => (S.routes.find(r => r.id === id) || {}).label || id, who = id => id ? pname(id) : 'someone', when = ms => ms ? `${jobDay(ms)} ${t12(ms)}` : '';
+  const LOGT = { skip: x => `⏭ Skipped by ${who(x.by)}${x.why ? ': ' + x.why : ''}`, unskip: x => `↩ Skip undone by ${who(x.by)} (back on the route)`, unmove: x => `↩ Move undone by ${who(x.by)} (back on this route)`,
+    takenback: x => `↩ Taken back off this route by ${who(x.by)} (back on ${rlab(x.from)})`, moveout: x => `➡ Moved to ${rlab(x.to)} by ${who(x.by)}`, movein: x => `⬅ Moved here from ${rlab(x.from)} by ${who(x.by)}`,
+    again: x => `↻ Sent to do again by ${who(x.by)}`, close: x => `🔒 Route closed by ${who(x.by)}`, reopen: x => `🔓 Route reopened by ${who(x.by)}`,
+    pick: x => (x.off || []).includes(siteId) ? `✂ Taken off this run by ${who(x.by)} (Pick sites & order)` : (x.on || []).includes(siteId) ? `✎ Run re-ordered by ${who(x.by)} (site kept on, stop ${(x.on || []).indexOf(siteId) + 1})` : '',
+    picknormal: x => (x.back || []).includes(siteId) ? `↩ Back to the normal route by ${who(x.by)} (site back on)` : '' };
+  const rows = [];
+  for (const ev of evs) {
+    const out = [];
+    const ids = new Set([...evRoutes(ev).map(r => r.id), ...[...byRef.keys()].filter(k => k.startsWith(ev.id + '|')).map(k => k.split('|')[1])]);
+    for (const rid of ids) {
+      const r = S.routes.find(x => x.id === rid); if (!r) continue;
+      const m = (ev.mods || {})[rid] || {}, own = (r.stops || []).some(x => x.siteId === siteId), added = (m.add || []).filter(a => a.siteId === siteId);
+      const logs = (m.log || []).filter(x => x.siteId === siteId || x.k === 'close' || x.k === 'reopen' || x.k === 'pick' || x.k === 'picknormal').map(x => ({ at: x.at, t: (LOGT[x.k] || (() => ''))(x) })).filter(x => x.t);
+      const mv = byRef.get(ev.id + '|' + rid) || [];
+      if (!own && !added.length && !mv.length && !logs.some(x => x.t.includes('Moved here') || x.t.includes('Taken back'))) continue;
+      const lines = [], sk = (m.skip || {})[siteId], st = evStops(ev, r, S.sites).find(x => x.siteId === siteId), cl = ev.closedR && ev.closedR[rid];
+      added.forEach(a => { if (!logs.length || !logs.some(x => Math.abs((x.at || 0) - (a.at || 0)) < 5000)) lines.push({ at: a.at, t: a.again ? `↻ Sent to do again by ${who(a.by)}` : a.from ? `⬅ Moved here from ${rlab(a.from)} by ${who(a.by)}` : `➕ Added for this event by ${who(a.by)}` }); });
+      if (sk && !logs.some(x => Math.abs((x.at || 0) - (sk.at || 0)) < 5000)) lines.push({ at: sk.at, t: sk.to ? `➡ Moved to ${rlab(sk.to)} by ${who(sk.by)}` : sk.pick ? `✂ Taken off this run by ${who(sk.by)} (Pick sites & order)` : `⏭ Skipped by ${who(sk.by)}${sk.why ? ': ' + sk.why : ''}` });
+      if (cl && !logs.some(x => Math.abs((x.at || 0) - (cl.at || 0)) < 5000)) lines.push({ at: cl.at, t: `🔒 Route closed by ${who(cl.by)}` });
+      lines.push(...logs);
+      for (const v of mv) lines.push({ at: v.startMs, v, t: v.status === 'cancelled' ? `✖ Visit cancelled${v.cancelWhy ? ': ' + v.cancelWhy : ''}${v.editedBy ? ' by ' + who(v.editedBy) : ''} (started ${t12(v.startMs)} by ${who(v.startBy)})`
+        : v.status === 'open' ? `● On site now · started ${t12(v.startMs)} by ${who(v.startBy)}` : `✓ Done ${t12(v.startMs)}–${t12(v.endMs)} (${dur((v.endMs || 0) - (v.startMs || 0))}) · ${(v.crew && v.crew.length ? v.crew : [v.startBy]).map(first).join(', ')}${v.editedBy ? ' · edited by ' + first(v.editedBy) : ''}` });
+      const done = mv.some(v => v.status === 'done'), open = mv.some(v => v.status === 'open');
+      let res;
+      if (done) res = ['done', '✓ Done']; else if (open) res = ['on', '● On site'];
+      else if (sk) res = ['skip', sk.to ? `Moved to ${rlab(sk.to)}` : sk.pick ? 'Not on this run' : 'Skipped'];
+      else if (!st && own) res = ['skip', ev.prio && !ev.prioAll ? 'Held back (priority sites only, rest never sent)' : 'Not in effect (site’s contract dates)'];
+      else if (cl) res = ['todo', 'Not done: route closed'];
+      else if (ev.active === true) res = ['todo', 'Not done yet'];
+      else res = ['todo', 'Not done: event ended'];
+      if (!done && !open && ev.active !== true && ev.endMs) lines.push({ at: ev.endMs, t: `■ ${ev.quick ? 'Quick job' : 'Event'} ended by ${who(ev.endedBy)}` });
+      if (ev.prioAll && ev.prioAllBy && own) lines.push({ at: ev.prioAll === true ? ev.prioRestFrom : ev.prioAll, t: `⭐ Rest of the sites sent out by ${who(ev.prioAllBy)}` });
+      lines.sort((a, b) => (a.at || 0) - (b.at || 0));
+      out.push(`<div style="border-left:5px solid ${esc(r.color || '#1d5fa8')};padding:4px 0 6px 9px;margin:6px 0"><div class="row" style="justify-content:space-between;gap:6px"><b>${esc(r.label)}${r.plan !== 'quick' && PLANS[r.plan] ? ` <span class="small muted">· ${esc(PLANS[r.plan].short)}</span>` : ''}</b><span class="rspill ${res[0]}">${esc(res[1])}</span></div>
+        ${lines.map(x => `<div class="small">${x.at ? `<span class="muted">${esc(when(x.at))}</span> · ` : ''}${esc(x.t)}${x.v && x.v.status === 'done' ? ` <button class="link noprint" type="button" data-shtk="${esc(x.v.id)}">🧾 ticket</button>` : ''}</div>`).join('') || '<div class="small muted">Nothing done or changed</div>'}</div>`);
+    }
+    // Routes the site is on now that this event didn't send out at all.
+    const offR = routesOfSite(siteId).filter(r => !ids.has(r.id) && !ev.quick);
+    if (out.length || offR.length) rows.push(`<div style="margin:10px 0 4px"><h3 style="margin:0">${esc(ev.name || (ev.quick ? 'Quick job' : 'Snow event'))}</h3><div class="small muted">${esc(when(ev.startMs))}${ev.endMs ? ' to ' + esc(when(ev.endMs)) : ev.active === true ? ' · running now' : ''}${ev.startedBy ? ' · started by ' + esc(who(ev.startedBy)) : ''}</div>
+      ${out.join('') || '<div class="small muted">Not on any route that went out.</div>'}${offR.length ? `<div class="small muted" style="margin-top:2px">Not sent out this event: ${offR.map(r => esc(r.label + ' (' + PLANS[r.plan].short + ')')).join(', ')}</div>` : ''}</div>`);
+  }
+  const el = $('#shBody', d); if (!el) return;
+  el.innerHTML = rows.length ? `<p class="small muted" style="margin-top:0">Times are when it happened. Undone skips and reopened routes are listed from Dec 23, 2026 on; before that only the final state shows.</p>${rows.reverse().join('<hr>')}` : '<p class="small muted">No snow events or quick jobs in this range.</p>';
+  $$('[data-shtk]', d).forEach(b => b.onclick = () => openTickets(vs.filter(v => v.id === b.dataset.shtk), 'Field ticket'));
+  $('#shPrint', d).onclick = () => { const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad'); const ttl = `${s.name || 'Site'}: site history · ${ranges[SH.range][0]}`;
+    w.document.write(`<!DOCTYPE html><html><head><meta charset="utf-8"><title>${esc(ttl)}</title><style>${TK_CSS} .rspill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700;border:1px solid #999} .rspill.done{background:#1f9d55;color:#fff} .rspill.on{background:#f0a020;color:#fff} .rspill.skip{background:#fde7c2} .noprint{display:none} .row{display:flex;justify-content:space-between} .small{font-size:12px} .muted{color:#666} h3{font-size:15px;margin:12px 0 2px}</style></head><body><div class="bar"><b>${esc(ttl)}</b><button class="p" onclick="print()">Print / Save as PDF</button></div><section class="tk">${coHeaderHTML()}<div class="ttl"><h1>Site history</h1><div><b>${esc(s.name || '')}</b><br>${esc(ranges[SH.range][0])}</div></div>${el.innerHTML}</section></body></html>`); w.document.close(); };
+}
 function siteDetail(id) {
   const s = S.sites[id]; if (!s) return;
   const rs = routesOfSite(id), hasPin = s.lat != null && s.lon != null;
@@ -1706,7 +1774,7 @@ function siteDetail(id) {
     ${s.mapAt ? `<div id="sdMaps" class="small muted" style="min-height:40px">Loading the map…</div><div class="small" style="margin-top:4px">${legendHTML()}</div>` : '<p class="small muted" style="margin:0">No site map yet.</p>'}
     <p class="row small" style="margin:6px 0"><label class="btn sm" style="cursor:pointer">${s.mapAt ? '+ Add another map' : '⬆ Upload map'}<input type="file" id="sdMapF" accept="image/*" multiple hidden></label></p>
     ${note('Deadline', s.deadline, true)}${note('Access', s.access)}${note('Snow piles', s.piles)}${note('Hazards', s.hazards)}${s.notes ? `<div class="notes" style="margin:4px 0 0"><div class="sitenote"><b>❗ Notes:</b> ${esc(s.notes)}</div></div>` : ''}
-    <p class="small" style="margin:8px 0 0"><b>Services this month:</b> ${svcSummary(id)} · <button class="link" type="button" id="sdTk">🧾 This month’s field tickets</button></p>
+    <p class="small" style="margin:8px 0 0"><b>Services this month:</b> ${svcSummary(id)} · <button class="link" type="button" id="sdTk">🧾 This month’s field tickets</button> · <button class="link" type="button" id="sdHist">📜 Site history</button></p>
     <h3>Routes it’s on</h3>
     ${rs.map(r => { const st = (r.stops || []).find(x => x.siteId === id) || {};
       return `<div class="row" style="justify-content:space-between;border-left:5px solid ${esc(r.color || '#1d5fa8')};padding:4px 0 4px 8px;margin-top:4px">
@@ -1729,6 +1797,7 @@ function siteDetail(id) {
     const fs = [...e.target.files]; if (!fs.length) return;
     try { let list = await getSiteMaps(id); for (const f of fs) list = [...list, { ...await shrinkMap(f), label: labelOf(f.name), file: f.name }]; await saveSiteMaps(id, list); toast(fs.length > 1 ? 'Maps saved' : 'Map saved'); siteDetail(id); } catch (err) { toast(errText(err), 'bad'); }
   };
+  $('#sdHist', d).onclick = () => { d.close(); siteHistory(id, () => siteDetail(id)); };
   $('#sdTk', d).onclick = () => { const m = new Date(); m.setDate(1); m.setHours(0, 0, 0, 0); ticketsFor(id, m.getTime(), Date.now() + 1, s.name + ' field tickets'); };
   if (hasPin) drawSiteMap($('#smap', d), s);
 }

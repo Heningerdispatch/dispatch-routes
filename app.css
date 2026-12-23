@@ -1271,6 +1271,7 @@ html[data-theme=dark] .dtc.ok { background: #14361f; color: #c8f0d4 } html[data-
 .rspill { display: inline-block; font-size: 12px; font-weight: 800; letter-spacing: .02em; padding: 2px 9px; border-radius: 999px; margin-right: 6px; white-space: nowrap }
 .rspill.done { background: #1f9d55; color: #fff }
 .rspill.on { background: #f0a020; color: #fff }
+.rspill.skip { background: #fde7c2; color: #8a4b00 }
 .rspill.todo { background: color-mix(in srgb, var(--muted) 18%, transparent); color: var(--muted) }
 .rsrow { border-left: 6px solid transparent }
 .rsrow.rs-done { border-left-color: #1f9d55; background: color-mix(in srgb, #1f9d55 9%, transparent) }
