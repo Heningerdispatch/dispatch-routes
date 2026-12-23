@@ -15,7 +15,8 @@ import { initCtl, ctlTab, jhscTab, ctlAlerts, jhscAlerts } from './safetyctl.js'
 import { putFile, delFile } from './filestore.js';
 import { inspectHTML, wireInspect } from './safetyforms.js';
 import { initAudit, auditTab, auditNote } from './coraudit.js';
-import { initAcct, acctTab, codeTab, billsTab, acctCounts, acctNewHTML, wireAcctNew, lastStmtAt } from './accounting.js';
+import { initAcct, acctTab, codeTab, billsTab, acctCounts, acctNewHTML, wireAcctNew, lastStmtAt, rcMatched } from './accounting.js';
+import { initCR, crTab, cardReceiptForm, crCanAdd } from './cardreceipts.js';
 import { initMyDay, myDayTab, calTab, newTaskCount, newTaskForm, newNoticeCount, noticesNewHTML, wireNotices } from './myday.js';
 import { startLock } from './applock.js';
 import { openBalance } from './balance.js';
@@ -140,7 +141,8 @@ function start() {
   S.unsubs.push(backend.watchList('visits', [['startMs', '>=', m0.getTime()]], vs => { S.monthVis = vs; if (S.tab === 'dash' || S.tab === 'reports') draw(); }, fail));
   S.gcfg = groupsCfg(null); S.gmeta = null; S.unsubs.push(backend.watch('meta/groups', d => { S.gmeta = d; S.gcfg = groupsCfg(d); draw(); }, () => {}));
   S.unsubs.push(startPO({ workFor: id => workFor(id), backend, app: 'office', me: () => S.me, people: () => S.people, sites: () => S.sites, pname, company: () => S.company || {}, draw, changed: draw, go: t => { S.tab = t; lsSet('dr-admin-tab', t); window.scrollTo(0, 0); drawNow(); } }));
-  initAcct({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); } });
+  initCR({ backend, unsubs: S.unsubs, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, matched: () => rcMatched() });
+  initAcct({ backend, unsubs: S.unsubs, people: () => S.people || [], company: () => S.company || {}, sites: () => S.sites || {}, me: () => S.me, tab: () => S.tab, pname, draw, dialog, cardsOk, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); } });
   S.profiles = {}; S.unsubs.push(backend.watchList('profiles', [], l => { S.profiles = Object.fromEntries(l.map(d => [d.id, d])); }, () => {}));
   initMyDay({ isOwner: () => isOwner(meP()), urgent: () => incidentsHTML() + rrUrgentHTML(), alerts: () => (modOk('assets') ? rrAlertHTML() : '') + (modOk('po') && cardsOk() ? acctNewHTML() : '') + (modOk('dispatch') ? crewTkHTML() : '') + (modOk('po') ? poBackHTML() : ''), wireAlerts: r => { wireRR(r); wireIncidents(r); wireAcctNew(r); wirePoBack(r); wireCrewTk(r); }, backend, unsubs: S.unsubs, me: () => S.me, person: meP, officePeople: () => S.people.filter(x => x.active !== false && (x.role === 'admin' || isOwner(x))).sort((x, y) => x.name.localeCompare(y.name)), tab: () => S.tab, draw, dialog, pname, go: t => { S.tab = t; lsSet('dr-admin-tab', t); tabHome(baseTab(t)); window.scrollTo(0, 0); drawNowForce(); },
     tabs: () => navMods().filter(m => m.k !== 'my').flatMap(m => m.tabs.map(([k, l]) => [k, m.tabs.length > 1 ? `${m.label} · ${l}` : m.label])), defaultPins: myPins, flags: myFlags, dispatch: mySnow, calItems: myCal, workflow: workflowHTML, wireWorkflow });
@@ -274,7 +276,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 // Report groups are named after the sidebar modules, so a report is in the same place in the Reports Centre and in its module's Reports tab.
 const RP_MOD = { 'Fleet & Shop': 'assets', Purchasing: 'po', 'Time Clock': 'time', Safety: 'sforms' };
 const RP_OLD = { 'Snow & sites': 'Dispatch & Field Tickets', Time: 'Time Clock', 'Fleet & shop': 'Fleet & Shop' };   // tab names saved before the rename
@@ -303,7 +305,7 @@ const NAV = [
   { k: 'time', icon: '⏱️', label: 'Time Clock', mod: 'time', tabs: [...TIME_VIEWS.filter(([v]) => v !== 'settings').map(([v, l]) => [v === 'dash' ? 'time' : 'time:' + v, l]), ['rep:Time Clock', 'Reports'], ['time:settings', 'Settings']] },
   { k: 'contracts', icon: '💲', label: 'Sales & Invoicing', mod: 'contracts', tabs: [['contracts', 'Contracts & billing']] },
   { k: 'proj', icon: '🏗️', label: 'Project Management', tabs: [['proj', 'Projects']] },
-  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['rep:Purchasing', 'Reports']] },
+  { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocard', 'Card receipts'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['rep:Purchasing', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & Shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
   { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
@@ -318,7 +320,7 @@ const cardsOk = () => { const p = meP(); return !!p && (isOwner(p) || ['owner', 
 // Projects: Jody (owner), Art, Ryan and Dianna, all with full access.
 const PROJ_PEOPLE = ['jody', 'art', 'ryan', 'dianna'];
 const projOk = () => { const p = meP(); return !!p && (isOwner(p) || PROJ_PEOPLE.includes(S.me)); };
-const navMods = () => NAV.filter(m => modOk(m.mod) && (m.k !== 'proj' || projOk())).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'poacct' || cardsOk()) && (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
+const navMods = () => NAV.filter(m => modOk(m.mod) && (m.k !== 'proj' || projOk())).map(m => ({ ...m, tabs: m.tabs.filter(([t]) => (t !== 'poacct' || cardsOk()) && (t !== 'pocard' || cardsOk() || crCanAdd()) && (t !== 'flha' || !modOk('sforms')) && modOk(tabMod(t)) && (!t.startsWith('rep:') || rtypesAll().some(r => inRpGrp(r, t.slice(4))))) })).filter(m => m.tabs.length);
 const modOfTab = t => navMods().find(m => m.tabs.some(([k]) => k === t)) || navMods()[0];
 const badge = k => k === 'events' && OO_TO_DISPATCH && modOk('contracts') && oneOffsToSetUp().length ? ` <span class="tag amber" title="Approved jobs to set up">${oneOffsToSetUp().length}</span>` : k === 'msgs' && msgNewReplies() ? ` <span class="tag red" title="New replies">${msgNewReplies()} new</span>` : k === 'my' && newTaskCount() + newNoticeCount() ? ` <span class="tag red" title="New tasks and notices">${newTaskCount() + newNoticeCount()} new</span>` : (k === 'pocode' || k === 'pobills') && poCanBooks() && acctCounts()[k.slice(2)] ? ` <span class="tag amber">${acctCounts()[k.slice(2)]}</span>` : k === 'fdash' && fleetNews() ? ` <span class="tag green" title="${fleetNews()} back in service in the last 2 days">${fleetNews()}</span>` : k === 'sdash' && safetyAlerts() ? ` <span class="tag red">${safetyAlerts()}</span>` : k === 'sforms' && safetyOpenCount() ? ` <span class="tag amber">${safetyOpenCount()}</span>` : k === 'po' && poBadge() ? ` <span class="tag amber">${poBadge()}</span>` : k === 'wo' && allWOs().filter(w => w.status === 'new').length ? ` <span class="tag amber">${allWOs().filter(w => w.status === 'new').length}</span>` : '';
 const rtypes = () => RTYPES.filter(r => modOk(RP_MOD[rpGrp(r)]) || (RP_ALSO[r[0]] || []).some(g => modOk(RP_MOD[g])));
@@ -346,12 +348,13 @@ function drawOfficeHome(mods, y) {
 }
 // ＋ New: the things people start most from a phone.
 function newOpts() {
-  return [...(modOk('po') ? [['po', '🧾', 'New PO']] : []), ...(modOk('assets') ? [['wo', '🔧', 'Work order']] : []), ['msg', '💬', 'Message'], ['task', '✅', 'Task']];
+  return [...(modOk('po') ? [['po', '🧾', 'New PO']] : []), ...(modOk('po') && crCanAdd() ? [['crc', '💳', 'Card receipt']] : []), ...(modOk('assets') ? [['wo', '🔧', 'Work order']] : []), ['msg', '💬', 'Message'], ['task', '✅', 'Task']];
 }
 function startNew(k) {
   const go = t => { S.ohome = false; S.tab = t; lsSet('dr-admin-tab', t); drawNow(); };
   if (k === 'po') { go('po'); setTimeout(() => newPOForm(), 50); }
   else if (k === 'wo') { go('wo'); setTimeout(() => newWOForm(), 50); }
+  else if (k === 'crc') { go('pocard'); setTimeout(() => cardReceiptForm(), 50); }
   else if (k === 'msg') { go('msgs'); setTimeout(() => newMessage(), 50); }
   else if (k === 'task') { go('my'); setTimeout(() => newTaskForm(), 50); }
 }
@@ -394,7 +397,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, proj: projectsTab, gift: giftTab, daily: dailyTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, proj: projectsTab, gift: giftTab, daily: dailyTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }

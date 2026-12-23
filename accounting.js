@@ -8,6 +8,8 @@
 import { $, $$, esc, toast, errText } from './common.js';
 import { PO_CATS, JOB_CATS, catOpts, allPOs, poTotals, payTxt, poCards, poCanBooks, setPOStatus, books, openPO, poDesc, poPhotos } from './purchasing.js';
 import { loadPdfjs } from './safetydocs.js';
+import { crAll, crImgs, openCardReceipt, showPages } from './cardreceipts.js';
+import { printDoc, printWin, header } from './printkit.js';
 
 let X = null;
 const A = { set: {}, stmts: [], sub: 'cc', sel: null, f: 'all', yr: '', card: '' };
@@ -214,6 +216,24 @@ function suggest(s, l) {
     const amtOk = Math.abs(a - l.amt) <= Math.max(1, l.amt * 0.03), dateOk = dd >= -3 && dd <= 25; return { p, score: (amtOk ? 2 : 0) + (dateOk ? 1 : 0) + (p.vendor && l.desc.toLowerCase().includes(p.vendor.toLowerCase().split(' ')[0]) ? 1 : 0) }; })
     .filter(x => x.score >= 2).sort((a, b) => b.score - a.score);
 }
+// Card receipts (no PO) for a line: same card, same amount (to the cent, or within $1 for fuel holds), dated up to 1 day after to 5 before the charge.
+const cardIdOf = s => s.card || '';
+function rcUsed(s, l) { return new Set(A.stmts.flatMap(x => (x.lines || []).filter(y => !(x.id === s.id && y.id === l.id) && y.rcId).map(y => y.rcId))); }
+function rcSuggest(s, l) {
+  const used = rcUsed(s, l);
+  return crAll().filter(r => !used.has(r.id) && (!cardIdOf(s) || !r.card || r.card === cardIdOf(s))).map(r => { const dd = (new Date(l.date + 'T12:00') - new Date(r.date + 'T12:00')) / DAY, diff = Math.abs((+r.amount || 0) - Math.abs(+l.amt || 0));
+    return { r, score: (diff < 0.01 ? 3 : diff <= 1 ? 1 : 0) + (dd >= -1 && dd <= 5 ? 1 : 0) + (r.vendor && (l.desc + ' ' + (l.payee || '')).toLowerCase().includes(r.vendor.toLowerCase().split(' ')[0]) ? 1 : 0) }; })
+    .filter(x => x.score >= 3).sort((a, b) => b.score - a.score);
+}
+// Where each card receipt landed: { rcId: { stmt, label, short } } (shown on Purchasing → Card receipts)
+export function rcMatched() { const o = {}; A.stmts.forEach(s => (s.lines || []).forEach(l => { if (l.rcId) o[l.rcId] = { stmt: s.id, label: `${s.cardName || 'Card'} · ${dS(s.from)} – ${dS(s.to)}`, short: monLab(s) }; })); return o; }
+const monLab = s => new Date((s.to || s.from || ymd(Date.now())).slice(0, 7) + '-15T12:00').toLocaleDateString('en-CA', { month: 'short', year: 'numeric' });
+const poOf = l => l.poId && allPOs().find(p => p.id === l.poId);
+const hasRc = l => !!(l.rcId || (poOf(l) && (poOf(l).photo || (poOf(l).nPh || 0) > 0)));
+const noRcNeeded = l => (+l.amt || 0) <= 0 || NOGST.test((l.desc || '') + ' ' + (l.payee || ''));   // payments, credits, interest and card fees have no receipt
+// Card receipts from this period on this card that no line is matched to.
+function missingRcs(s) { if (!s.from || !s.to) return []; const used = new Set(A.stmts.flatMap(x => (x.lines || []).map(l => l.rcId).filter(Boolean))), lo = addDays(s.from, -3), hi = addDays(s.to, 3);
+  return crAll().filter(r => !used.has(r.id) && (!s.card || !r.card || r.card === s.card) && r.date >= lo && r.date <= hi).sort((a, b) => a.date.localeCompare(b.date)); }
 const glFor = (l, po) => (po && po.acct && po.acct.gl) || (po && (A.set.glCat || {})[po.cat]) || (A.set.vendGl || {})[(l.payee || '').toLowerCase()] || ruleGl(l.payee + ' ' + l.desc) || '';
 // Charges that never carry GST: interest, card fees, insurance, payments to the card, wages, licences and fines.
 const NOGST = /interest|annual fee|overlimit|over limit|late fee|nsf|cash advance|payment.*thank|payment received|insurance|wcb|fine payment|immigra/i, NOGST_GL = /interest|bank charge|insurance|wcb|wage|payroll|licen|fine|immigration|donation/i;
@@ -221,6 +241,7 @@ const gstOf = (l) => A.set.gstAuto === false || !l.amt || NOGST.test((l.desc || 
 const autoGst = l => { if (!l.gstEd) l.gst = gstOf(l) || 0; };
 function autoFill(s, overwrite) {
   (s.lines || []).forEach(l => { if (l.exp) return; if (!l.poId) { const sg = suggest(s, l); if (sg.length && (sg.length === 1 || sg[0].score > sg[1].score) && sg[0].score >= 3) l.poId = sg[0].p.id; }
+    if (!l.poId && !l.rcId) { const rs = rcSuggest(s, l); if (rs.length && (rs.length === 1 || rs[0].score > rs[1].score) && rs[0].score >= 4) { l.rcId = rs[0].r.id; fromRc(l, rs[0].r, overwrite); } }
     const po = l.poId && allPOs().find(p => p.id === l.poId);
     if (overwrite ? l.glBy !== 'you' && !l.ok : !l.gl) { const g = glFor(l, po); if (g) { l.gl = g; l.glBy = po && po.acct && po.acct.gl === g ? 'po' : 'auto'; } }
     if (po) fromPO(l, po); if (po && (overwrite || !l.job)) l.job = po.jobCode || l.job;
@@ -229,6 +250,9 @@ function autoFill(s, overwrite) {
 }
 // Re-run the guesses on every statement not yet sent to QuickBooks (after the account list changes).
 function recodeAll() { A.stmts.filter(s => s.status !== 'exported').forEach(s => { autoFill(s, true); saveStmt(s, true); }); }
+// A card receipt: its job code, GST (when the amount is the same) and a memo of what it was for.
+function fromRc(l, r, overwrite) { if (!r) return; if (overwrite || !l.job) l.job = r.job || l.job; if (overwrite || !l.memo) l.memo = [r.vendor, r.what, r.unit].filter(Boolean).join(' · ').slice(0, 120);
+  if (!l.gstEd && r.gst != null && Math.abs((+r.amount || 0) - Math.abs(+l.amt || 0)) < 0.01) { l.gst = (l.amt < 0 ? -1 : 1) * (+r.gst || 0); l.gstEd = Math.abs(l.gst - gstOf(l)) > 0.005; } }
 // A PO accounting already coded: same amount → take its GST as checked.
 function fromPO(l, po) { const a = po.acct; if (!a || l.gstEd) return; if (Math.abs((+a.amt || 0) - Math.abs(+l.amt || 0)) < 0.01) { l.gst = (l.amt < 0 ? -1 : 1) * (+a.gst || 0); l.gstEd = true; } }
 // A coded split PO: its GL lines scaled to an amount (card line or bill), net of GST, last line takes the rounding.
@@ -256,13 +280,14 @@ function review(p, s) {
   // Opening it clears the alert for others; the uploader keeps theirs until Got it or it's sent to QuickBooks.
   if (s.by !== X.me() && !(s.seenBy || []).includes(X.me())) { s.seenBy = [...(s.seenBy || []), X.me()]; seen(s); }
   const L = s.lines || [], codes = jobCodes(), ok = L.filter(l => l.ok).length, nQB = L.filter(l => l.inQB).length, nEx = L.filter(l => expAt(s, l)).length;
-  const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok && !l.inQB : A.f === 'nogl' ? !l.gl && !l.inQB : A.f === 'nopo' ? !l.poId : A.f === 'inqb' ? l.inQB : A.f === 'sent' ? expAt(s, l) : A.f === 'left' ? +l.amt && !l.inQB && !expAt(s, l) : true));
+  const show = L.filter(l => A.f === 'all' || (A.f === 'todo' ? !l.ok && !l.inQB : A.f === 'nogl' ? !l.gl && !l.inQB : A.f === 'nopo' ? !l.poId : A.f === 'inqb' ? l.inQB : A.f === 'sent' ? expAt(s, l) : A.f === 'left' ? +l.amt && !l.inQB && !expAt(s, l) : A.f === 'norc' ? !hasRc(l) && !noRcNeeded(l) : true));
+  const noRc = L.filter(l => !hasRc(l) && !noRcNeeded(l)).length;
   const tot = L.reduce((a, l) => a + l.amt, 0), gstT = r2(L.reduce((a, l) => a + (+l.gst || 0), 0));
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><button class="btn sm" type="button" id="rvBack">‹ Statements</button>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="rvAuto">✨ Fill in GL and match POs</button><button class="btn sm" type="button" id="rvAdd">+ Line</button><button class="btn sm" type="button" id="rvDel" style="color:#b8323a">Delete statement</button><button class="btn sm primary" type="button" id="rvIif">⬇️ QuickBooks file (.iif)</button></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn sm" type="button" id="rvAuto">✨ Fill in GL and match POs</button><button class="btn sm" type="button" id="rvAdd">+ Line</button><button class="btn sm" type="button" id="rvDel" style="color:#b8323a">Delete statement</button><button class="btn sm" type="button" id="rvPrint">🖨 Print with receipts</button><button class="btn sm primary" type="button" id="rvIif">⬇️ QuickBooks file (.iif)</button></div></div>
     <h2 style="margin:8px 0 2px">${esc(s.cardName)} · ${esc(dS(s.from))} – ${esc(dS(s.to))}</h2>
-    <p class="small muted" style="margin:0">${L.length} lines · ${money(tot)} · <b>${ok}</b> reviewed · ${L.filter(l => l.poId).length} matched to a PO${nQB ? ` · <b>${nQB}</b> already in QuickBooks` : ''}${nEx ? ` · <b>${nEx}</b> sent in a file` : ''} · ${stTag(s)}${s.file ? ' · from ' + esc(s.file) : ''}</p>
-    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select id="rvF" style="width:auto">${[['all', 'All lines'], ['todo', 'Not reviewed'], ['nogl', 'No GL account'], ['nopo', 'No PO'], ['left', 'Still to go to QuickBooks'], ['inqb', 'Already in QuickBooks'], ['sent', 'Sent in a file']].map(([v, l]) => `<option value="${v}" ${A.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+    <p class="small muted" style="margin:0">${L.length} lines · ${money(tot)} · <b>${ok}</b> reviewed · ${L.filter(l => l.poId).length} matched to a PO · ${L.filter(l => l.rcId).length} to a card receipt · ${noRc ? `<b style="color:#b8323a">${noRc} with no receipt</b>` : '<span style="color:#1e7b45">✓ every charge has a receipt</span>'}${nQB ? ` · <b>${nQB}</b> already in QuickBooks` : ''}${nEx ? ` · <b>${nEx}</b> sent in a file` : ''} · ${stTag(s)}${s.file ? ' · from ' + esc(s.file) : ''}</p>
+    <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select id="rvF" style="width:auto">${[['all', 'All lines'], ['todo', 'Not reviewed'], ['nogl', 'No GL account'], ['nopo', 'No PO'], ['norc', `No receipt (${noRc})`], ['left', 'Still to go to QuickBooks'], ['inqb', 'Already in QuickBooks'], ['sent', 'Sent in a file']].map(([v, l]) => `<option value="${v}" ${A.f === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
       <label class="small">Set GL for the lines shown <select id="rvBulk" style="width:auto">${glOpts('', '…')}</select></label><button class="btn sm" type="button" id="rvAll">✓ Mark shown lines reviewed</button></div></div>
   <div class="card" style="padding:0;overflow:hidden">
   ${show.map(l => { const sg = suggest(s, l), po = l.poId && allPOs().find(x => x.id === l.poId);
@@ -279,8 +304,12 @@ function review(p, s) {
         <label class="ccs">GST<input type="number" step="0.01" data-lf="${l.id}|gst" value="${esc(l.gst === '' || l.gst == null ? '' : (+l.gst).toFixed(2))}">${l.gstEd ? `<span style="color:#9a6700">changed · <button class="link small" type="button" data-gr="${l.id}" title="Back to 5/105 of the amount">reset</button></span>` : ''}</label>
         <label class="ccj">Job code<select data-lf="${l.id}|job"><option value="">–</option>${codes.map(c => `<option value="${esc(c.jobCode)}" ${l.job === c.jobCode ? 'selected' : ''}>${esc(c.jobCode)}</option>`).join('')}${l.job && !codes.some(c => c.jobCode === l.job) ? `<option selected>${esc(l.job)}</option>` : ''}</select></label>
         <label class="cco"><span>PO${po ? ` · <button class="link small" type="button" data-opo="${po.id}" style="display:inline;min-height:0;padding:0">open</button>` : ''}</span><select data-lf="${l.id}|poId"><option value="">${sg.length ? `${sg.length} possible…` : 'None'}</option>${(po && !sg.some(x => x.p.id === po.id) ? [{ p: po, score: 0 }] : []).concat(sg).map(({ p: x, score }) => `<option value="${x.id}" ${l.poId === x.id ? 'selected' : ''}>${score >= 3 ? '★ ' : ''}${esc(x.no)} · ${esc(x.vendor)} · ${money(finalAmt(x))}</option>`).join('')}</select></label>
-        <label class="ccm">Memo<input data-lf="${l.id}|memo" value="${esc(l.memo || '')}"></label></div></div>`; }).join('') || '<p class="muted" style="padding:12px">No lines.</p>'}
+        <label class="ccm">Memo<input data-lf="${l.id}|memo" value="${esc(l.memo || '')}"></label>
+        ${(() => { if (l.poId) { const po2 = poOf(l); return `<div class="ccr small">${po2 && (po2.photo || po2.nPh) ? `🧾 Receipt on <button class="link small" type="button" data-opo="${po2.id}" style="display:inline;min-height:0;padding:0">${esc(po2.no)}</button>` : '<span style="color:#b8323a">No receipt on the PO</span>'}</div>`; }
+          const rs = rcSuggest(s, l), cur = l.rcId && crAll().find(r => r.id === l.rcId), opts = (cur && !rs.some(x => x.r.id === cur.id) ? [{ r: cur, score: 0 }] : []).concat(rs);
+          return `<label class="ccr">Card receipt${cur ? ` · <button class="link small" type="button" data-orc="${cur.id}" style="display:inline;min-height:0;padding:0">see it</button>` : ''}<select data-rc="${l.id}"><option value="">${noRcNeeded(l) ? 'None needed' : opts.length ? `${opts.length} possible…` : '⚠️ No receipt'}</option>${opts.map(({ r, score }) => `<option value="${r.id}" ${l.rcId === r.id ? 'selected' : ''}>${score >= 4 ? '★ ' : ''}${esc(dS(r.date))} · ${esc(r.vendor)} · ${money(r.amount)} · ${esc(X.pname ? X.pname(r.by) : '')}</option>`).join('')}</select></label>`; })()}</div></div>`; }).join('') || '<p class="muted" style="padding:12px">No lines.</p>'}
     ${(() => { const mp = missingPOs(s); return mp.length ? `<div class="banner warn" style="margin:8px 12px"><b>${mp.length} card PO${mp.length > 1 ? 's' : ''} from this period ${mp.length > 1 ? 'aren’t' : 'isn’t'} matched to a charge.</b> Pick ${mp.length > 1 ? 'them' : 'it'} in a line’s PO box, or check if the charge is on another card or next month’s statement.<ul class="tclist" style="margin:4px 0 0">${mp.map(po => `<li><button class="link small" type="button" data-opo="${po.id}" style="display:inline;min-height:0;padding:0">${esc(po.no)}</button> · ${esc(dS(ymd(po.at)))} · ${esc(po.vendor || '')} · ${money(finalAmt(po))}</li>`).join('')}</ul></div>` : ''; })()}
+    ${(() => { const mr = missingRcs(s); return mr.length ? `<div class="banner warn" style="margin:8px 12px"><b>${mr.length} card receipt${mr.length > 1 ? 's' : ''} from this period ${mr.length > 1 ? 'aren’t' : 'isn’t'} matched to a charge.</b> Pick ${mr.length > 1 ? 'them' : 'it'} in a line’s Card receipt box.<ul class="tclist" style="margin:4px 0 0">${mr.map(r => `<li><button class="link small" type="button" data-orc="${r.id}" style="display:inline;min-height:0;padding:0">${esc(r.vendor)}</button> · ${esc(dS(r.date))} · ${money(r.amount)} · ${esc(X.pname ? X.pname(r.by) : '')}</li>`).join('')}</ul></div>` : ''; })()}
     <div class="cctot"><b>Totals (all lines)</b><span>Amount <b>${money(tot)}</b></span><span>GST <b>${money(gstT)}</b></span><span class="muted">Before GST ${money(tot - gstT)}</span></div>
     <p class="small muted" style="margin:0;padding:8px 12px">★ = same amount and date as a PO paid by card. Matching fills in the GL from the PO’s category, the job code and a memo. GL accounts marked ✨ are the app’s guess (from what you coded for that payee before, the PO, or the merchant type): change it if it’s wrong, then tick Reviewed and it’s saved and remembered for that payee next time. GST is worked out as 5/105 of each charge (none on interest, card fees and insurance); type over it to adjust (0 for no GST) and it stays as you set it. Payments and credits show as negative amounts.</p></div>`;
   const upd = (id, k, v, now) => { const l = L.find(x => x.id === id); if (!l) return; l[k] = v;
@@ -299,6 +328,9 @@ function review(p, s) {
   $$('[data-lx]', p).forEach(b => b.onclick = () => { s.lines = L.filter(x => x.id !== b.dataset.lx); saveStmt(s, true); X.draw(); });
   $$('[data-gr]', p).forEach(b => b.onclick = () => { const l = L.find(x => x.id === b.dataset.gr); l.gstEd = false; autoGst(l); saveStmt(s, true); X.draw(); });
   $$('[data-opo]', p).forEach(b => b.onclick = () => openPO(b.dataset.opo));
+  $$('[data-orc]', p).forEach(b => b.onclick = () => openCardReceipt(b.dataset.orc));
+  $$('[data-rc]', p).forEach(sel => sel.onchange = () => { const l = L.find(x => x.id === sel.dataset.rc); if (!l) return; l.rcId = sel.value; if (sel.value) fromRc(l, crAll().find(r => r.id === sel.value), false); saveStmt(s, true); X.draw(); });
+  $('#rvPrint', p).onclick = () => printStmt(s);
   $('#rvAuto', p).onclick = () => { autoFill(s, true); saveStmt(s, true); X.draw(); toast('Filled in where it could'); };
   $('#rvAdd', p).onclick = () => { s.lines = [...L, { id: nid(), date: s.to || ymd(Date.now()), desc: 'Added by hand', payee: '', amt: 0, gl: '', gst: '', job: '', memo: '', poId: '', ok: false }]; saveStmt(s, true); X.draw(); };
   $('#rvBulk', p).onchange = e => { const v = e.target.value; if (!v) return; show.forEach(l => { l.gl = v; l.glBy = 'you'; autoGst(l); }); saveStmt(s, true); X.draw(); };
@@ -387,7 +419,7 @@ function settings(B) {
   <div class="card"><h3 style="margin-top:0">Default GL account for each PO category</h3><p class="small muted" style="margin-top:0">Used when a card line is matched to a PO, and for bills.</p>
     ${PO_CATS.map(c => `<div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>${esc(c)}</span><select data-gc="${esc(c)}" style="max-width:280px">${glOpts((S.glCat || {})[c], '–')}</select></div>`).join('')}</div>
   <div class="card"><h3 style="margin-top:0">Company credit cards</h3><p class="small muted" style="margin-top:0">These show on POs (“Payment”) and when uploading a statement. Name and last 4 digits only; the QuickBooks account is the card’s account in your chart of accounts.</p>
-    <table class="t"><thead><tr><th>Name</th><th>Last 4</th><th>QuickBooks account</th><th></th></tr></thead><tbody>${cards.map(c => `<tr><td><input data-cd="${esc(c.id)}|name" value="${esc(c.name)}"></td><td><input data-cd="${esc(c.id)}|last4" value="${esc(c.last4 || '')}" maxlength="4" inputmode="numeric" style="width:70px"></td><td><select data-ca="${esc(c.id)}">${glOpts((S.cardAcct || {})[c.id], '–', true)}</select></td><td><button class="link small" type="button" data-cx="${esc(c.id)}">✕</button></td></tr>`).join('')}</tbody></table>
+    <table class="t"><thead><tr><th>Name</th><th>Last 4</th><th>Cardholder</th><th>QuickBooks account</th><th></th></tr></thead><tbody>${cards.map(c => `<tr><td><input data-cd="${esc(c.id)}|name" value="${esc(c.name)}"></td><td><input data-cd="${esc(c.id)}|last4" value="${esc(c.last4 || '')}" maxlength="4" inputmode="numeric" style="width:70px"></td><td><select data-cd="${esc(c.id)}|holder" title="Who carries this card: they can add card receipts for it"><option value="">–</option>${(X.people ? X.people() : []).filter(x => x.active !== false).sort((a, b) => (a.name || '').localeCompare(b.name || '')).map(x => `<option value="${esc(x.id)}" ${c.holder === x.id ? 'selected' : ''}>${esc(x.name || x.id)}</option>`).join('')}</select></td><td><select data-ca="${esc(c.id)}">${glOpts((S.cardAcct || {})[c.id], '–', true)}</select></td><td><button class="link small" type="button" data-cx="${esc(c.id)}">✕</button></td></tr>`).join('')}</tbody></table>
     <div class="row" style="gap:6px;margin-top:6px"><button class="btn sm" type="button" id="cdAdd">+ Card</button><button class="btn sm primary" type="button" id="cdSave">Save cards</button></div></div>
   <div class="card"><h3 style="margin-top:0">QuickBooks</h3>
     <div class="row" style="justify-content:space-between;gap:8px;margin:4px 0"><span>GST paid (input tax credits) account</span><select id="stGst" style="max-width:280px">${glOpts(S.gstAcct, '–', true)}</select></div>
@@ -486,4 +518,32 @@ export function codeTab(p) {
       [{ label: 'Cancel' }, { label: '↩ Send back', cls: 'primary', run: async d => { const n = $('#cbN').value.trim(); if (!n) return toast('Say what needs fixing', 'bad');
         await setPOStatus(po, 'received', 'Sent back by accounting: ' + n, { back: { note: n, by: X.me(), at: Date.now() } }); d.close(); X.draw(); } }]); });
   $$('[data-cun]', p).forEach(b => b.onclick = async () => { const po = find(b.dataset.cun); await setPOStatus(po, 'received', 'Taken back into coding review', { back: null }); X.draw(); });
+}
+
+/* ---------- Print a statement with its receipts ----------
+   Page 1: every charge with its GL, GST, job and whether the receipt is attached. Then each receipt (from the PO, or the card receipt)
+   behind its charge, big enough to read: a long receipt prints as its pages, top to bottom, at full width. File it with the statement. */
+async function printStmt(s) {
+  const w = printWin('Getting the statement and receipts ready…'); if (!w) return;
+  const L = (s.lines || []).slice().sort((a, b) => (a.date || '').localeCompare(b.date || '')), co = X.company ? X.company() : {};
+  const imgs = {}; let n = 0; const need = L.filter(l => hasRc(l));
+  for (const l of need) {
+    try { if (l.rcId) { const r = crAll().find(x => x.id === l.rcId); imgs[l.id] = r ? await crImgs(r) : []; } else { imgs[l.id] = await poPhotos(poOf(l)); } } catch (e) { imgs[l.id] = []; }
+    n++; try { w.document.body.innerHTML = `<p style="font:16px system-ui;padding:30px">Loading receipts… ${n} of ${need.length}</p>`; } catch (e) {}
+  }
+  const tot = L.reduce((a, l) => a + (+l.amt || 0), 0), gst = L.reduce((a, l) => a + (+l.gst || 0), 0), miss = L.filter(l => !hasRc(l) && !noRcNeeded(l));
+  const src = l => { if (l.rcId) { const r = crAll().find(x => x.id === l.rcId); return r ? `Card receipt · ${esc(X.pname ? X.pname(r.by) : '')}` : 'Card receipt'; } const po = poOf(l); return po ? `${esc(po.no)}` : ''; };
+  const rc = l => hasRc(l) ? `<span class="ok">✓</span> ${src(l)}` : noRcNeeded(l) ? '<span class="muted">not needed</span>' : '<span class="red">✗ Missing</span>';
+  let page = `<section class="pg page">${header('Credit card statement with receipts', `${esc(s.cardName || 'Card')} · ${esc(dS(s.from))} – ${esc(dS(s.to))}`, co)}
+    <div class="sumbar"><div><span>Charges</span><b>${money(tot)}</b></div><div><span>GST</span><b>${money(gst)}</b></div><div><span>Lines</span><b>${L.length}</b></div><div><span>Receipts</span><b>${miss.length ? `<span class="pill red">${miss.length} missing</span>` : '<span class="pill">All attached</span>'}</b></div></div>
+    <table><thead><tr><th>Date</th><th>Payee</th><th class="n">Amount</th><th class="n">GST</th><th>GL account</th><th>Job</th><th>Receipt</th></tr></thead><tbody>
+    ${L.map((l, i) => `<tr><td style="white-space:nowrap">${esc(dS(l.date))}</td><td><b>${esc(l.payee || l.desc)}</b>${l.memo ? `<div class="muted">${esc(l.memo)}</div>` : ''}</td><td class="n">${money(l.amt)}</td><td class="n">${money(l.gst)}</td><td>${esc(l.gl || '')}</td><td>${esc(l.job || '')}</td><td>${rc(l)}${hasRc(l) ? ` <span class="muted">(#${i + 1})</span>` : ''}</td></tr>`).join('')}
+    <tr><td colspan="2"><b>Total</b></td><td class="n"><b>${money(tot)}</b></td><td class="n"><b>${money(gst)}</b></td><td colspan="3"></td></tr></tbody></table>
+    ${miss.length ? `<div class="defbox"><b>No receipt for ${miss.length} charge${miss.length > 1 ? 's' : ''}</b><ul>${miss.map(l => `<li>${esc(dS(l.date))} · ${esc(l.payee || l.desc)} · ${money(l.amt)}</li>`).join('')}</ul></div>` : ''}
+    <div class="foot">Printed ${esc(new Date().toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' }))} by ${esc(X.pname ? X.pname(X.me()) : '')}</div></section>`;
+  L.forEach((l, i) => { const ims = imgs[l.id]; if (!ims || !ims.length) return; const r = l.rcId && crAll().find(x => x.id === l.rcId);
+    page += `<section class="pg page"><h2>#${i + 1} · ${esc(dS(l.date))} · ${esc(l.payee || l.desc)} · ${money(l.amt)}</h2>
+      <div class="info"><div><span>Source</span>${src(l)}</div><div><span>GL</span>${esc(l.gl || '–')}</div><div><span>Job</span>${esc(l.job || '–')}</div>${r ? `<div style="grid-column:1/-1"><span>For</span>${esc(r.what || '')}${r.unit ? ' · Unit ' + esc(r.unit) : ''}</div>` : ''}</div>
+      ${ims.map(src2 => `<img src="${src2}" alt="" style="display:block;max-width:5.6in;max-height:8.7in;width:auto;margin:8px auto 0;border:1px solid #dde3e8;break-inside:avoid">`).join('')}</section>`; });
+  printDoc(`${s.cardName || 'Card'} ${s.from || ''} statement with receipts`, page, { win: w });
 }

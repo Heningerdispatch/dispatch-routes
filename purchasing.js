@@ -1,6 +1,7 @@
 // Purchase orders. Anyone can request one (crew app or office). Approval follows each group's dollar limit:
 // at or under the requester's own limit it's approved straight away; over it, someone with a high enough limit approves.
 // Flow: Waiting for approval → Approved (buy it, quote the PO number) → Received (receipt photo, final amount) → Coded (accounting checked GL, GST, job; or sent back to fix) → Entered in QuickBooks (closed).
+import { scanReceipt } from './rscan.js';
 import { poToStock, invReady, settlePOStock } from './inventory.js';
 import { $, $$, esc, t12, day, toast, errText, twoTap, shrinkPhoto } from './common.js';
 import { groupsCfg, groupOf, canApprove, limitTxt, pvMe, isOwner } from './groups.js';
@@ -299,7 +300,7 @@ function reject(po) {
   dlg(`Not approving ${po.no}`, `<label class="f" for="rjW">Reason (the requester sees this)</label><input id="rjW" placeholder="e.g. Use the parts in stock; get a second quote">`,
     [{ label: 'Back', run: () => openPO(po.id) }, { label: 'Not approved', cls: 'danger', run: async () => { const w = $('#rjW').value.trim(); if (!w) return toast('Add a reason', 'bad'); await setSt(po, 'rejected', 'Not approved: ' + w); openPO(po.id); } }]);
 }
-const photoPicker = (label = 'Photos of the receipt, invoice or packing slip') => `<label class="f">${esc(label)}</label><div class="two"><label class="btn full" style="text-align:center">📷 Take a photo<input id="rcP" type="file" accept="image/*" capture="environment" hidden></label>
+const photoPicker = (label = 'Photos of the receipt, invoice or packing slip') => `<label class="f">${esc(label)}</label><button type="button" class="btn primary full" id="rcScan" style="margin-bottom:6px">🧾 Scan a receipt (cropped and easy to read; long receipts in parts)</button><div class="two"><label class="btn full" style="text-align:center">📷 Take a photo<input id="rcP" type="file" accept="image/*" capture="environment" hidden></label>
   <label class="btn full" style="text-align:center">⬆️ Upload photo or PDF<input id="rcU" type="file" accept="image/*,application/pdf,.pdf" multiple hidden></label></div><div id="rcPv" class="pophs small muted">Up to 6 at a time. A PDF is saved as pictures of its pages (first 4).</div>`;
 function wirePhotos(po, imgs) {
   const box = () => $('#rcPv'), show = () => { box().innerHTML = imgs.map((i, k) => `<span style="position:relative"><img src="${i}" alt=""><button type="button" class="btn sm" data-rcx="${k}" style="position:absolute;top:2px;right:2px;padding:0 6px" aria-label="Remove">✕</button></span>`).join('') + `<div>${imgs.length} picture${imgs.length === 1 ? '' : 's'} ready to save.</div>`;
@@ -316,6 +317,7 @@ function wirePhotos(po, imgs) {
       } catch (e) { toast('Couldn’t read ' + (f.name || 'that file'), 'bad'); } }
     show(); };
   $('#rcP').onchange = () => { const f = [...$('#rcP').files]; $('#rcP').value = ''; add(f); };
+  $('#rcScan').onclick = async () => { const got = await scanReceipt({ title: 'Scan the receipt' }); if (!got || !got.length) return; if (imgs.length + got.length > 10) return toast('That’s more than 10 pictures. Save these first, then add the receipt.', 'bad'); imgs.push(...got); show(); };
   $('#rcU').onchange = () => { const f = [...$('#rcU').files]; $('#rcU').value = ''; add(f); };
 }
 async function savePhotos(po, imgs) {
