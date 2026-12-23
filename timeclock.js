@@ -720,10 +720,14 @@ function setPeriod(P) {
   T.w.push(be.watchList('punches', [['inMs', '>=', P.a], ['inMs', '<', P.b]], ps => { T.punches = ps; redraw(); }, fail));
   T.w.push(be.watchList('leave', [['day', '>=', P.days[0]], ['day', '<=', P.days[13]]], ls => { T.leave = ls; redraw(); }, fail));
   // Stat holiday in this pay period: load the year of clock-ins before it (to see who qualifies) and the 4 weeks of leave before it.
-  T.H = null; const hol = holidaysIn(P);
-  if (hol.length) { const h0 = atMid(hol[0].k).getTime(), key = P.key;
-    Promise.all([be.list('punches', [['inMs', '>=', h0 - 366 * DAY], ['inMs', '<', P.b]]), be.list('leave', [['day', '>=', ymd(new Date(h0 - 29 * DAY))], ['day', '<=', P.days[13]]])])
-      .then(([punches, leave]) => { if (T.P && T.P.key === key) { T.H = { punches, leave }; redraw(); } }).catch(fail); }
+  // A year of clock-ins is big: it only loads when someone opens Time Clock or a timesheet (not on every HL Office page load).
+  T.H = null; T.Hkey = null;
+}
+function needStat() {
+  const P = T.P; if (!P || T.H || T.Hkey === P.key) return; const hol = holidaysIn(P); if (!hol.length) return;
+  const be = OX.backend, h0 = atMid(hol[0].k).getTime(), key = P.key; T.Hkey = key;
+  Promise.all([be.list('punches', [['inMs', '>=', h0 - 366 * DAY], ['inMs', '<', P.b]]), be.list('leave', [['day', '>=', ymd(new Date(h0 - 29 * DAY))], ['day', '<=', P.days[13]]])])
+    .then(([punches, leave]) => { if (T.P && T.P.key === key) { T.H = { punches, leave }; redraw(); } }).catch(e => { T.Hkey = null; toast(errText(e), 'bad'); });
 }
 function redraw() {
   if (!OX) return; if (String(OX.tab()).startsWith('time')) OX.draw();
@@ -836,6 +840,7 @@ function todayCard() {
 }
 export function timeTab(p, view = 'dash') {
   if (!T.P) { p.innerHTML = '<p class="muted">Loading…</p>'; return; }
+  needStat();
   const P = T.P, cur = periodOf(Date.now(), T.cfg.anchor), hol = holidaysIn(P);
   const clocks = x => ptime(x).pay !== 'salary' || !!ptime(x).clock;   // hourly, or salaried who use the time clock
   const ppl = people(), hourly = ppl.filter(clocks);
@@ -1345,6 +1350,7 @@ async function approveAll(rows) {
 }
 
 function openSheet(pid, quiet) {
+  needStat();
   T.sheet = pid;
   const x = OX.people().find(y => y.id === pid); if (!x) return;
   const ts = tsOf(pid), { s, days, flags, leave } = sheetOf(x), closedP = closedOf(T.P.key), lock = !!(ts && ts.fin) || !!closedP, b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x);
