@@ -409,7 +409,7 @@ const FL_LISTS = [['tasks', 'Tasks', 'Which task each kind of route starts with 
   ['sev', 'Severity', 'Start each with its number, e.g. “1 Minor”.'], ['like', 'Likelihood', 'Start each with its letter, e.g. “B Possible”. Rating shows as 1B Possible.'], ['ppe', 'PPE', 'Crews see this list and confirm all of it with one tap.']];
 function flhaTab(p) {
   const c = S.flha;
-  const plans = [['sidewalk', 'Sidewalk routes'], ['plow', 'Plow routes'], ['drivelanes', 'Drive lane routes'], ['sanding', 'Sanding routes'], ['day', 'Day crew routes'], ['heavy', 'Heavy Snow Site Checks'], ['checks', 'Site checks']];
+  const plans = [['sidewalk', 'Sidewalk routes'], ['plow', 'Plow routes'], ['drivelanes', 'Plow Drive Lanes Only'], ['sanding', 'Sanding routes'], ['day', 'Day crew routes'], ['heavy', 'Heavy Snow Site Checks'], ['checks', 'Site checks']];
   const svcs = [['plow', 'Quick job: Plow'], ['sidewalk', 'Quick job: Sidewalk'], ['sanding', 'Quick job: Sanding'], ['melt', 'Quick job: Apply ice melt'], ['checks', 'Quick job: Site check']];
   const tsel = (id, val) => `<select id="${id}">${c.tasks.map(t => `<option ${t === val ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select>`;
   const g = c.general || {};
@@ -1293,7 +1293,7 @@ function events(p) {
       ${plans.map(([pl, rs]) => `<details class="dgrp" data-grp="${pl}"><summary><b>${esc(PLANS[pl].label)}</b> ${planSvcText(pl) ? `<span class="svctag">${esc(planSvcText(pl))}</span>` : ''} <span class="small muted">${rs.length} route${rs.length === 1 ? '' : 's'}</span> <span class="tag blue" data-gcount="${pl}" hidden></span></summary>
         <div style="text-align:right"><button class="link" data-all="${pl}" type="button">Select all</button></div><div class="checks">${rs.map(r => `<div class="row" style="gap:6px;align-items:center"><label style="flex:1 1 220px;${busy[r.id] ? 'opacity:.55' : ''}"><input type="checkbox" data-plan="${pl}" value="${r.id}" ${busy[r.id] ? 'disabled' : ''}>
           ${esc(r.label)}${r.crewLabel ? ' · ' + esc(r.crewLabel) : ''} <span class="small muted">· ${routeTime(r)}</span>${busy[r.id] ? ` <span class="small muted">(in ${esc(busy[r.id].name)})</span>` : ''}</label>${busy[r.id] ? '' : routeTimeSel(r.id, null)}</div>`).join('')}</div></details>`).join('')}
-      <p class="small muted">Full plow routes and drive lane routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
+      <p class="small muted">Full plow routes and Plow Drive Lanes Only routes use the same machines, so usually tick one or the other.${hiddenN ? ` ${hiddenN} hidden route${hiddenN > 1 ? 's aren’t' : ' isn’t'} listed; show ${hiddenN > 1 ? 'them' : 'it'} on Routes.` : ''}</p>
       ${Object.values(S.sites).some(x => x.priority) ? `<label class="chk prisw"><input type="checkbox" id="evPri" style="width:auto"> ⭐ <b>Priority sites first</b> <span class="small muted" id="evPriN">· crews get only the ⭐ sites on their route, in the quickest order for just those sites (the saved route isn’t changed). Tap “Send out the rest” on the dashboard when they’re done.</span></label><div id="evPriPick" hidden></div>` : ''}
       <div class="err" id="everr"></div>
       <button class="btn go" id="startEv" type="button">${isTouch ? 'Send out site checks & touch-ups' : 'Start Job'}</button></div>

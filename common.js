@@ -7,7 +7,7 @@ export const baseOf = r => r && (r.base === 'sand' || (!r.base && r.plan === 'sa
 export const perLoadOf = r => r && baseOf(r) === SAND_YARD ? (+r.perLoad || 4) : 0;
 export const PLANS = {
   plow: { label: 'Full plow routes', short: 'Plow' },
-  drivelanes: { label: 'Drive lane only routes', short: 'Drive lanes' },
+  drivelanes: { label: 'Plow Drive Lanes Only', short: 'Drive lanes' },
   sidewalk: { label: 'Sidewalk crews', short: 'Sidewalks' },
   day: { label: 'Day crew', short: 'Day crew' },
   sanding: { label: 'Sanding', short: 'Sanding' },
