@@ -162,12 +162,16 @@ function startWatches() {
     starts: () => S.active.flatMap(ev => evRoutes(ev).filter(r => crewOf(ev, r).includes(myId())).map(r => { const c = callOf(ev, r.id), sites = (r.stops || []).map(x => x.siteId); return c ? { ms: c, label: r.label, sites, route: true } : { any: true, label: (ev.name || 'Snow event') + ' · ' + r.label, sites, route: true }; })) });
 }
 let visitUnsub = null, visitFor = null;
+let signUnsub = null;
 function watchVisits() {
   const want = S.event ? S.event.id : null;
   if (want === visitFor) return;
   if (visitUnsub) { visitUnsub(); visitUnsub = null; }
-  visitFor = want; S.visits = [];
+  if (signUnsub) { signUnsub(); signUnsub = null; }
+  visitFor = want; S.visits = []; S.signon = {};
   if (!want) return;
+  // Who each crew signed on with tonight (crews/{event}__{route}): people signed on together are one crew.
+  signUnsub = backend.watchList('crews', [['eventId', '==', want]], ds => { S.signon = Object.fromEntries(ds.map(d => [d.routeId, d.crew || []])); }, () => {});
   let lastSig = null;
   visitUnsub = backend.watchList('visits', [['eventId', '==', want]], (vs, m) => {
     S.visits = vs; S.visitsMeta = m; netBadge(); if (crewBoardOpen()) crewBoard();
@@ -808,9 +812,12 @@ function showCrew() {
   // My own crew: who was with me last time I signed on, or else the crew of my other route tonight, or else this route's usual crew.
   const lastCrew = lsGet('dr-lastcrew', null), home = S.active.flatMap(ev => evRoutes(ev).filter(x => x.id !== r.id && crewOf(ev, x).includes(me)).flatMap(x => crewOf(ev, x)));
   const mates = lastCrew || (home.length ? home : r.members || []);
-  const otherOn = S.visits.some(v => v.routeId === r.id && v.eventId === S.event.id && v.startBy && v.startBy !== me && !mates.includes(v.startBy));
+  // Someone the office put on this same route crew tonight is one crew with me, not a second crew (so no bottom-up).
+  const sameCrew = id => [crewOf(S.event, r), (S.signon || {})[r.id] || []].some(c => c.includes(me) && c.includes(id));
+  const otherOn = S.visits.some(v => v.routeId === r.id && v.eventId === S.event.id && v.startBy && v.startBy !== me && !mates.includes(v.startBy) && !sameCrew(v.startBy));
   const sent = helpsOf(S.event, r).find(h => (h.crew || []).includes(me));
-  const pre = new Set(helping ? [me] : sent ? sent.crew : otherOn ? [me, ...mates] : [me, ...crewOf(S.event, r)]);
+  const signed = (S.signon || {})[r.id] || [];   // already signed on with me by someone else on this route tonight: same crew, tick them
+  const pre = new Set(helping ? [me] : sent ? sent.crew : signed.includes(me) ? [me, ...signed] : otherOn ? [me, ...mates] : [me, ...crewOf(S.event, r)]);
   const ppl = S.people.filter(p => p.active !== false).sort((a, b) => (pre.has(b.id) - pre.has(a.id)) || a.name.localeCompare(b.name));
   $('#title').textContent = r.label;
   app.innerHTML = `${callBanner(S.event, r.id)}<h2>Who’s with you tonight?</h2><p class="muted small">${helping ? `You’re doing a site on ${esc(r.label)}. Tick anyone who’s with you.` : `${esc(r.label)}. Untick anyone who isn’t here and tick anyone filling in.`}</p>
@@ -913,8 +920,10 @@ function showRoute() {
   const crewsOut = checks && (stops.some(s => crewWork(s.siteId).length) || S.active.some(e => evRoutes(e).some(x => x.plan !== 'checks' && evStops(e, x, S.sites).some(y => !y.skip && stops.some(s => s.siteId === y.siteId)))));
   const ready = s => !checks || !crewsOut || crewDone(s);
   // Two crews on one route: the second works from the bottom of the list up (set when they sign on, or with the button).
-  const buKey = `bu:${S.event.id}:${r.id}`, bottomUp = !checks && !!lsGet(buKey, false);
-  const others = [...new Set(S.visits.filter(v => v.routeId === r.id && fresh(v) && !isMineV(v)).map(v => v.startBy))];
+  // People on the same route crew tonight (the office's crew for this route) aren't "another crew".
+  const myCrewTonight = [crewOf(S.event, r), (S.signon || {})[r.id] || [], lsGet(crewKey(), null) || []].filter(c => c.includes(myId())).flat();
+  const others = [...new Set(S.visits.filter(v => v.routeId === r.id && fresh(v) && !isMineV(v) && !myCrewTonight.includes(v.startBy)).map(v => v.startBy))];
+  const buKey = `bu:${S.event.id}:${r.id}`, bottomUp = !checks && !!lsGet(buKey, false) && (others.length > 0 || helpsOf(S.event, r).some(h => (h.crew || []).includes(myId())));
   const next = (bottomUp ? stops.slice().reverse() : stops).filter(s => !isDone(s) && !(open && open.siteId === s.siteId) && !busyBy[s.siteId] && ready(s)).sort((a, b) => crewsOut ? doneAt(a) - doneAt(b) : 0)[0];
   const readyN = stops.filter(s => ready(s) && !isDone(s)).length, waitN = stops.filter(s => !ready(s) && !isDone(s)).length;
   // Ready to check: in the order the crews finished them, so the checker follows behind.
