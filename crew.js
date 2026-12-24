@@ -385,6 +385,15 @@ function signPad(name) {
     d.showModal();
   });
 }
+// Roof slide cleanup is always offered as an FLHA task (before Other), except on routes that don't do it. The minutes that get
+// billed are still picked in the Roof slide cleanup box on the site.
+const ROOF_TASK = 'Roof Slide Cleanup', NO_ROOF = ['plow', 'sanding', 'drivelanes'];
+function flhaTaskList(cfg, r) {
+  const l = [...(cfg.tasks || [])];
+  if ((r && NO_ROOF.includes(r.plan)) || l.some(t => /roof/i.test(t))) return l;
+  const i = l.findIndex(t => /^other$/i.test(t.trim())); l.splice(i < 0 ? l.length : i, 0, ROOF_TASK);
+  return l;
+}
 // opt (an FLHA that isn't on a route): { crew: [ids], where, onSave(F, sigImgs) }
 function flhaForm(v, opt = null) {
   const cfg = S.flha, r = opt ? null : S.routes.find(x => x.id === v.routeId), site = opt ? { name: opt.where } : S.sites[v.siteId] || {};
@@ -416,7 +425,7 @@ function flhaForm(v, opt = null) {
   const ready = () => flhaOk({ ...F, task: F.tasks.join(' + ') }) && flhaCrew().every(isSigned);
   const why = () => !F.tasks.length ? 'Tap your task(s)' : !F.ppeOk ? 'Confirm PPE' : flhaDup(F.rows) ? `Each ${flhaDup(F.rows)} only once` : !flhaOk({ ...F, task: F.tasks.join(' + ') }) ? 'Fill in everything above' : !flhaCrew().every(isSigned) ? 'Everyone signs' : '';
   const body = () => {
-    const okN = F.rows.filter(flhaRowOk).length, allTasks = [...new Set([...(cfg.tasks || []), ...F.tasks])];
+    const okN = F.rows.filter(flhaRowOk).length, allTasks = [...new Set([...flhaTaskList(cfg, r), ...F.tasks])];
     return `<div class="small muted" style="margin:6px 0 10px"><b>${esc(site.name || '')}</b>${site.jobCode ? ' · Job ' + esc(site.jobCode) : ''} · ${esc(r ? r.label : opt ? 'Not on a route' : '')} · ${esc(new Date().toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}</div>
       <label class="f">What are you doing here? <span class="muted small">(required: tap all that apply)</span></label>
       <div class="chips">${allTasks.map(t => `<button type="button" class="chip ${F.tasks.includes(t) ? 'on' : ''}" data-task="${esc(t)}">${F.tasks.includes(t) ? '✓ ' : ''}${esc(t)}</button>`).join('')}</div>
