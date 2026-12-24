@@ -1052,7 +1052,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
       ${checks ? '' : flhaBlock(mine)}
       ${photosHTML(mine, true)}
       <div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>
-      <div class="melt rsbox" data-rsbox="${esc(mine.id)}">${rsHTML(mine.id)}</div>
+      ${['plow', 'sanding', 'drivelanes'].includes((S.route || {}).plan) ? '' : `<div class="melt rsbox" data-rsbox="${esc(mine.id)}">${rsHTML(mine.id)}</div>`}
       ${sandSite ? `<div class="sandq"><b>🚛 Did this lot need sanding?</b> <span class="small muted">If it did, did you sand it?</span><div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, I sanded it</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, it didn’t need it</button></div></div>` : ''}
       <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full big1" data-complete ${!checks && next && next.siteId !== s.siteId ? `data-andnext="${esc(next.siteId)}"` : ''} ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did this lot need sanding?' : '') || (!checks && next && next.siteId !== s.siteId ? `✓ Done · start ${esc(next.site.name)}` : S.event && S.event.touch ? '✓ Complete site check' : '✓ Complete site')}</button>
       ${!checks && next && next.siteId !== s.siteId && !block && !needSand ? '<button type="button" class="link" data-finonly>Finish without starting the next site (break, fuel, end of shift)</button>' : ''}
@@ -1131,7 +1131,7 @@ function wireStops(stops, vOf, open) {
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
       const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};
       const melt = md.amt != null && md.amt !== '' && +md.amt >= 0 && (md.unit === 'bags' || md.unit === 'bins') ? { amt: +md.amt, unit: md.unit } : null;
-      const rsm = mine ? rsMin(mine.id) : 0;
+      const rsm = mine && !['plow', 'sanding', 'drivelanes'].includes((S.route || {}).plan) ? rsMin(mine.id) : 0;
       save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}), ...(rsm ? { roofslide: { min: rsm } } : {}) }));
       if (mine) { const all = lsGet(MELT, {}) || {}; delete all[mine.id]; lsSet(MELT, all); }
       // Done & start next: the next site's clock starts now, so the drive there counts against it (how the crews work).
