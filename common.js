@@ -704,15 +704,20 @@ const pdfLib = () => pdfLibP || (pdfLibP = new Promise((res, rej) => { if (windo
   s.onload = () => { window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js'; res(window.pdfjsLib); }; s.onerror = () => { pdfLibP = null; rej(new Error('Couldn’t load the PDF viewer. Are you online?')); }; document.head.appendChild(s); }));
 export async function openFile(url, title = 'File') {
   if (!phoneDocs()) return window.open(url, '_blank') || toast('Allow pop-ups to open the file', 'bad');
-  const ov = document.createElement('div'); ov.className = 'docov';
-  ov.innerHTML = `<div class="docbar"><button type="button" data-fx>‹ Back</button><b class="docttl">${esc(title)}</b><a class="docopen" href="${esc(url)}" target="_blank" rel="noopener" download="${esc(title)}">Open / Save</a></div><div class="docwrap fileview"><p style="padding:20px">Opening…</p></div>`;
-  document.body.appendChild(ov); const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
+  // Opened from inside a popup (a contract, a PO): the viewer has to be a dialog too, or it opens hidden behind the popup.
+  const onTop = !!document.querySelector('dialog[open]'), ov = document.createElement(onTop ? 'dialog' : 'div'); ov.className = 'docov' + (onTop ? ' docdlg' : '');
+  ov.innerHTML = `<div class="docbar"><button type="button" data-fx>‹ Back</button><b class="docttl">${esc(title)}</b>${navigator.share ? '<button type="button" data-fs hidden>📤 Share</button>' : ''}<a class="docopen" href="${esc(url)}" target="_blank" rel="noopener" download="${esc(title)}">Open / Save</a></div><div class="docwrap fileview"><p style="padding:20px">Opening…</p></div>`;
+  document.body.appendChild(ov); if (onTop) { ov.showModal(); ov.addEventListener('cancel', e => { e.preventDefault(); ov.querySelector('[data-fx]').click(); }); } const ovf = document.body.style.overflow; document.body.style.overflow = 'hidden';
   let shut = false; const close = () => { if (shut) return; shut = true; ov.remove(); document.body.style.overflow = ovf; window.removeEventListener('popstate', close); };
   try { history.pushState({ fileov: 1 }, ''); window.addEventListener('popstate', close); } catch (e) {}
   ov.querySelector('[data-fx]').onclick = () => { try { history.back(); } catch (e) {} setTimeout(close, 300); };
   const box = ov.querySelector('.fileview');
   try {
     const blob = await (await fetch(url)).blob(), type = blob.type || '';
+    // Share: the file itself goes to Messages, Mail, Save to Files…
+    const sb = ov.querySelector('[data-fs]'); if (sb) { const ext = /pdf/.test(type) ? '.pdf' : /png/.test(type) ? '.png' : /jpe?g/.test(type) ? '.jpg' : '';
+      const fname = String(title || 'File').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'File', f = new File([blob], /\.[a-z0-9]{2,4}$/i.test(fname) ? fname : fname + ext, { type: type || 'application/octet-stream' });
+      if (!navigator.canShare || navigator.canShare({ files: [f] })) { sb.hidden = false; sb.onclick = () => navigator.share({ files: [f], title: fname }).catch(e => { if (!(e && e.name === 'AbortError')) toast('Couldn’t open sharing: ' + errText(e), 'bad'); }); } }
     if (/^image\//.test(type)) { box.innerHTML = `<img src="${esc(url)}" alt="" style="width:100%;display:block">`; return; }
     if (!/pdf/.test(type)) { box.innerHTML = `<p style="padding:20px">This file can’t be shown here. Tap <b>Open / Save</b> above.</p>`; return; }
     const lib = await pdfLib(), pdf = await lib.getDocument({ data: new Uint8Array(await blob.arrayBuffer()) }).promise; box.innerHTML = '';
