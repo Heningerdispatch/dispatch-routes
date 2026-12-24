@@ -1234,7 +1234,7 @@ function visitLine(v, site) {
   if (v.editedBy) fl.push(`<span class="flag green">edited by ${esc(first(v.editedBy))}</span>`);
   if (v.sanded === true) fl.push('<span class="flag green">🚛 sanded</span>'); else if (v.sanded === false) fl.push('<span class="flag">not sanded</span>');
   return `${t12(v.startMs)}–${v.endMs ? t12(v.endMs) : '…'} ${v.endMs ? '· ' + dur(v.endMs - v.startMs) : ''} · ${esc((v.crew || [v.startBy]).map(first).join(', '))}
-    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : v.melt && +v.melt.amt === 0 ? ' · 🧂 no ice melt' : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
+    ${v.weather ? ' · 🌡 ' + esc(wxText(v.weather)) : ''}${meltText(v) ? ' · 🧂 ' + esc(meltText(v)) : v.melt && +v.melt.amt === 0 ? ' · 🧂 no ice melt' : ''}${rsMins(v) ? ` · <b class="flag">🏠 ${esc(rsText(v))}</b>` : ''}${flhaOk(v.flha) ? ' · FLHA ✓' : ''} ${v.startGeo ? `· <a href="${geoLink(v.startGeo)}" target="_blank" rel="noopener">start GPS</a>` : ''} ${v.endGeo ? `<a href="${geoLink(v.endGeo)}" target="_blank" rel="noopener">end GPS</a>` : ''} ${fl.join('')}`;
 }
 function upd(id, data, rid, eid) { backend.update('visits/' + id, data).then(() => { toast('Saved'); if (rid) setTimeout(() => routeDetail(rid, eid), 50); }).catch(e => toast(errText(e), 'bad')); }
 const toLocal = ms => { if (!ms) return ''; const d = new Date(ms - new Date(ms).getTimezoneOffset() * 60000); return d.toISOString().slice(0, 16); };
@@ -2309,7 +2309,8 @@ function ticketHTML(vs) {
       ${vs.map(v => { const ev = evById(v.eventId), r = rFor(routeById(v.routeId), v.siteId), trig = ev && r ? trigOf(ev, r.id) : '';
         return `<tr><td><b>${(ev && ev.touch ? [SVC_LONG.touch] : r ? svcLines(r, v.startMs) : (v.svc ? v.svc.split(' + ') : ['Snow & ice service'])).map(esc).join('<br>')}</b>${r && BILL_NOTE[billOf(r, v.siteId)] ? `<div class="m">${esc(BILL_NOTE[billOf(r, v.siteId)])}</div>` : ''}${trig || (ev && ev.snowCm != null) ? `<div class="m">${[trig ? 'Trigger: ' + esc(trig) : '', ev && ev.snowCm != null ? esc(ev.snowCm + ' cm snowfall') : ''].filter(Boolean).join(' · ')}</div>` : ''}${meltText(v) ? `<div class="m">Ice melt applied: ${esc(meltText(v))}${tkCh(v, 'melt') ? '*' : ''}</div>` : ''}${v.tkNote ? `<div class="m">Note: ${esc(v.tkNote)}</div>` : ''}${flhaOk(v.flha) || v.nfMs ? '<div class="m">Hazard assessment (FLHA) done</div>' : ''}</td>
           <td class="cst">${esc(t12(v.startMs))}${tkCh(v, 'startMs') ? '*' : ''}</td><td>${v.endMs ? esc(day(v.endMs) === day(v.startMs) ? t12(v.endMs) : dayTime(v.endMs)) + (tkCh(v, 'endMs') ? '*' : '') : ''}</td>
-          <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>`; }).join('')}
+          <td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td>${v.weather ? esc(wxText(v.weather)) : ''}</td></tr>${rsMins(v) ? `
+          <tr><td><b>Roof slide cleanup</b><div class="m">Snow that slid off the roof · billed hourly, extra to the contract</div></td><td class="cst"></td><td><b>${esc(rsHrs(rsMins(v)))}</b></td><td>${(v.crew || [v.startBy]).map(id => esc(pname(id))).join('<br>')}</td><td></td></tr>` : ''}`; }).join('')}
     </tbody></table>
     ${vs.some(v => tkCh(v, 'startMs') || tkCh(v, 'endMs') || tkCh(v, 'melt')) ? '<p class="m">* Adjusted by the office.</p>' : ''}
     ${vs.some(v => flhaOk(v.flha)) ? `<div class="flnote">✓ A field level hazard assessment (FLHA) was completed and signed by the crew at ${vs.length > 1 ? 'each visit' : 'this visit'}.</div>
@@ -2515,6 +2516,10 @@ function vFlags(v, site, stop, svcs) {
 }
 const gpsCell = v => !v || !v.startGeo ? '' : { t: v.endGeo ? 'start · end' : 'start', href: geoLink(v.startGeo), csv: `${v.startGeo.lat},${v.startGeo.lon}${v.endGeo ? ' | ' + v.endGeo.lat + ',' + v.endGeo.lon : ''}` };
 const qtrTxt = n => { const w = Math.floor(n + 1e-9), f = Math.round((n - w) * 4); return (w ? String(w) : '') + ['', '¼', '½', '¾'][f] || '0'; };
+// Roof slide cleanup (snow off the roof): minutes the crew logged on a visit, billed hourly on top of the contract.
+const rsMins = v => +((v && v.roofslide && v.roofslide.min) || 0);
+const rsHrs = n => n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ' ' + (n % 60) + ' min' : ''}` : n + ' min';
+const rsText = v => rsMins(v) ? `Roof slide cleanup ${rsHrs(rsMins(v))} (hourly extra)` : '';
 const meltText = v => { const m = v && v.melt; if (!m || m.amt == null || +m.amt === 0) return '';   // 0 = crew said none used: nothing on tickets
   // Ice melt is billed by the kg: the crew's bags (50 lb each) are shown in kg too.
   const kg = b => `${(Math.round(b * meltBagKg() * 10) / 10).toLocaleString('en-CA')} kg`;
@@ -2633,30 +2638,31 @@ async function rpBilling() {
   const ids = [...new Set(mv.filter(v => v.status === 'done').map(v => v.siteId))].filter(id => S.sites[id]);
   const bill = s => s.billTo || s.owner || '(no client)';
   const sites = ids.map(id => S.sites[id]).filter(s => !cl || bill(s).toLowerCase() === cl).sort((x, y) => bill(x).localeCompare(bill(y)) || x.name.localeCompare(y.name));
-  const rows = []; let cur = null, sub = null, grand = 0, ejAll = 0;
+  const rows = []; let cur = null, sub = null, grand = 0, ejAll = 0, rsAll = 0;
   const tot = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0 };
-  const subRow = () => { if (sub) for (const k in tot) tot[k] += sub[k]; if (sub && sub.n > 1) rows.push({ sub: true, c: [{ t: cur + ' total', b: true }, '', '', '', '', sub.plow, '', sub.plowX || '', sub.sidewalk, '', sub.sidewalkX || '', sub.sanding, '', sub.sandingX || '', sub.x || '', sub.ej || '', ''] }); };
+  const subRow = () => { if (sub) for (const k in tot) tot[k] += sub[k]; if (sub && sub.n > 1) rows.push({ sub: true, c: [{ t: cur + ' total', b: true }, '', '', '', '', sub.plow, '', sub.plowX || '', sub.sidewalk, '', sub.sidewalkX || '', sub.sanding, '', sub.sandingX || '', sub.x || '', sub.ej || '', sub.rs ? String(Math.round(sub.rs / 6) / 10) : '', ''] }); };
   for (const s of sites) {
-    if (bill(s) !== cur) { subRow(); cur = bill(s); sub = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0, x: 0, ej: 0, n: 0 }; }
+    if (bill(s) !== cur) { subRow(); cur = bill(s); sub = { plow: 0, sidewalk: 0, sanding: 0, plowX: 0, sidewalkX: 0, sandingX: 0, x: 0, ej: 0, rs: 0, n: 0 }; }
     sub.n++;
     const k = Object.fromEntries(Object.keys(SVC).map(t => [t, svcInfo(s.id, null, t, mv)]));
     const x = t => k[t].max && k[t].count > k[t].max ? k[t].count - k[t].max : 0, tx = x('plow') + x('sidewalk') + x('sanding');
     for (const t of Object.keys(SVC)) { sub[t] += k[t].count; sub[t + 'X'] += x(t); }
     sub.x += tx; grand += tx;
     const ejv = mv.filter(v => v.status === 'done' && v.siteId === s.id && billOf(routeById(v.routeId), v.siteId) === 'extra'), ej = ejv.length;   // quick jobs marked Extra billing
+    const rsv = mv.filter(v => v.status === 'done' && v.siteId === s.id && rsMins(v)), rsm = rsv.reduce((a, v) => a + rsMins(v), 0); rsAll += rsm; sub.rs += rsm;   // roof slide cleanup, hourly
     sub.ej += ej; ejAll += ej;
     const dates = Object.keys(SVC).filter(t => k[t].dates.length).map(t => `${SVC[t]}: ${k[t].dates.map(ms => new Date(ms).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })).join(', ')}`).join(' | ');
-    rows.push({ c: [bill(s), { t: s.name, b: true }, s.jobCode || '', s.owner || '', addrList(s.addresses).join(' / '), k.plow.count, k.plow.max || '', x('plow') ? { t: String(x('plow')), b: true } : '', k.sidewalk.count, k.sidewalk.max || '', x('sidewalk') ? { t: String(x('sidewalk')), b: true } : '', k.sanding.count, k.sanding.max || '', x('sanding') ? { t: String(x('sanding')), b: true } : '', tx ? { t: String(tx), b: true } : '', ej ? { t: String(ej), b: true } : '', dates + (ej ? `${dates ? ' | ' : ''}Extra billing: ${ejv.map(v => `${new Date(v.startMs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${svcLines(routeById(v.routeId)).join(', ')}`).join(', ')}` : '')] });
+    rows.push({ c: [bill(s), { t: s.name, b: true }, s.jobCode || '', s.owner || '', addrList(s.addresses).join(' / '), k.plow.count, k.plow.max || '', x('plow') ? { t: String(x('plow')), b: true } : '', k.sidewalk.count, k.sidewalk.max || '', x('sidewalk') ? { t: String(x('sidewalk')), b: true } : '', k.sanding.count, k.sanding.max || '', x('sanding') ? { t: String(x('sanding')), b: true } : '', tx ? { t: String(tx), b: true } : '', ej ? { t: String(ej), b: true } : '', rsm ? { t: String(Math.round(rsm / 6) / 10), b: true } : '', dates + (rsm ? `${dates ? ' | ' : ''}Roof slide cleanup: ${rsv.map(v => new Date(v.startMs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) + ' ' + rsHrs(rsMins(v))).join(', ')}` : '') + (ej ? `${dates ? ' | ' : ''}Extra billing: ${ejv.map(v => `${new Date(v.startMs).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${svcLines(routeById(v.routeId)).join(', ')}`).join(', ')}` : '')] });
   }
   subRow();
-  if (sites.length > 1) rows.push({ sub: true, c: [{ t: 'All clients total', b: true }, '', '', '', '', tot.plow, '', tot.plowX || '', tot.sidewalk, '', tot.sidewalkX || '', tot.sanding, '', tot.sandingX || '', grand || '', ejAll || '', ''] });
+  if (sites.length > 1) rows.push({ sub: true, c: [{ t: 'All clients total', b: true }, '', '', '', '', tot.plow, '', tot.plowX || '', tot.sidewalk, '', tot.sidewalkX || '', tot.sanding, '', tot.sandingX || '', grand || '', ejAll || '', rsAll ? String(Math.round(rsAll / 6) / 10) : '', ''] });
   const evs = S.events.filter(e => e.startMs >= a && e.startMs < b && !e.checks).sort((x, y) => x.startMs - y.startMs);
   const ids2 = new Set(sites.map(s => s.id));
-  const visits = mv.filter(v => v.status === 'done' && ids2.has(v.siteId) && (kindsOf(rFor(routeById(v.routeId), v.siteId)).length || billOf(routeById(v.routeId), v.siteId) === 'extra')).sort((x, y) => (bill(S.sites[x.siteId]).localeCompare(bill(S.sites[y.siteId]))) || x.siteId.localeCompare(y.siteId) || x.startMs - y.startMs);
+  const visits = mv.filter(v => v.status === 'done' && ids2.has(v.siteId) && (kindsOf(rFor(routeById(v.routeId), v.siteId)).length || billOf(routeById(v.routeId), v.siteId) === 'extra' || rsMins(v))).sort((x, y) => (bill(S.sites[x.siteId]).localeCompare(bill(S.sites[y.siteId]))) || x.siteId.localeCompare(y.siteId) || x.startMs - y.startMs);
   return { visits, title: 'Billing · ' + mName(RP.month) + (RP.client ? ' · ' + RP.client : ''), file: 'Billing ' + RP.month + (RP.client ? ' ' + RP.client : ''),
-    notes: [`${sites.length} sites serviced · ${grand} extra service${grand === 1 ? '' : 's'} over the contract · ${ejAll} extra billing job${ejAll === 1 ? '' : 's'}`, 'Drive lanes then the full plow after them count as one plow service. Day Crew 1D counts as plow, sidewalk and sanding. Blank “incl.” = no limit set on the site.',
+    notes: [`${sites.length} sites serviced · ${grand} extra service${grand === 1 ? '' : 's'} over the contract · ${ejAll} extra billing job${ejAll === 1 ? '' : 's'}${rsAll ? ` · ${Math.round(rsAll / 6) / 10} h roof slide cleanup (hourly extra)` : ''}`, 'Drive lanes then the full plow after them count as one plow service. Day Crew 1D counts as plow, sidewalk and sanding. Blank “incl.” = no limit set on the site.',
       'Events: ' + (evs.map(e => `${day(e.startMs)} ${e.name}${e.snowCm != null ? ` (${e.snowCm} cm)` : ''}`).join(' · ') || 'none')],
-    cols: ['Bill to', 'Site', 'Job code', 'Client', 'Address(es)', 'Plow', 'Plow incl.', 'Plow extra', 'Sidewalk', 'Sidewalk incl.', 'Sidewalk extra', 'Sanding', 'Sanding incl.', 'Sanding extra', 'Extra total', 'Extra billing jobs', 'Service dates'], rows };
+    cols: ['Bill to', 'Site', 'Job code', 'Client', 'Address(es)', 'Plow', 'Plow incl.', 'Plow extra', 'Sidewalk', 'Sidewalk incl.', 'Sidewalk extra', 'Sanding', 'Sanding incl.', 'Sanding extra', 'Extra total', 'Extra billing jobs', 'Roof slide cleanup (hrs)', 'Service dates'], rows };
 }
 async function rpHours() {
   const from = dayMs(RP.from), to = nextDay(RP.to), L = await loadVisits(from - 864e5, to + 864e5);

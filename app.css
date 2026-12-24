@@ -1318,3 +1318,8 @@ tr.flash td { animation: tsflash 2.4s ease-out } @keyframes tsflash { 0%, 40% { 
 .adfold #adOpts, .adfold > p.muted { display: none }
 .adfold #adOptsBtn { display: inline }
 .adfold #adFind { scroll-margin-top: 70px }
+
+/* Roof slide cleanup box on a crew visit (hourly extra) */
+.melt.rsbox { border-color: #8a4b00; background: color-mix(in srgb, #c06a00 6%, var(--panel)) }
+.rsbox .meltrib { background: #8a4b00 } .rsbox .meltrib b { color: #8a4b00 }
+.rsbox .mq button.on { background: color-mix(in srgb, #c06a00 22%, var(--panel)); border-color: #c06a00 }

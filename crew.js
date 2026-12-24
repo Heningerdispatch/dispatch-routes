@@ -494,6 +494,23 @@ function meltHTML(vid) {
     <div class="mstep"><button type="button" data-ms="-0.25" ${amt ? '' : 'disabled'}>− ¼</button><b>${amt ? esc(meltAmt(amt, 'bags')) : 'More than a bag? Tap + ¼'}</b><button type="button" data-ms="0.25">+ ¼</button></div>
     ${amt ? '<button type="button" class="link small" data-mclr>Clear (no ice melt)</button>' : ''}`;
 }
+// Roof slide cleanup: snow that slid off the building's roof onto the sidewalk or lot. Billed hourly on top of the contract,
+// so the crew says roughly how long it took (kept on the phone until Complete, like ice melt).
+const rsMin = vid => +((lsGet(MELT, {}) || {})[vid] || {}).rs || 0;
+function rsHTML(vid) {
+  const m = rsMin(vid), hm = n => n >= 60 ? `${Math.floor(n / 60)} h${n % 60 ? ' ' + (n % 60) + ' min' : ''}` : n + ' min';
+  return `<div class="meltrib"><span>🏠 Roof slide cleanup</span>${m ? `<b>${esc(hm(m))}</b>` : '<em>none</em>'}</div>
+    <div class="small" style="margin-bottom:6px">Snow that slid off the roof onto the sidewalk or lot? It's billed hourly as an extra. Pick about how long it took, and take a photo of it.</div>
+    <div class="mq">${[15, 30, 45, 60].map(v => `<button type="button" data-rv="${v}" class="${m === v ? 'on' : ''}">${v === 60 ? '1 hr' : v + ' min'}</button>`).join('')}</div>
+    <div class="mstep"><button type="button" data-rs="-15" ${m ? '' : 'disabled'}>− 15</button><b>${m ? esc(hm(m)) : 'Longer? Tap + 15'}</b><button type="button" data-rs="15">+ 15</button></div>
+    ${m ? '<button type="button" class="link small" data-rclr>Clear (no roof slide)</button>' : ''}`;
+}
+function wireRs(box) {
+  const vid = box.dataset.rsbox, redraw = () => { box.innerHTML = rsHTML(vid); wireRs(box); };
+  $$('[data-rv]', box).forEach(b => b.onclick = () => { setMelt(vid, { rs: +b.dataset.rv }); redraw(); });
+  $$('[data-rs]', box).forEach(b => b.onclick = () => { setMelt(vid, { rs: Math.max(0, Math.min(600, rsMin(vid) + +b.dataset.rs)) || null }); redraw(); });
+  const c = $('[data-rclr]', box); if (c) c.onclick = () => { setMelt(vid, { rs: null }); redraw(); };
+}
 function wireMelt(box) {
   const vid = box.dataset.meltbox, md = () => meltDraft(vid), redraw = () => { box.innerHTML = meltHTML(vid); wireMelt(box); };
   const cur = () => md().unit === 'bags' && md().amt != null ? +md().amt : 0;
@@ -1035,6 +1052,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
       ${checks ? '' : flhaBlock(mine)}
       ${photosHTML(mine, true)}
       <div class="melt" data-meltbox="${esc(mine.id)}">${meltHTML(mine.id)}</div>
+      <div class="melt rsbox" data-rsbox="${esc(mine.id)}">${rsHTML(mine.id)}</div>
       ${sandSite ? `<div class="sandq"><b>🚛 Did this lot need sanding?</b> <span class="small muted">If it did, did you sand it?</span><div class="seg2" style="margin-top:6px"><button type="button" data-sand="1" aria-pressed="${mine.sanded === true}">Yes, I sanded it</button><button type="button" data-sand="0" aria-pressed="${mine.sanded === false}">No, it didn’t need it</button></div></div>` : ''}
       <div class="acts"><button type="button" class="btn ${block || needSand ? '' : 'go'} full big1" data-complete ${!checks && next && next.siteId !== s.siteId ? `data-andnext="${esc(next.siteId)}"` : ''} ${block || needSand ? 'disabled' : ''}>${block || (needSand ? 'Answer: did this lot need sanding?' : '') || (!checks && next && next.siteId !== s.siteId ? `✓ Done · start ${esc(next.site.name)}` : S.event && S.event.touch ? '✓ Complete site check' : '✓ Complete site')}</button>
       ${!checks && next && next.siteId !== s.siteId && !block && !needSand ? '<button type="button" class="link" data-finonly>Finish without starting the next site (break, fuel, end of shift)</button>' : ''}
@@ -1106,13 +1124,15 @@ function wireStops(stops, vOf, open) {
     if (nf) { const go = () => save(backend.update(path, { nfMs: mine.nfMs ? null : Date.now() })); nf.onclick = go; nf.onkeydown = e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); go(); } }; }
     const cb = li.querySelector('[data-complete]');
     const mb = li.querySelector('[data-meltbox]'); if (mb) wireMelt(mb);
+    const rsb = li.querySelector('[data-rsbox]'); if (rsb) wireRs(rsb);
     li.querySelectorAll('[data-sand]').forEach(b => b.onclick = () => save(backend.update(path, { sanded: b.dataset.sand === '1' })));
     const finish = async andNext => {
       if (mb && (meltDraft(mine.id).amt == null || meltDraft(mine.id).amt === '')) { if (!(await askMelt(mine.id))) return; }
       cb.disabled = true; cb.textContent = 'Saving… getting GPS';
       const endMs = Date.now(), geo = await getGeo(), md = mine ? meltDraft(mine.id) : {};
       const melt = md.amt != null && md.amt !== '' && +md.amt >= 0 && (md.unit === 'bags' || md.unit === 'bins') ? { amt: +md.amt, unit: md.unit } : null;
-      save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}) }));
+      const rsm = mine ? rsMin(mine.id) : 0;
+      save(backend.update(path, { status: 'done', endMs, endSrv: backend.serverTime(), endBy: me, endGeo: geo, crew: S.crew, ...(melt ? { melt } : {}), ...(rsm ? { roofslide: { min: rsm } } : {}) }));
       if (mine) { const all = lsGet(MELT, {}) || {}; delete all[mine.id]; lsSet(MELT, all); }
       // Done & start next: the next site's clock starts now, so the drive there counts against it (how the crews work).
       const nxt = andNext && stops.find(x => x.siteId === andNext);
