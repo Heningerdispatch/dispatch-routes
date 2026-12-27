@@ -55,6 +55,10 @@ const T12F = (() => { try { return new Intl.DateTimeFormat('en-US', { timeZone: 
 export function t12(ms) { if (!ms) return ''; if (T12F) return T12F.format(new Date(ms)).replace(/\u202f|\s/g, ' '); const d = new Date(ms); let h = d.getHours(); const m = d.getMinutes(), ap = h < 12 ? 'AM' : 'PM'; h = h % 12 || 12; return `${h}:${String(m).padStart(2, '0')} ${ap}`; }
 export const day = ms => ms ? new Date(ms).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) : '';
 export const dayTime = ms => ms ? `${day(ms)} ${t12(ms)}` : '';
+// Paused visits (crew left to do another site and came back): time on site leaves out the pauses.
+export const pausedMs = v => (v && v.pauses || []).reduce((a, p) => a + Math.max(0, (p.e || (v.endMs || Date.now())) - (p.s || 0)), 0);
+export const onMs = v => Math.max(0, ((v && v.endMs) || Date.now()) - ((v && v.startMs) || 0) - pausedMs(v));
+export const pauseTxt = v => (v && v.pauses || []).filter(p => p.s).map(p => `${new Date(p.s).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}–${p.e ? new Date(p.e).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '…'}`).join(', ');
 export function dur(ms) { if (ms == null || ms < 0) return ''; const m = Math.round(ms / 60000); if (m < 60) return `${m} min`; const h = Math.floor(m / 60); return `${h} h ${String(m % 60).padStart(2, '0')} min`; }
 export const hrs = (lo, hi) => lo == null ? '' : (hi != null && hi !== lo ? `${lo}–${hi} hrs` : `${lo} hr${lo === 1 ? '' : 's'}`);
 export const randPin = () => String(Math.floor(Math.random() * 1e6)).padStart(6, '0');

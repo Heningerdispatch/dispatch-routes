@@ -3,7 +3,7 @@
 // included or extra, snowfall trigger, limit (per month or season) and extra rate. Plus fuel surcharge, holdback and invoice details.
 // Month-end billing counts each contract's services from HL field tickets and works out the monthly rate, extras and fuel (holdback is a note only: billed at 100%).
 // Imports the "Job Tracker" workbook (Recurring Billing, Service Limits, Client Sites tabs) so nothing is retyped.
-import { $, $$, esc, day, toast, errText, twoTap, slug, docWin, openFile } from './common.js';
+import { $, $$, esc, day, toast, errText, twoTap, slug, docWin, openFile, onMs } from './common.js';
 import { estView, labourRateAvg } from './estimates.js';
 import { custView, startClients } from './clients.js';
 import { dupHints } from './dupcheck.js';
@@ -348,7 +348,7 @@ const jody = () => !!(CX.isJody && CX.isJody());
 // materials = purchase orders marked "for this job" (before GST). Price = the estimate's, or one typed in here.
 async function jobPL(o) {
   let vs = []; try { if (o.disp && o.disp.eid) { const a = (o.disp.at || Date.now()) - 2 * 864e5, b = Date.now() + 864e5; vs = (await CX.loadVisits(a, b)).filter(v => v.eventId === o.disp.eid && (!o.siteId || v.siteId === o.siteId)); } } catch (e) {}
-  const done = vs.filter(v => v.status === 'done' && v.endMs), manHrs = done.reduce((a, v) => a + (v.endMs - v.startMs) / 36e5 * Math.max(1, (v.crew || [v.startBy]).length), 0);
+  const done = vs.filter(v => v.status === 'done' && v.endMs), manHrs = done.reduce((a, v) => a + onMs(v) / 36e5 * Math.max(1, (v.crew || [v.startBy]).length), 0);
   const pos = ((CX.pos && CX.pos()) || []).filter(p => p.work && p.work.id === 'j:' + o.id && !['rejected', 'cancelled'].includes(p.status));
   const loose = ((CX.pos && CX.pos()) || []).filter(p => o.siteId && p.siteId === o.siteId && !p.work && !['rejected', 'cancelled'].includes(p.status)).length;
   const rate = +o.plRate || labourRateAvg(), mat = pos.reduce((a, p) => a + (CX.poCost ? CX.poCost(p) : 0), 0), lab = manHrs * rate, cost = lab + mat;
@@ -379,8 +379,8 @@ async function jobSheet(o) {
   try { if (o.disp && o.disp.eid) { const a = (o.disp.at || Date.now()) - 2 * 864e5, b = Date.now() + 864e5; vs = (await CX.loadVisits(a, b)).filter(v => v.eventId === o.disp.eid && (!o.siteId || v.siteId === o.siteId)).sort((x, y) => x.startMs - y.startMs); } } catch (e) {}
   const st = o.siteId && CX.sites()[o.siteId], addr = o.addr || (st ? siteAddr(st) : ''), pn = id => (CX.pname ? CX.pname(id) : id) || '';
   const tm = ms => new Date(ms).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' }).replace(/\./g, '').toUpperCase();
-  const done = vs.filter(v => v.status === 'done'), mins = done.reduce((a, v) => a + (v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : 0), 0);
-  const manHrs = done.reduce((a, v) => a + (v.endMs ? (v.endMs - v.startMs) / 36e5 * Math.max(1, (v.crew || [v.startBy]).length) : 0), 0);
+  const done = vs.filter(v => v.status === 'done'), mins = done.reduce((a, v) => a + (v.endMs ? Math.round(onMs(v) / 6e4) : 0), 0);
+  const manHrs = done.reduce((a, v) => a + (v.endMs ? onMs(v) / 36e5 * Math.max(1, (v.crew || [v.startBy]).length) : 0), 0);
   const ev = o.disp && o.disp.eid && CX.eventById ? CX.eventById(o.disp.eid) : null;
   const kids = O.list.filter(x => x.parent === o.id), par = o.parent && O.list.find(x => x.id === o.parent);
   const logo = new URL('logo.png', location.href).href, F = (l, v) => v ? `<div class="f"><span>${esc(l)}</span><b>${esc(v)}</b></div>` : '';
@@ -406,7 +406,7 @@ async function jobSheet(o) {
     ${o.notes ? `<p class="note"><span>Notes</span>${esc(o.notes)}</p>` : ''}
     <h2>Crew visits ${vs.length ? `(${done.length} done)` : ''}</h2>
     ${vs.length ? `<table><thead><tr><th>Date</th><th>Start – end</th><th class="n">Min</th><th>Crew</th><th>Ice melt</th><th>Field ticket</th></tr></thead><tbody>
-      ${vs.map(v => `<tr class="${v.status === 'done' ? '' : 'bad'}"><td>${esc(day(v.startMs))}</td><td>${esc(tm(v.startMs))}${v.endMs ? ' – ' + esc(tm(v.endMs)) : ' (not finished)'}</td><td class="n">${v.endMs ? Math.round((v.endMs - v.startMs) / 6e4) : ''}</td>
+      ${vs.map(v => `<tr class="${v.status === 'done' ? '' : 'bad'}"><td>${esc(day(v.startMs))}</td><td>${esc(tm(v.startMs))}${v.endMs ? ' – ' + esc(tm(v.endMs)) : ' (not finished)'}</td><td class="n">${v.endMs ? Math.round(onMs(v) / 6e4) : ''}</td>
         <td>${esc((v.crew || [v.startBy]).map(pn).join(', '))}</td><td>${esc(CX.meltText ? CX.meltText(v) || '' : '')}${v.sanded ? ' · sanded' : ''}</td><td>${v.status === 'done' && CX.ticketNo ? esc(CX.ticketNo(v)) : ''}</td></tr>`).join('')}</tbody></table>
       <div class="tot"><span>On site: <b>${(mins / 60).toFixed(2)} hrs</b></span><span>Crew hours (on site × people): <b>${manHrs.toFixed(2)} hrs</b></span></div>`
       : `<p class="muted">No crew visits recorded in HL for this job${o.disp && o.disp.eid ? '' : ' (it wasn’t sent to a crew through Dispatch)'}. Check the description, notes and any paper tickets.</p>`}
