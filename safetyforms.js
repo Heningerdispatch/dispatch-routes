@@ -441,6 +441,7 @@ function printRec(r, blank = false) {
 }
 // The whole printable page for one form (also saved as a copy for the COR auditor).
 export function recDoc(r, blank = false) {
+  if (r.type === 'meeting' && !blank) return meetingDoc(r);
   const def = FORM(r.type), d = r.data || {}, co = X.company() || {};
   const val = v => v ? esc(v) : blank ? '<span class="line"></span>' : '<span style="color:#9aa">–</span>';
   const fmt = (f, v) => f.t === 'date' ? val(dLong(v)) : f.t === 'time' ? val(t12s(v)) : `<span class="pre">${val(v)}</span>`;
@@ -484,6 +485,62 @@ export function recDoc(r, blank = false) {
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(def.name.toUpperCase())}</h1><div class="sub">${esc([r.title, dLong(recDate(r))].filter(Boolean).join(' · '))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
     ${html}<p class="foot">${by}${by ? '.' : ''}</p></section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+}
+
+// A filled-in safety meeting printed as proper minutes: summary, topics, concerns, action items, and the attendance sign-off with each signature.
+const MCSS = `body{font:11.5px/1.45 system-ui,Segoe UI,Arial;margin:0;color:#14202b}.pg{padding:26px 32px}
+  header{display:flex;gap:16px;align-items:center;border-bottom:3px solid #2f6b3a;padding-bottom:12px;margin-bottom:14px}header img{height:62px}
+  h1{margin:0;font-size:21px;letter-spacing:.5px}.sub{color:#4a5a68;margin-top:2px}.co{margin-left:auto;text-align:right;font-size:11px;color:#4a5a68}.co b{display:block;font-size:14px;color:#14202b}
+  .sum{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid #c9d6cc;border-radius:6px;overflow:hidden;margin-bottom:14px}.sum div{padding:8px 10px;border-right:1px solid #c9d6cc;background:#f5f8f6}.sum div:last-child{border-right:0}
+  .sum span{display:block;font-size:9.5px;text-transform:uppercase;letter-spacing:.6px;color:#5b6b5f;margin-bottom:2px}.sum b{font-size:13px}
+  h2{font-size:12.5px;margin:12px 0 5px;padding:4px 8px;background:#eef3ef;color:#20412a;border-left:4px solid #2f6b3a;text-transform:uppercase;letter-spacing:.4px;break-after:avoid}
+  ol.tp{margin:4px 0 0 18px;padding:0;columns:2;column-gap:28px}ol.tp li{margin:0 0 3px;break-inside:avoid}.pre{white-space:pre-wrap}.none{color:#8a97a3;font-style:italic}
+  table{width:100%;border-collapse:collapse}th{background:#eef3ef;text-align:left;font-weight:700;border-bottom:2px solid #2f6b3a;font-size:10.5px}th,td{padding:5px 7px;border-bottom:1px solid #dde3e8;vertical-align:middle}tr{break-inside:avoid}
+  .att{display:grid;grid-template-columns:1fr 1fr;column-gap:22px}.att .row{display:grid;grid-template-columns:22px 1fr 150px;align-items:center;border-bottom:1px solid #dde3e8;min-height:29px;break-inside:avoid}
+  .att .n{color:#8a97a3}.att .sig img{height:27px;max-width:145px}.att .ns{color:#a2410f;font-size:10.5px}.att small{display:block;color:#8a97a3;font-size:9px}
+  .stat{margin:0 0 6px}.ok{color:#1d6b2f;font-weight:700}.no{color:#a2410f;font-weight:700}.decl{color:#4a5a68;margin:0 0 8px;font-style:italic}
+  .so{display:grid;grid-template-columns:1fr 1fr;gap:30px;margin-top:28px;break-inside:avoid}.so div{border-top:1px solid #14202b;padding-top:4px;font-size:10.5px;color:#4a5a68;min-height:44px;position:relative}.so img{height:40px;position:absolute;bottom:22px;left:0}
+  .foot{margin-top:10px;font-size:9.5px;color:#6b7a87;display:flex;justify-content:space-between;border-top:1px solid #dde3e8;padding-top:6px}
+  .pgw{width:100%;border-collapse:collapse;margin:0}.pgw>thead>tr>td,.pgw>tfoot>tr>td,.pgw>tbody>tr>td{padding:0;border:0}.pgw>tbody>tr{break-inside:auto}.pgw .sp{height:0}
+  @page{margin:0}@media print{.pg{padding:0 14mm}.pgw .sp{height:12mm}}`;
+// Reports: the meetings in a date range (with each person's phone signatures loaded), and printing one or several as minutes.
+export async function meetingsIn(fromYmd, toYmd) {
+  const rs = (await X.backend.list('sforms')).filter(r => r.type === 'meeting' && recDate(r) >= fromYmd && recDate(r) <= toYmd).sort((a, b) => recDate(a).localeCompare(recDate(b)));
+  const sg = await X.backend.list('sfsigs').catch(() => []); for (const g of sg) SF.sigs[g.formId + '_' + g.pid] = g;
+  return rs.map(r => { const att = (r.data || {}).att || [], d = r.data || {};
+    return { r, date: recDate(r), loc: d.loc || '', fac: d.fac ? (pnm(d.fac) || d.fac) : '', att: att.length, signed: att.filter(a => attSigned(r.id, a)).length, topics: (d.agenda || []).map(x => x === 'Other' ? (d.agendaOther || 'Other') : x), acts: (d.actions || []).filter(a => a.item).length }; });
+}
+export function printMeetings(recs) {
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  if (recs.length === 1) { w.document.write(meetingDoc(recs[0])); w.document.close(); return; }
+  // Several: one document, each meeting starting on a new page.
+  const docs = recs.map(r => meetingDoc(r)), body = d => d.slice(d.indexOf('<section class="pg">'), d.indexOf('</section>') + 10);
+  const head = docs[0].slice(0, docs[0].indexOf('<body>') + 6), tail = docs[0].slice(docs[0].indexOf('</section>') + 10);
+  w.document.write(head + docs.map(body).join('<div style="break-after:page"></div>') + tail); w.document.close();
+}
+function meetingDoc(r) {
+  const d = r.data || {}, co = X.company() || {}, att = d.att || [];
+  const topics = (d.agenda || []).map(x => x === 'Other' ? (d.agendaOther || 'Other') : x);
+  const acts = (d.actions || []).filter(a => a.item);
+  const signed = att.filter(a => attSigned(r.id, a)).length;
+  const when = [dLong(recDate(r)), d.time ? t12s(d.time) : ''].filter(Boolean).join(' · ');
+  const sigOf = a => { if (a.sig) return `<span class="sig"><img src="${a.sig}" alt=""></span>`; const ps = phoneSig(r.id, a); return ps ? `<span class="sig"><img src="${ps.sig}" alt=""><small>Signed on phone${ps.at ? ' · ' + esc(dLong(new Date(ps.at).toISOString().slice(0, 10))) : ''}</small></span>` : '<span class="ns">Not signed</span>'; };
+  return `<!doctype html><html><head><meta charset="utf-8"><title>Safety meeting minutes – ${esc(dLong(recDate(r)))}</title><style>${MCSS}</style></head><body><section class="pg">
+    <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>SAFETY MEETING MINUTES</h1><div class="sub">${esc(when)}${d.loc ? ' · ' + esc(d.loc) : ''}</div></div>
+      <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
+    <div class="sum"><div><span>Date &amp; time</span><b>${esc(when || '–')}</b></div><div><span>Location</span><b>${esc(d.loc || '–')}</b></div><div><span>Facilitator</span><b>${esc(d.fac ? (pnm(d.fac) || d.fac) : '–')}</b></div>
+      <div><span>Attendance</span><b>${att.length} attended</b><div style="padding:0;border:0;background:none" class="${signed === att.length && att.length ? 'ok' : 'no'}">${signed} of ${att.length} signed</div></div></div>
+    <h2>Topics covered</h2>${topics.length ? `<ol class="tp">${topics.map(t => `<li>${esc(t)}</li>`).join('')}</ol>` : '<p class="none">No topics recorded.</p>'}
+    <h2>Feedback &amp; safety concerns raised</h2>${d.feedback ? `<div class="pre">${esc(d.feedback)}</div>` : '<p class="none">None raised.</p>'}
+    <h2>Action items</h2>${acts.length ? `<table><thead><tr><th style="width:46%">Action</th><th>Person responsible</th><th>Target date</th><th>Completed</th></tr></thead><tbody>${acts.map(a => `<tr><td>${esc(a.item)}</td><td>${esc(a.who ? (pnm(a.who) || a.who) : '')}</td><td>${esc(a.due ? dLong(a.due) : '')}</td><td>${a.done ? esc(dLong(a.done)) : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="none">No action items.</p>'}
+    ${d.notes ? `<h2>Other notes</h2><div class="pre">${esc(d.notes)}</div>` : ''}
+    <h2>Attendance &amp; sign-off</h2><p class="decl">By signing, each attendee confirms they attended this safety meeting, understood the information, and had the opportunity to ask questions.</p>
+    <p class="stat">${signed === att.length && att.length ? `<span class="ok">✓ All ${att.length} attendees signed</span>` : `<span class="no">${signed} of ${att.length} attendees signed</span>`}</p>
+    ${att.length ? `<div class="att">${att.map((a, i) => `<div class="row"><span class="n">${i + 1}</span><span>${esc(a.name || pnm(a.pid) || '')}</span>${sigOf(a)}</div>`).join('')}</div>` : '<p class="none">No attendees recorded.</p>'}
+    ${(d.sheet || []).length ? `<h2>Paper sign-in sheet</h2><div>${d.sheet.map(x => `<img src="${x}" alt="" style="max-width:100%;max-height:420px;border:1px solid #dde3e8;margin:0 6px 6px 0">`).join('')}</div>` : ''}
+    <div class="so"><div>${d.facSig ? `<img src="${d.facSig}" alt="">` : ''}Facilitator signature · ${esc(d.fac ? (pnm(d.fac) || d.fac) : '')}</div><div>Reviewed by (management) · signature and date</div></div>
+    <div class="foot"><span>${r.byName ? 'Entered by ' + esc(r.byName) + ' · ' : ''}Printed ${esc(dLong(new Date().toISOString().slice(0, 10)))}</span><span>Keep 3 years · COR: safety meetings</span></div>
+  </section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`;
 }
 
 // Safety meetings over the last 12 months: one row per month (red if none was held), attendance by person, open action items.

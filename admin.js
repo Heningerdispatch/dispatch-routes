@@ -31,7 +31,7 @@ registerSW(); appLook('office'); appSwitch(document.getElementById('crewBtn'), '
 import { timeFlags, timeLeaveAll, abHolidays as hols, leaveName, showLeave, periodOf, payAnchor } from './timeclock.js';
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
-import { onbFacts, printSfRec, openSfRec } from './safetyforms.js';
+import { onbFacts, printSfRec, openSfRec, meetingsIn, printMeetings } from './safetyforms.js';
 import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { poBackHTML, wirePoBack, newPOForm } from './purchasing.js';
@@ -2523,7 +2523,8 @@ const RTYPES = [
   ['preuse', 'Pre-use inspections', 'Pre-use inspections by unit or by person, or every inspection that found a defect.', 'Fleet & Shop'],
   ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & Shop'],
   ['po', 'Purchasing', 'Spend by vendor, category, unit, person, job or month, or the full PO list, with what’s waiting for approval or QuickBooks.', 'Purchasing'],
-  ['safety', 'Safety by person', 'Per person: site visits and how many had an FLHA, Nektar FLHAs, pre-use inspections, toolbox meetings and daily logs.', 'Safety']];
+  ['safety', 'Safety by person', 'Per person: site visits and how many had an FLHA, Nektar FLHAs, pre-use inspections, toolbox meetings and daily logs.', 'Safety'],
+  ['mtgmin', 'Safety meeting minutes', 'Every safety meeting in a date range: date, place, facilitator, topics and who signed. Print the minutes (with logo and signatures) for one meeting or all of them.', 'Safety']];
 const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const RP = { type: lsGet('dr-rp-type', 'event'), eventId: null, routeId: '', siteId: '', siteQ: '', from: dateVal(new Date(d0().setDate(1))), to: dateVal(d0()), day: dateVal(d0()), dFrom: dateVal(d0()), dTo: dateVal(d0()), person: '', month: dateVal(d0()).slice(0, 7), client: '', out: null, busy: false };
 const dayMs = v => new Date(v + 'T00:00').getTime();
@@ -3120,7 +3121,15 @@ async function rpAcards() {
     extra: L.length ? `<p class="noprint" style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="acPrint" type="button">🖨 Print ${L.length === 1 ? 'asset card' : L.length + ' asset cards'}</button>${RP.au ? '' : '<button class="btn" id="acNotes" type="button">🖨 Asset list with notes</button>'}</p>` : '',
     cols: ['Unit', 'Category', 'Year / make / model', 'Serial / VIN', 'Plate', 'Status'], rows: L.map(a => ({ c: [{ t: a.unit, b: true }, a.cat || '', assetLabel(a), a.vin || '', a.plate || '', a.status || ''] })) };
 }
-const RUN = { acards: rpAcards, summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
+// Safety meeting minutes: the meetings in the range, each with a Print link; Print the minutes prints them all.
+async function rpMtgMin() {
+  const ms = await meetingsIn(RP.dFrom, RP.dTo); S.mtgRecs = Object.fromEntries(ms.map(m => [m.r.id, m.r]));
+  return { title: `Safety meeting minutes · ${day(new Date(RP.dFrom + 'T12:00').getTime())}${RP.dTo !== RP.dFrom ? ' to ' + day(new Date(RP.dTo + 'T12:00').getTime()) : ''}`, file: `Safety meetings ${RP.dFrom} to ${RP.dTo}`, mtgs: ms.map(m => m.r.id),
+    notes: [ms.length ? `${ms.length} meeting${ms.length === 1 ? '' : 's'} · ${ms.filter(m => m.signed < m.att).length} still waiting on signatures` : 'No safety meetings in this range.'],
+    cols: ['Date', 'Location', 'Facilitator', 'Attended', 'Signed', 'Topics covered', 'Action items', ''],
+    rows: ms.map(m => ({ bad: m.signed < m.att, c: [day(new Date(m.date + 'T12:00').getTime()), m.loc, m.fac, String(m.att), m.signed < m.att ? { t: `${m.signed} of ${m.att}`, b: true } : `All ${m.att}`, m.topics.join('; '), String(m.acts || ''), { t: '🖨 Minutes', mtg: m.r.id, csv: '' }] })) };
+}
+const RUN = { mtgmin: rpMtgMin, acards: rpAcards, summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
   repreq: rpRepreq, minsp: rpMinsp, fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
@@ -3139,6 +3148,7 @@ function rpFilters() {
       <select id="rpSite" style="margin-top:6px"><option value="">All sites</option>${opts.map(s => `<option value="${esc(s.id)}" ${RP.siteId === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select>${range}`;
   }
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
+  if (t === 'mtgmin') return `<p class="small" style="margin:0 0 4px"><b>Pick the dates</b> (or tap This month, This year…), then Run report.</p>` + rangeOf('dFrom', 'dTo');
   if (t === 'flha') return `<p class="small" style="margin:0 0 4px"><b>Pick the dates</b> (or tap Today, Last 7 days, This month…), then Run report.</p>` + rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
   if (t === 'summary') {
@@ -3181,7 +3191,7 @@ function rpFilters() {
   if (t === 'po') return range + `<div class="row" style="margin-top:6px"><label class="grow">Group by<select id="rpPog">${[['vendor', 'Vendor'], ['category', 'Category'], ['unit', 'Unit'], ['person', 'Requested by'], ['job', 'Job / site'], ['month', 'Month'], ['list', 'No grouping: every PO']].map(([k, l]) => `<option value="${k}" ${(RP.pogroup || 'vendor') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   return range;
 }
-const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.solo ? `<button class="link" type="button" data-soloflha="${esc(x.solo)}">${esc(x.t)}</button>` : x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
+const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.mtg ? `<button class="link" type="button" data-mtgp="${esc(x.mtg)}">${esc(x.t)}</button>` : x.solo ? `<button class="link" type="button" data-soloflha="${esc(x.solo)}">${esc(x.t)}</button>` : x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
 function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
   const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
@@ -3228,7 +3238,7 @@ function reports(p, grp) {
   const rgOf = x => grp || rpGrp(x), groups = [...new Set([...rtypes().map(rgOf), ...(grp ? [grp] : RP_ORDER.filter(g => links(g).length))])].sort((a, b) => RP_ORDER.indexOf(a) - RP_ORDER.indexOf(b));
   p.innerHTML = `<div class="card noprint">${groups.map(g => `<div class="rpgroup"><span class="small muted">${esc(g)}</span><div class="row" style="gap:6px">${rtypes().filter(x => rgOf(x) === g).map(([k, l]) => `<button class="btn sm ${RP.type === k ? 'primary' : ''}" type="button" data-rpt="${k}">${l}</button>`).join('')}${links(g).map(([t, l]) => `<button class="btn sm" type="button" data-rpgo="${esc(t)}" title="Opens in its own page">${esc(l)} ↗</button>`).join('')}</div></div>`).join('')}
       <p class="small muted" style="margin:8px 0">${esc(meta[2])}</p>${rpFilters()}
-      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn ${RP.out.flhaPrint ? 'primary' : ''}" id="rtk" type="button">${RP.out.flhaPrint ? '🦺 Print the FLHAs (no field tickets)' : '🧾 Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}</p></div>
+      <p class="row" style="margin-top:10px"><button class="btn go" id="rpGo" type="button">Run report</button>${RP.out && RP.out.cols.length ? '<button class="btn" id="rcsv" type="button">Save for Excel (.csv)</button><button class="btn" id="rprint" type="button">Print</button>' : ''}${RP.out && RP.out.visits && RP.out.visits.length ? `<button class="btn ${RP.out.flhaPrint ? 'primary' : ''}" id="rtk" type="button">${RP.out.flhaPrint ? '🦺 Print the FLHAs (no field tickets)' : '🧾 Field tickets / FLHAs'} (${RP.out.visits.length})</button>` : ''}${RP.out && RP.out.sheets && RP.out.sheets.length ? `<button class="btn" id="rts" type="button">🕒 Timesheets (${RP.out.sheets.length})</button>` : ''}${RP.out && RP.out.mtgs && RP.out.mtgs.length ? `<button class="btn primary" id="rmtg" type="button">🖨 Print the minutes (${RP.out.mtgs.length})</button>` : ''}</p></div>
     <div id="rbody">${RP.busy ? '<p class="muted">Loading…</p>' : rpOutHTML(RP.out)}</div>
     ${!grp || grp === 'Safety' || grp === 'Dispatch & Field Tickets' ? `<div class="card noprint"><h3 style="margin-top:0">📚 Nektar records</h3><p class="small muted" style="margin-top:0">Records brought over from Nektar. Search by date, site or person, then print one or all.</p>
       <div class="row" style="gap:6px;flex-wrap:wrap"><button class="btn" type="button" data-nkr="daily">🧾 Daily logs (print as field tickets)</button><button class="btn" type="button" data-nkr="flha">FLHAs</button><button class="btn" type="button" data-nkr="toolbox">Toolbox meetings</button></div></div>` : ''}`;
@@ -3243,6 +3253,8 @@ function reports(p, grp) {
   if ($('#rtk')) $('#rtk').onclick = () => { if (!RP.out.flhaPrint) return printChooser(RP.out.visits, 'Field tickets · ' + RP.out.title, null); lsSet('dr-tk-mode', 'flha'); openTickets(RP.out.visits, RP.out.title); };
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
+  $$('[data-mtgp]', p).forEach(b => b.onclick = () => { const r = (S.mtgRecs || {})[b.dataset.mtgp]; if (r) printMeetings([r]); });
+  if ($('#rmtg')) $('#rmtg').onclick = () => printMeetings((RP.out.mtgs || []).map(id => (S.mtgRecs || {})[id]).filter(Boolean));
   $$('[data-phbig]', p).forEach(b => b.onclick = () => phBig(...b.dataset.phbig.split('.').map(Number)));
   if ($('#phPrint')) $('#phPrint').onclick = phPrint;
   $$('[data-tk]', p).forEach(b => b.onclick = () => { if (RP.out && RP.out.flhaPrint) lsSet('dr-tk-mode', 'flha'); openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), RP.out && RP.out.flhaPrint ? 'FLHA' : 'Field ticket'); });
