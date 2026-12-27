@@ -156,7 +156,7 @@ export function contractsTab(p) {
   if (C.view === 'oneoff') return oneOffView($('#cvBody', p));
   if (C.view === 'dash') return dashView($('#cvBody', p), p);
   const kinds = C.view === 'other' ? OTHER : MONTHLY, mine = C.list.filter(c => kinds.includes(c.type));
-  const match = (c, q) => (!C.se || seasonOf(c) === C.se) && (!C.type || c.type === C.type || (C.type === 'issues' && issuesOf(c).length)) && (!q || [c.name, c.customer, c.jobCode, c.po, c.notes, ...(c.docs || []).map(x => x.name)].join(' ').toLowerCase().includes(q));
+  const match = (c, q) => (!C.se || seasonOf(c) === C.se) && (!C.type || c.type === C.type || (C.type === 'issues' && issuesOf(c).length)) && (!q || [c.name, c.customer, c.jobCode, c.po, c.notes, c.addr, c.billAddr, ...(c.docs || []).map(x => x.name)].join(' ').toLowerCase().includes(q));
   const rows = mine.filter(c => match(c, C.q.toLowerCase()));
   const iss = mine.filter(c => issuesOf(c).length).length, monthly = mine.reduce((s2, c) => s2 + (+c.monthly || 0), 0);
   const typeOpts = C.view === 'other' ? [['', 'On call & misc'], ['oncall', TYPES.oncall], ['misc', TYPES.misc]] : [['', 'Retainer & all inclusive'], ['retainer', 'Retainer'], ['allin', 'All inclusive']];
@@ -555,11 +555,13 @@ function editOneOff(o, want) {
 const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<span class="muted">—</span>';
 // Compact contract rows: season with its dates in one cell, the terms (trigger, fuel, holdback) together, notes on one line.
 const sd = d => d ? esc(new Date(ymdMs(d)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: '2-digit' })) : '<span class="tag amber" style="margin:0">no date</span>';
+// The contract's own address, or else its first linked HL site's.
+const cAddr = c => String(c.addr || '').trim() || ((c.siteIds || []).map(id => siteAddr(CX.sites()[id])).find(Boolean)) || '';
 function rowsHTML(rows) {
   return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length, se = seasonOf(c);
     const dates = [se === 'year' ? `📅 ${sd(c.start)} – ${sd(c.end)}` : '', hasW(c) ? `❄️ ${sd(c.start)} – ${sd(c.end)}` : '', hasS(c) ? `☀️ ${sd(c.sStart)} – ${sd(c.sEnd)}` : ''].filter(Boolean).join('<br>');
     const terms = [c.trigger ? `Trigger ${esc(c.trigger)}` : '', c.fuel ? `Fuel ${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : '', c.holdback ? `Holdback ${c.holdback}%` : ''].filter(Boolean).join('<br>');
-    return `<tr><td class="ctname"><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}${c.po ? ' · PO ' + esc(c.po) : ''}</div></td>
+    return `<tr><td class="ctname"><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}${c.po ? ' · PO ' + esc(c.po) : ''}</div>${cAddr(c) ? `<div class="small">📍 ${esc(cAddr(c))}</div>` : ''}</td>
     <td class="small" style="white-space:nowrap">${esc(TYPES[c.type] || c.type)}${BILLED[c.billed] && BILLED[c.billed] !== TYPES[c.type] ? `<div class="muted">${esc(BILLED[c.billed])}</div>` : ''}</td>
     <td class="small" style="white-space:nowrap">${dates || esc(SEASONS[se])}</td>
     <td style="text-align:right;white-space:nowrap">${+c.monthly ? money(c.monthly) : ""}</td><td class="small" style="white-space:nowrap">${terms}</td>
@@ -577,6 +579,7 @@ function editContract(c) {
   const inp = (id, l, v, type = 'text', extra = '') => `<div><label class="f" for="${id}">${esc(l)}</label><input id="${id}" type="${type}" value="${esc(v ?? '')}" ${extra}></div>`;
   const d = CX.dialog(isNew ? 'New contract' : c.name, `${issuesOf(c).length && !isNew ? `<div class="banner warn small">Needs: ${esc(issuesOf(c).join(' · '))}</div>` : ''}
     <div class="two">${inp('ceN', 'Contract (customer – site)', c.name)}${inp('ceCu', 'Customer', c.customer)}</div>
+    <div class="two">${inp('ceAd', 'Service address', c.addr, 'text', `placeholder="${esc(((c.siteIds || []).map(id => siteAddr(CX.sites()[id])).find(Boolean)) || 'Street, city')}" autocomplete="off"`)}${inp('ceBa', 'Billing address (if different)', c.billAddr, 'text', 'placeholder="Where invoices go" autocomplete="off"')}</div>
     <div class="two"><div><label class="f" for="ceT">Type</label><select id="ceT">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="ceB">Billed</label><select id="ceB">${Object.entries(BILLED).map(([k, l]) => `<option value="${k}" ${c.billed === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
     <div class="two">${inp('ceMo', 'Monthly rate ($, before GST)', c.monthly, 'number', 'step="0.01" inputmode="decimal"')}${inp('ceTr', 'Snowfall trigger (e.g. 4 cm)', c.trigger)}</div>
@@ -610,7 +613,7 @@ function editContract(c) {
       const name = $('#ceN').value.trim(); if (!name) return toast('Name the contract', 'bad');
       const svc = {}; for (const [k] of SERVICES) { const rate = $(`[data-sr="${k}"]`).value, lim = $(`[data-sl="${k}"]`).value, old = sv(k);
         svc[k] = { inc: $(`[data-si="${k}"]`).checked, trig: $(`[data-st="${k}"]`).value.trim(), limit: lim === '' ? null : +lim, per: $(`[data-sp="${k}"]`).value, rate: rate === '' ? null : +rate, ...(old.text ? { text: old.text } : {}) }; }
-      const fv = $('#ceF').value, data = { name, customer: $('#ceCu').value.trim(), type: $('#ceT').value, billed: $('#ceB').value, season: $('#ceSe').value, sStart: $('#ceSs').value, sEnd: $('#ceSE').value, otherPrices: $('#ceOth').value.trim(), docs: docs,
+      const fv = $('#ceF').value, data = { name, customer: $('#ceCu').value.trim(), addr: $('#ceAd').value.trim(), billAddr: $('#ceBa').value.trim(), type: $('#ceT').value, billed: $('#ceB').value, season: $('#ceSe').value, sStart: $('#ceSs').value, sEnd: $('#ceSE').value, otherPrices: $('#ceOth').value.trim(), docs: docs,
         sSvc: Object.fromEntries(SUMMER.map(([k]) => [k, { inc: $(`[data-ssi="${k}"]`).checked, freq: $(`[data-ssf="${k}"]`).value.trim(), rate: $(`[data-ssr="${k}"]`).value === '' ? null : +$(`[data-ssr="${k}"]`).value, unit: $(`[data-ssu="${k}"]`).value.trim() }])), monthly: $('#ceMo').value === '' ? null : +$('#ceMo').value, trigger: $('#ceTr').value.trim(),
         start: $('#ceS').value, end: $('#ceE').value, svc, fuel: fv ? { thr: +fv, pct: 2.5 } : null, holdback: +$('#ceH').value || 0, po: $('#cePo').value.trim(), terms: $('#ceTe').value.trim(), invStyle: $('#ceI').value, attn: $('#ceA').value.trim(),
         jobCode: $('#ceJ').value.trim(), response: $('#ceR').value.trim(), notes: $('#ceNo').value.trim(), siteIds: $$('[data-site]').filter(x => x.checked).map(x => x.dataset.site) };
