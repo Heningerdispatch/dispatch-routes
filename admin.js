@@ -548,7 +548,8 @@ function routeStats(r, vis, ev) {
   const last = Math.max(0, ...all.map(v => Math.max(v.startMs || 0, v.endMs || 0)));
   const latest = all.slice().sort((a, b) => (b.startMs || 0) - (a.startMs || 0))[0];
   const flags = [];
-  if (open && Date.now() - open.startMs > OPEN_FLAG_MS) flags.push(['red', `Open ${dur(Date.now() - open.startMs)}`]);
+  if (open && !open.pausedAt && onMs(open) > OPEN_FLAG_MS) flags.push(['red', `Open ${dur(onMs(open))}`]);
+  if (open && open.pausedAt) flags.push(['amber', `⏸ Paused since ${t12(open.pausedAt)}`]);
   const short = all.filter(v => v.status === 'done' && onMs(v) < SHORT_MS).length; if (short) flags.push(['amber', `${short} under 5 min`]);
   const nogps = all.filter(v => v.status === 'done' && (!v.startGeo || !v.endGeo)).length; if (nogps) flags.push(['amber', `${nogps} no GPS`]);
   const far = all.filter(v => { const s = S.sites[v.siteId]; const d = metres(s, v.endGeo); return v.status === 'done' && d != null && d > FAR_M; }).length; if (far) flags.push(['amber', `${far} finished far from site`]);
@@ -720,7 +721,7 @@ function dashHits(list) {
 const siteNm = id => (S.sites[id] || {}).name || 'a site';
 // Anyone listed on two open sites at once (two crews on one route, a wrong crew list): flag it on the Live dashboard.
 function dualOpen() { const by = {};
-  for (const e of S.events.filter(x => x.active)) for (const v of visitsOf(e.id)) if (v.status === 'open') for (const id of new Set([v.startBy, ...(v.crew || [])].filter(Boolean))) (by[id] = by[id] || []).push({ ...v, ev: e });
+  for (const e of S.events.filter(x => x.active)) for (const v of visitsOf(e.id)) if (v.status === 'open' && !v.pausedAt) for (const id of new Set([v.startBy, ...(v.crew || [])].filter(Boolean))) (by[id] = by[id] || []).push({ ...v, ev: e });
   return Object.fromEntries(Object.entries(by).filter(([, l]) => l.length > 1)); }
 function dualFix(pid) { const l = dualOpen()[pid] || []; if (!l.length) return toast('That’s already sorted');
   const d = dialog(`${pname(pid)} is on ${l.length} open sites`, `<p class="small muted" style="margin-top:0">One person can’t be on two sites at once. Pick where they really are: they come off the others.</p>
@@ -771,7 +772,8 @@ function routeCard(r, ev) {
   return `<div class="rcard" style="--c:${esc(r.color || '#1d5fa8')}${cl ? ';opacity:.6' : ''}">${cl ? `<div class="small" style="background:#e7ecf0;color:#334;border-radius:6px;padding:4px 8px;margin-bottom:4px">🔒 <b>Route closed</b> ${esc(t12(cl.at))} by ${esc(first(cl.by))}: crews no longer see it. The rest of the event keeps going.</div>` : ''}<div class="row" style="justify-content:space-between"><h3>${esc(r.label)}${mixedBill(r) ? ' <span class="tag amber" title="Some sites on this quick job are billed differently from the job">💲 mixed billing</span>' : ''}</h3><b>${st.done.length}/${st.stops.length}</b></div>
     ${routeSvcText(r) ? `<div class="svcline">${esc(routeSvcText(r))}</div>` : ''}<div class="crew">${crewLine}${mach ? ` <span class="muted">· ${esc(mach)}${ml && ml.length > 1 ? ' (swapped)' : ''}</span>` : ''}</div>
     <div class="prog"><div class="bar"><b style="width:${st.stops.length ? st.done.length / st.stops.length * 100 : 0}%"></b></div></div>
-    ${st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(Date.now() - st.open.startMs)}</div>`
+    ${st.open && st.open.pausedAt ? `<div class="now" style="color:#b45309">⏸ Paused: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} since ${t12(st.open.pausedAt)} · ${dur(onMs(st.open))} on site so far</div>`
+      : st.open ? `<div class="now" style="color:var(--accent)">On site: ${esc(S.sites[st.open.siteId] ? S.sites[st.open.siteId].name : '')} · ${dur(onMs(st.open))}</div>`
       : st.done.length === st.stops.length && st.stops.length ? `<div class="now" style="color:var(--ok)">✓ Route complete</div>`
       : st.all.length ? `<div class="now">Driving / between sites · next: ${esc(st.nextS ? st.nextS.site.name : '')}</div>` : `<div class="now muted">Not started</div>`}
     ${trigOf(ev, r.id) ? `<div class="small">❄ Trigger: <b>${esc(trigOf(ev, r.id))}</b></div>` : ''}${callLine}${pc ? `<div class="small">🏁 Done by about <b>${esc(whenTxt(pc.eta))}</b> <span class="muted">(planned hours left)</span></div>` : ''}
