@@ -76,6 +76,16 @@ backend.onAuth(async user => {
   try { S.ident = await backend.get('uids/' + user.uid); } catch (e) { S.ident = null; }
   if (S.ident && S.ident.role === 'admin' && S.ident.active !== false) return start();
   if (S.ident && S.ident.role === 'auditor') return import('./auditview.js').then(m => m.startAuditor(app, backend, S.ident)).catch(e => { app.innerHTML = `<div class="card"><p>${esc(errText(e))}</p></div>`; });
+  // Signed in with a crew PIN (same phone, same sign-in): say so plainly, with the way to the office login or back to the crew app.
+  if (S.ident && S.ident.active !== false && S.ident.role !== 'admin' && /@crew\./.test(user.email || '')) {
+    const pe = await backend.get('people/' + S.ident.personId).catch(() => null);
+    app.innerHTML = `<div class="card" style="margin-top:20px;max-width:520px"><h2>You’re signed in with your crew PIN</h2>
+      <p>${pe && pe.name ? `<b>${esc(pe.name)}</b>, this` : 'This'} phone is signed in to the crew app with a PIN. HL Office needs your <b>office email and password</b>.</p>
+      ${pe && pe.role === 'admin' ? '<p class="small muted">Once you sign in with your email, tap <b>Crew</b> at the top to use the crew app. You won’t need your PIN on this phone.</p>' : '<p class="small muted">If you should have office access, ask the office to set up an office login for you.</p>'}
+      <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="toOff" type="button">Sign in to the office</button><a class="btn" href="index.html">Back to the crew app</a></p></div>`;
+    $('#toOff').onclick = () => backend.signOut();
+    return;
+  }
   // Signed in, but this login isn't linked to an office admin. Show what an admin needs to link it; the owner's very first setup lives behind a fold.
   app.innerHTML = `<div class="card" style="margin-top:20px"><h2>This login isn’t linked to the office yet</h2>
     <p>You’re signed in as <b>${esc(user.email || '')}</b>, but this login isn’t set up as an office admin.</p>
@@ -120,6 +130,7 @@ function loginView() {
 function start() {
   { const pe = (S.people || []).find(x => x.id === S.ident.personId); $('#who').innerHTML = whoHTML(pe ? pe.name : (S.user && S.user.email) || ''); if (!pe) setTimeout(() => { const q = (S.people || []).find(x => x.id === S.me); if (q) $('#who').innerHTML = whoHTML(q.name); }, 2500); }
   S.me = S.ident.personId; S.tab = 'my'; S.ohome = true; S.ohomeTab = 'my';   // every sign-in opens on the person's own My day
+  backend.get('roster/public').then(r => { if (r && r.v !== 2) rebuildRoster().catch(() => {}); }).catch(() => {});   // older roster: add who has office access
   // Face ID unlock is for phones only: on a computer the office app keeps the normal sign-in.
   if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
@@ -3808,7 +3819,8 @@ function routeForm(r) {
 /* ---------- People & PINs ---------- */
 async function rebuildRoster() {
   const people = (await backend.list('people')).filter(p => p.active !== false && p.pinUid);
-  await backend.set('roster/public', { people: people.map(p => ({ id: p.id, name: p.name, gen: p.gen || 1, pv: p.pinV || 1, len: p.pinLen || 6 })).sort((a, b) => a.name.localeCompare(b.name)) });
+  // off: has office access, so the crew sign-in sends them to their office email login (one login each, then the Crew switch).
+  await backend.set('roster/public', { v: 2, people: people.map(p => ({ id: p.id, name: p.name, gen: p.gen || 1, pv: p.pinV || 1, len: p.pinLen || 6, ...(p.role === 'admin' ? { off: 1 } : {}) })).sort((a, b) => a.name.localeCompare(b.name)) });
 }
 // Admin → an employee's whole file in one place: work details, app access, pay & time, personal and emergency contacts (from onboarding), and their safety record.
 // The Safety module's Employee profiles show only the safety part, so the safety person never sees the rest.

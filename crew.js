@@ -75,11 +75,13 @@ async function showLogin() {
     <div id="lcrew">
       <label class="f" for="who">Your name</label>
       <select id="who"><option value="">Loading names…</option></select>
-      <label class="f" id="pinlbl">Your PIN</label>
+      <div id="offnote" class="banner" style="margin:10px 0" hidden><b>You have an office login.</b> Sign in with your email, then tap <b>Crew</b> at the top to use the crew app.
+        <p style="margin:8px 0 0"><button class="btn primary" type="button" id="toEm">Sign in with my email</button></p><button class="link small" type="button" id="pinAny" style="margin-top:6px">Use my PIN anyway (shared phone)</button></div>
+      <div id="pinarea"><label class="f" id="pinlbl">Your PIN</label>
       <div class="pinbox" id="pinbox"></div>
       <div class="keypad">${[1,2,3,4,5,6,7,8,9].map(n => `<button type="button" data-k="${n}">${n}</button>`).join('')}<button type="button" data-k="c" aria-label="Clear">Clear</button><button type="button" data-k="0">0</button><button type="button" data-k="b" aria-label="Delete">⌫</button></div>
       <div class="err" id="lerr"></div>
-      <button class="btn primary full" id="lgo" type="button">Sign in</button>
+      <button class="btn primary full" id="lgo" type="button">Sign in</button></div>
     </div>
     <div id="loffice" hidden>
       <label class="f" for="em">Email</label><input id="em" type="email" autocomplete="username">
@@ -103,8 +105,13 @@ async function showLogin() {
   const last = lsGet('dr-last-who', '');
   $('#who').innerHTML = roster.length ? '<option value="">Choose your name</option>' + roster.map(p => `<option value="${esc(p.id)}" ${p.id === last ? 'selected' : ''}>${esc(p.name)}</option>`).join('')
     : '<option value="">No names yet: the office adds crew</option>';
-  const setLen = () => { const p = roster.find(x => x.id === $('#who').value); len = p ? (p.len || (p.pv === 2 ? 4 : 6)) : 4; pin = pin.slice(0, len); show(); };
-  $('#who').onchange = setLen; setLen();
+  let pinAny = false;
+  const setLen = () => { const p = roster.find(x => x.id === $('#who').value); len = p ? (p.len || (p.pv === 2 ? 4 : 6)) : 4; pin = pin.slice(0, len); show();
+    // Office people sign in once with their email (then use the Crew switch); a PIN stays possible for a shared phone.
+    const off = !!(p && p.off) && !pinAny; $('#offnote').hidden = !off; $('#pinarea').hidden = off; };
+  $('#toEm').onclick = () => { const b = $('.tabs button[data-t="office"]'); if (b) b.click(); setTimeout(() => { try { $('#em').focus(); } catch (e) {} }, 50); };
+  $('#pinAny').onclick = () => { pinAny = true; setLen(); };
+  $('#who').onchange = () => { pinAny = false; setLen(); }; setLen();
   $('#lgo').onclick = async () => {
     const id = $('#who').value, p = roster.find(x => x.id === id);
     if (!p) return $('#lerr').textContent = 'Choose your name first.';
