@@ -580,6 +580,9 @@ function editContract(c) {
   const d = CX.dialog(isNew ? 'New contract' : c.name, `${issuesOf(c).length && !isNew ? `<div class="banner warn small">Needs: ${esc(issuesOf(c).join(' · '))}</div>` : ''}
     <div class="two">${inp('ceN', 'Contract (customer – site)', c.name)}${inp('ceCu', 'Customer', c.customer)}</div>
     <div class="two">${inp('ceAd', 'Service address', c.addr, 'text', `placeholder="${esc(((c.siteIds || []).map(id => siteAddr(CX.sites()[id])).find(Boolean)) || 'Street, city')}" autocomplete="off"`)}${inp('ceBa', 'Billing address (if different)', c.billAddr, 'text', 'placeholder="Where invoices go" autocomplete="off"')}</div>
+    <div class="cebox" style="border-left:3px solid var(--accent);padding:2px 0 4px 10px;margin:6px 0 10px"><div class="small"><b>🔗 Site in Dispatch &amp; Jobs:</b> <span id="ceLinked"></span></div>
+      <input id="ceLf" type="search" placeholder="🔍 Link to a site (name, address or job code)" autocomplete="off" style="margin-top:4px"><div id="ceLr" style="display:grid;gap:4px;margin:4px 0"></div>
+      <button type="button" class="btn sm" id="ceMkSite">＋ Add the service address as a new site</button> <span class="small muted">so crews can be sent there</span></div>
     <div class="two"><div><label class="f" for="ceT">Type</label><select id="ceT">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="ceB">Billed</label><select id="ceB">${Object.entries(BILLED).map(([k, l]) => `<option value="${k}" ${c.billed === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
     <div class="two">${inp('ceMo', 'Monthly rate ($, before GST)', c.monthly, 'number', 'step="0.01" inputmode="decimal"')}${inp('ceTr', 'Snowfall trigger (e.g. 4 cm)', c.trigger)}</div>
@@ -633,6 +636,29 @@ function editContract(c) {
       try { const up = await putFile(CX.backend, fid, f, pr => { m.textContent = `Uploading ${f.name}… ${Math.round(pr * 100)}%`; }); docs.push({ id: fid, name: f.name || 'contract.pdf', type: f.type || 'application/pdf', size: up.size, parts: up.parts, by: CX.me(), at: Date.now() }); } catch (e) { toast(errText(e), 'bad'); } }
     m.textContent = ''; if (!isNew) await CX.backend.update('contracts/' + c.id, { docs }).catch(e => toast(errText(e), 'bad')); paintDocs(); };
   paintDocs();
+  // 🔗 Link the contract to a site in Dispatch & Jobs (ticks it in “HL sites on this contract”), or add its address as a new site.
+  const lcs = x => String(x || '').toLowerCase(), boxOf = id => $(`[data-site="${CSS.escape(id)}"]`, d);
+  const showLinked = () => { const ids = $$('[data-site]', d).filter(x => x.checked).map(x => x.dataset.site);
+    $('#ceLinked', d).innerHTML = ids.length ? ids.map(id => { const st = CX.sites()[id] || {}; return `<span class="tag" style="margin:2px 4px 2px 0">${esc(st.name || id)}${siteAddr(st) ? ' · ' + esc(siteAddr(st)) : ''} <button type="button" class="link" data-unl="${esc(id)}" aria-label="Unlink ${esc(st.name || id)}">✕</button></span>`; }).join('') : '<span class="muted">none yet</span>';
+    $$('[data-unl]', d).forEach(b => b.onclick = () => { const x = boxOf(b.dataset.unl); if (x) x.checked = false; showLinked(); }); };
+  const linkSite = id => { const x = boxOf(id); if (x) x.checked = true; const st = CX.sites()[id]; if (st && !$('#ceAd', d).value.trim() && siteAddr(st)) $('#ceAd', d).value = siteAddr(st); showLinked(); };
+  $$('[data-site]', d).forEach(x => x.addEventListener('change', showLinked));
+  $('#ceLf', d).oninput = () => { const w = lcs($('#ceLf', d).value).split(/\s+/).filter(Boolean), r = $('#ceLr', d); if (!w.length) { r.innerHTML = ''; return; }
+    const hits = sites.filter(st => w.every(t => lcs([st.name, st.owner, siteAddr(st), st.jobCode].join(' ')).includes(t))).slice(0, 8);
+    r.innerHTML = hits.map(st => `<button type="button" class="btn sm" data-lnk="${esc(st.id)}" style="text-align:left;justify-content:flex-start"><b>${esc(st.name)}</b>&nbsp;<span class="small muted">${esc([st.owner, siteAddr(st), st.jobCode].filter(Boolean).join(' · '))}</span></button>`).join('') || '<div class="small muted">No site matches. Use “Add the service address as a new site”.</div>';
+    $$('[data-lnk]', r).forEach(b => b.onclick = () => { linkSite(b.dataset.lnk); $('#ceLf', d).value = ''; r.innerHTML = ''; toast('Linked: ' + ((CX.sites()[b.dataset.lnk] || {}).name || '')); }); };
+  $('#ceMkSite', d).onclick = async () => { const ad = $('#ceAd', d).value.trim(), nm = $('#ceN', d).value.trim(), cu = $('#ceCu', d).value.trim();
+    if (!ad) return toast('Type the service address first', 'bad'); if (!nm) return toast('Name the contract first (it becomes the site name)', 'bad');
+    const same = sites.find(st => lcs(siteAddr(st)).replace(/\W/g, '') === lcs(ad).replace(/\W/g, '')); if (same) { linkSite(same.id); return toast(`That address is already ${same.name}: linked it`); }
+    let code = $('#ceJ', d).value.trim().toUpperCase(); if (!code || codeSite(code)) code = cu ? nextJobCode(cu) : '';
+    let id = slug(nm) || 'site'; while (CX.sites()[id]) id += '-2';
+    const ns = { name: nm, owner: cu, billTo: '', addresses: [ad], lat: null, lon: null, q: null, pinExact: false, jobCode: code, notes: 'Added from a contract' };
+    try { await CX.backend.set('sites/' + id, ns); } catch (e) { return toast(errText(e), 'bad'); }
+    CX.sites()[id] = { id, ...ns }; sites.push({ id, ...ns });
+    $('#ceSites', d).insertAdjacentHTML('afterbegin', `<label class="chk" style="display:flex" data-sn="${esc((nm + ' ' + code).toLowerCase())}"><input type="checkbox" data-site="${esc(id)}" style="width:auto"> ${esc(nm)} <span class="small muted">${esc(code)}</span></label>`);
+    boxOf(id).addEventListener('change', showLinked); if (code && !$('#ceJ', d).value.trim()) $('#ceJ', d).value = code; linkSite(id);
+    toast(`New site ${nm}${code ? ' · ' + code : ''} added to Dispatch & Jobs → Addresses. Save the contract to keep the link.`); };
+  showLinked();
   $('#ceSq').oninput = () => { const w = $('#ceSq').value.toLowerCase(); $$('[data-sn]').forEach(l => { l.hidden = w && !l.dataset.sn.includes(w); }); };
 }
 
