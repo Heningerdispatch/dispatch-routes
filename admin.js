@@ -1085,7 +1085,7 @@ function routeDetail(rid, eid) {
     const busy = vs.some(v => v.status === 'open' || v.status === 'done');
     const acts = live ? (s.skip
         ? `<button class="link" data-unskip="${esc(s.siteId)}" type="button">${s.skip.to ? 'Undo the move' : 'Undo skip'}</button>`
-        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>`}${vs.some(v => v.status === 'done') && !vs.some(v => v.status === 'open') ? `<button class="link" data-again="${esc(s.siteId)}" type="button" title="Keeps this visit on record and puts the site back on this route, or on another route, as a new stop">↻ Do it again</button>` : ''}`).replace(/ · $/, '') : '';
+        : `${s.site.mapAt ? `<button class="link" data-smv="${esc(s.siteId)}" type="button">🗺 Site map</button> · ` : ''}${busy ? '' : `<button class="link" data-skip="${esc(s.siteId)}" type="button">Skip tonight</button> · <button class="link" data-move="${esc(s.siteId)}" type="button">Move to another route</button>${r.temp && !vs.length ? ` · <button class="link" data-qjrm="${esc(s.siteId)}" type="button">✕ Remove from this job</button>` : ''}`}${vs.some(v => v.status === 'done') && !vs.some(v => v.status === 'open') ? `<button class="link" data-again="${esc(s.siteId)}" type="button" title="Keeps this visit on record and puts the site back on this route, or on another route, as a new stop">↻ Do it again</button>` : ''}`).replace(/ · $/, '') : '';
     const vDone = vs.filter(v => v.status === 'done'), vOpen = vs.some(v => v.status === 'open');
     const stCls = s.skip ? 'rs-skip' : vOpen ? 'rs-on' : vDone.length ? 'rs-done' : 'rs-todo';
     const pill = s.skip ? '' : vOpen ? '<span class="rspill on">● ON SITE NOW</span>' : vDone.length ? `<span class="rspill done">✓ DONE ${t12(Math.max(...vDone.map(v => v.endMs || 0)))}</span>` : '<span class="rspill todo">NOT DONE</span>';
@@ -1111,6 +1111,11 @@ function routeDetail(rid, eid) {
   $$('[data-skip]', d).forEach(b => b.onclick = () => skipForm(rid, eid, b.dataset.skip));
   $$('[data-unskip]', d).forEach(b => b.onclick = () => unskip(rid, eid, b.dataset.unskip));
   $$('[data-move]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.move));
+  // Quick jobs: take a site off the job (only before anyone has started it there; nothing is deleted).
+  $$('[data-qjrm]', d).forEach(b => twoTap(b, 'Tap again to remove it from this job', async () => { const id = b.dataset.qjrm, nm = (S.sites[id] || {}).name || 'site';
+    if ((r.stops || []).length <= 1) return toast('It’s the only site on this job. End the job instead.', 'bad');
+    const mods = modsData(eid, { [rid]: m => { if (m.order) m.order = m.order.filter(x => x !== id); dropAdd(m, id); if (m.skip) delete m.skip[id]; logMod(m, 'remove', id); } }, ev.mods);
+    try { await backend.batch([{ op: 'update', path: 'routes/' + rid, data: { stops: (r.stops || []).filter(x => x.siteId !== id) } }, { op: 'update', path: 'events/' + eid, data: { mods } }]); toast(`${nm} removed from this job`); again(); } catch (e) { toast(errText(e), 'bad'); } }));
   $$('[data-again]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.again, true));
   $$('[data-scall]', d).forEach(b => b.onclick = () => callForm(b.dataset.scall, again));
   $$('[data-callok]', d).forEach(b => b.onclick = () => resolveCall(b.dataset.callok, again));
@@ -1175,7 +1180,7 @@ function skipForm(rid, eid, siteId) {
   dialog(`Skip ${s.name} tonight`, `<label class="f" for="skW">Why</label><select id="skW"><option>Site closed</option><option>Client cancelled</option><option>Not needed: not enough snow</option><option>Blocked / can’t get in</option><option value="">Other (type below)</option></select>
     <input id="skT" placeholder="Details (optional)" style="margin-top:6px">
     ${others.length ? `<label class="f">It’s on ${others.length === 1 ? 'another route' : others.length + ' other routes'} that ${others.length === 1 ? 'is' : 'are'} out now. Skip it there too?</label>
-      <div class="checks"><label class="chk"><input type="checkbox" checked disabled> ${esc((S.routes.find(x => x.id === rid) || {}).label || 'This route')} <span class="small muted">(this one)</span></label>${others.map(({ e, r }, i) => `<label class="chk"><input type="checkbox" data-sko="${i}" checked> ${esc(r.label)} <span class="small muted">· ${esc(e.name || 'Dispatch')}</span></label>`).join('')}</div>
+      <div class="checks"><label class="chk"><input type="checkbox" checked disabled> ${esc((S.routes.find(x => x.id === rid) || {}).label || 'This route')} <span class="small muted">(this one)</span></label>${others.map(({ e, r }, i) => `<label class="chk"><input type="checkbox" data-sko="${i}" ${r.temp ? '' : 'checked'}> ${esc(r.label)} <span class="small muted">· ${esc(e.name || 'Dispatch')}</span></label>`).join('')}</div>
       <p class="small" style="margin:4px 0"><button class="link small" type="button" id="skAll">All routes</button> · <button class="link small" type="button" id="skOne">Only this route</button></p>` : ''}
     <p class="small muted">The crew sees it greyed out with the reason and it drops out of their count. The report shows it as skipped, not missed. The route itself doesn’t change.</p>`,
     [{ label: 'Cancel', run: again }, { label: 'Skip it', cls: 'primary', run: async () => {
@@ -1595,10 +1600,19 @@ function wireQuickJob(p) {
     if (!QJ.sites.length) { $('#qjErr').textContent = 'Add at least one site.'; return; }
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
-    try {
-      await sendQuickJob((!QJ.auto && QJ.name.trim()) || qjAuto(), QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill);
+    const nm = (!QJ.auto && QJ.name.trim()) || qjAuto(), args = [nm, QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill];
+    const go = async off => { try {
+      await sendQuickJob(...args);
+      if (off) for (const [id, ds] of off) await offThere(id, ds, 'Moved to ' + nm);
       QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
-    } catch (e) { toast(errText(e), 'bad'); }
+    } catch (e) { toast(errText(e), 'bad'); } };
+    // ⚠️ Already allocated: these sites are already out tonight with the same work.
+    const dups = args[1].map(id => [id, dupOn(id, args[4])]).filter(([, ds]) => ds.length);
+    if (!dups.length) return go(null);
+    dialog('⚠️ Already allocated', `<p>${dups.length === 1 ? 'This site is' : 'These sites are'} already out tonight with the same work, not done yet:</p>
+      <ul>${dups.map(([id, ds]) => `<li><b>${esc((S.sites[id] || {}).name || id)}</b> on ${ds.map(x => esc(dupLabel(x))).join(', ')}</li>`).join('')}</ul>
+      <p class="small muted">Take ${dups.length === 1 ? 'it' : 'them'} off there, so the crews don’t both go? It shows there as skipped: “Moved to ${esc(nm)}”.</p>`,
+      [{ label: 'Cancel' }, { label: 'Send, keep both', run: dd => { dd.close(); go(null); } }, { label: 'Send and take off there', cls: 'primary', run: dd => { dd.close(); go(dups); } }]);
   });
 }
 // Planned hours: copy from the site's regular route if it has one.
@@ -1735,7 +1749,7 @@ async function siteHistory(siteId, back) {
   const rlab = id => (S.routes.find(r => r.id === id) || {}).label || id, who = id => id ? pname(id) : 'someone', when = ms => ms ? `${jobDay(ms)} ${t12(ms)}` : '';
   const LOGT = { skip: x => `⏭ Skipped by ${who(x.by)}${x.why ? ': ' + x.why : ''}`, unskip: x => `↩ Skip undone by ${who(x.by)} (back on the route)`, unmove: x => `↩ Move undone by ${who(x.by)} (back on this route)`,
     takenback: x => `↩ Taken back off this route by ${who(x.by)} (back on ${rlab(x.from)})`, moveout: x => `➡ Moved to ${rlab(x.to)} by ${who(x.by)}`, movein: x => `⬅ Moved here from ${rlab(x.from)} by ${who(x.by)}`,
-    again: x => `↻ Sent to do again by ${who(x.by)}`, close: x => `🔒 Route closed by ${who(x.by)}`, reopen: x => `🔓 Route reopened by ${who(x.by)}`,
+    again: x => `↻ Sent to do again by ${who(x.by)}`, remove: x => `✕ Removed from this job by ${who(x.by)}`, close: x => `🔒 Route closed by ${who(x.by)}`, reopen: x => `🔓 Route reopened by ${who(x.by)}`,
     pick: x => (x.off || []).includes(siteId) ? `✂ Taken off this run by ${who(x.by)} (Pick sites & order)` : (x.on || []).includes(siteId) ? `✎ Run re-ordered by ${who(x.by)} (site kept on, stop ${(x.on || []).indexOf(siteId) + 1})` : '',
     picknormal: x => (x.back || []).includes(siteId) ? `↩ Back to the normal route by ${who(x.by)} (site back on)` : '' };
   const rows = [];
@@ -3734,6 +3748,25 @@ function qjWorkForm(rid, eid) {
       catch (e) { toast(errText(e), 'bad'); } } }]);
   $$('[data-sw]', d).forEach(sel => sel.onchange = () => { d.querySelector(`[data-swbox="${sel.dataset.sw}"]`).style.display = sel.value === 'own' ? '' : 'none'; });
 }
+// Is this site already out tonight on another route or quick job with the same work (and not done there yet)?
+const PLAN_WORK = { plow: ['plow', 'drivelanes'], drivelanes: ['plow', 'drivelanes'], sidewalk: ['sidewalk'], day: ['plow', 'drivelanes', 'sidewalk'], sanding: ['sanding'], checks: ['checks'], heavy: ['checks'], touch: ['checks'] };
+const workAt = (r, siteId) => { if (r.plan !== 'quick') return PLAN_WORK[r.plan] || []; const st = (r.stops || []).find(x => x.siteId === siteId); const k = st && st.svcs && st.svcs.length ? st.svcs : qjSvcs(r); return k.flatMap(x => x === 'plow' || x === 'drivelanes' ? ['plow', 'drivelanes'] : [x]); };
+function dupOn(siteId, work, not = {}) {
+  const want = new Set(work.flatMap(x => x === 'plow' || x === 'drivelanes' ? ['plow', 'drivelanes'] : [x]));
+  return running().flatMap(e => evRoutes(e).filter(r => !(e.id === not.eid && r.id === not.rid) && !(e.closedR && e.closedR[r.id]))
+    .filter(r => evStops(e, r, S.sites).some(x => x.siteId === siteId && !x.skip) && !visitsOf(e.id).some(v => v.routeId === r.id && v.siteId === siteId && v.status === 'done'))
+    .filter(r => !want.size || workAt(r, siteId).some(k => want.has(k))).map(r => ({ e, r })));
+}
+const dupLabel = ({ e, r }) => `${r.label}${r.plan !== 'quick' && PLANS[r.plan] ? ' (' + PLANS[r.plan].short + ')' : ''}${e.quick || r.temp ? '' : ' · ' + (e.name || 'snow event')}`;
+// Take the site off those routes for tonight (a skip that says where it went), with the audit log entry.
+async function offThere(siteId, dups, why) {
+  for (const { e, r } of dups) {
+    const fresh = await backend.get('events/' + e.id); const mods = JSON.parse(JSON.stringify((fresh && fresh.mods) || {})); const m = mods[r.id] = mods[r.id] || {};
+    if ((r.stops || []).some(x => x.siteId === siteId)) { m.skip = m.skip || {}; m.skip[siteId] = { why, by: S.me, at: Date.now() }; } else dropAdd(m, siteId);
+    logMod(m, 'skip', siteId, { why });
+    await backend.update('events/' + e.id, { mods });
+  }
+}
 function addForm(r, after, ev) {
   const tonight = !!(ev && !r.temp && ev.active === true);
   const used = new Set((tonight ? evStops(ev, r, S.sites).filter(x => !x.skip) : (r.stops || [])).map(s => s.siteId));
@@ -3742,6 +3775,7 @@ function addForm(r, after, ev) {
     ${tonight ? `<label class="f">Add it</label><div class="checks"><label><input type="radio" name="aWhen" value="ev" checked> For this event only <span class="small muted">(the route stays as it is)</span></label><label><input type="radio" name="aWhen" value="route"> To the route for good</label></div>` : ''}
     ${r.plan === 'quick' ? `<label class="f" for="aBill">Billing for this site</label><select id="aBill"><option value="">Same as the job (${esc((QJ_BILL.find(x => x[0] === r.bill) || ['', 'not set'])[1].split(/:\s*|\s+-\s+/)[0])})</option>${QJ_BILL.filter(x => x[0] !== r.bill).map(([k, l]) => `<option value="${k}">${esc(l.split(/:\s*|\s+-\s+/)[0])}</option>`).join('')}</select><p class="small muted" style="margin:2px 0 0">Its field ticket and the monthly service counts use this billing.</p>
       <label class="f">Work at this site <span class="small muted">(the job is: ${esc(svcNames(qjSvcs(r)) || 'not set')})</span></label><div class="chips" id="aSvc">${QJ_TASKS.map(([k, l]) => `<label class="chk" style="display:inline-flex;margin:2px 10px 2px 0"><input type="checkbox" data-asv="${k}" ${qjSvcs(r).includes(k) ? 'checked' : ''}> ${esc(l)}</label>`).join('')}</div><p class="small muted" style="margin:2px 0 0">Leave it as the job if it’s the same work. Change it if this site gets something different (e.g. sanding only).</p>` : ''}
+    <div id="aDup"></div>
     <label class="f">Put it at stop number</label><input id="aPos" inputmode="numeric" value="${(tonight ? evStops(ev, r, S.sites).length : (r.stops || []).length) + 1}">
     <div id="aNew">${siteFields(null, null)}</div><div id="aOld" hidden><div class="two"><div><label class="f">Planned hrs</label><input id="oLo" inputmode="decimal"></div><div><label class="f">Up to hrs</label><input id="oHi" inputmode="decimal"></div></div></div>`,
     [{ label: 'Cancel' }, { label: 'Add', cls: 'primary', run: async d => {
@@ -3763,9 +3797,19 @@ function addForm(r, after, ev) {
         const mods = modsData(ev.id, { [r.id]: m => { if (cur && cur.skip) dropSkip(m, add.siteId); else { dropAdd(m, add.siteId); m.add = [...(m.add || []), { ...add, pos, by: S.me, at: Date.now() }]; } } }, ev.mods);
         ops.push({ op: 'update', path: 'events/' + ev.id, data: { mods } });
       } else ops.push({ op: 'update', path: 'routes/' + r.id, data: { stops: ns } });
-      try { await backend.batch(ops); d.close(); toast(evOnly || r.temp || ev ? 'Site added: the crew sees it right away' : 'Site added'); if (after) setTimeout(after, 50); } catch (e) { toast(errText(e), 'bad'); }
+      const dups = curDups(), off = dups.length && ($('input[name=aDupW]:checked') || {}).value === 'off', added = $('#aPick').value;
+      try { await backend.batch(ops); if (off) await offThere(added, dups, 'Moved to ' + r.label); d.close();
+        toast(off ? `Site added, and taken off ${dups.length === 1 ? dupLabel(dups[0]) : dups.length + ' other routes'} for tonight` : evOnly || r.temp || ev ? 'Site added: the crew sees it right away' : 'Site added'); if (after) setTimeout(after, 50); } catch (e) { toast(errText(e), 'bad'); }
     } }]);
-  $('#aPick').onchange = () => { const n = $('#aPick').value === '__new'; $('#aNew').hidden = !n; $('#aOld').hidden = n; };
+  // ⚠️ Already allocated: the same site with the same work is out on another route or quick job right now.
+  const curDups = () => { const id = $('#aPick').value; if (!id || id === '__new' || !(ev && ev.active === true) && !r.temp) return [];
+    const work = r.plan === 'quick' ? ($('#aSvc') ? $$('[data-asv]').filter(c => c.checked).map(c => c.dataset.asv) : qjSvcs(r)) : PLAN_WORK[r.plan] || [];
+    return dupOn(id, work, { eid: ev && ev.id, rid: r.id }); };
+  const showDup = () => { const dups = curDups(), nm = (S.sites[$('#aPick').value] || {}).name || 'This site';
+    $('#aDup').innerHTML = dups.length ? `<div class="banner warn" style="margin:10px 0"><b>⚠️ Already allocated.</b> ${esc(nm)} is already out tonight on ${dups.map(x => '<b>' + esc(dupLabel(x)) + '</b>').join(', ')}, with the same work, not done yet.
+      <div class="checks" style="margin-top:6px"><label><input type="radio" name="aDupW" value="off" checked> Take it off there <span class="small muted">(skipped there: “Moved to ${esc(r.label)}”)</span></label><label><input type="radio" name="aDupW" value="both"> Keep it on both</label></div></div>` : ''; };
+  d.addEventListener('change', e => { if (e.target && (e.target.id === 'aPick' || e.target.dataset.asv !== undefined)) showDup(); });
+  $('#aPick').onchange = () => { const n = $('#aPick').value === '__new'; $('#aNew').hidden = !n; $('#aOld').hidden = n; showDup(); };
   wirePinTools(d);
   $('#aFind').oninput = () => {
     const w = $('#aFind').value.toLowerCase().split(/\s+/).filter(Boolean); let firstHit = null;
