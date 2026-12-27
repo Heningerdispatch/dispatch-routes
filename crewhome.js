@@ -41,6 +41,7 @@ export function showHome(el) {
       tile('route', '🗺️', 'My Route', r.running ? 'Sites, FLHAs, field tickets' : 'No snow event running', r.running ? 'hot' : ''),
       c.tk ? tile('tk', '🧾', 'Field ticket', 'Record work off your route') : '',
       tile('where', '👥', 'Where’s everyone', r.running ? 'Every route, live' : 'No snow event running', r.running ? '' : ''),
+      c.peek && r.running ? tile('peek', '👀', 'Crew view', 'See any route as the crew sees it') : '',
       tile('addr', '📍', 'Address Book', 'Find a site, open the map')])}
     ${group('Equipment', [
       c.gift ? tile('gift', '🎁', 'Christmas gift run', c.gift > 1 ? `${c.gift} routes · tap to pick yours` : 'Your delivery route', 'hot') : '',

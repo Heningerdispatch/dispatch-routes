@@ -5,6 +5,9 @@ installBusyGuard(backend); installSpell(); installCamFix();
 import { busyWrap , svcText } from './common.js';
 import { svcKinds, doneElsewhere, DUP_H, isPriSite, onMs } from './common.js';
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
+// 👀 Crew view (office only): look at a crew's route exactly as their phone shows it. Nothing can be saved while looking.
+let peek = null;   // { eventId, routeId, as: personId }
+for (const k of ['set', 'update', 'batch', 'del']) { const o = backend[k]; if (typeof o === 'function') backend[k] = function (...a) { if (peek) return Promise.reject(new Error('View only: you’re looking at a crew’s route. Tap Exit first.')); return o.apply(this, a); }; }
 import {
   $, $$, esc, t12, dur, hrs, addrList, mapLink, legs, getGeo, twoTap, toast, errText, lsGet, lsSet,
   crewEmail, pinPassword, visitIndex, registerSW, appLook, appSwitch, whoHTML, PLANS, YARD, baseOf, driveLink, PHOTO_SLOTS, PHOTO_MIN, shrinkPhoto, flhaCfg, flhaOk, flhaRowOk, flhaControlsFor, flhaDup, flhaRate, flhaTask, flhaTasks, flhaRating, FLHA_MIN, dayTime, drawRouteMap, getWeather, wxText, evStops, machineOf, mapViewer, loadSiteMaps, siteInEffect
@@ -157,7 +160,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN, tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, daily: myDailyTasks(), gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
+    can: () => ({ ...CAN, peek: !!(S.ident && S.ident.role === 'admin'), tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, daily: myDailyTasks(), gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
   // My workflow on Home for the Shop Foreman and the Safety Officer (the office sets the lists; Open goes to the crew app screen).
   const WFGO = { wo: 'wo', minsp: 'minsp', po: 'po', msgs: 'msgs', sdash: 'docs', sforms: 'docs', flha: 'docs' };
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
@@ -619,7 +622,7 @@ function netBadge() {
   n.querySelector('span').textContent = !navigator.onLine ? 'No signal – saving on phone' : pend ? 'Sending…' : 'Online';
 }
 
-const myId = () => S.ident && S.ident.personId;
+const myId = () => (peek && peek.as) || (S.ident && S.ident.personId);
 const personName = id => (S.people.find(p => p.id === id) || {}).name || 'Someone';
 // Office's crew for this event (falls back to the route's usual crew) and the crew start time the office set.
 // Office "Send to help": a crew sent over to another route keeps its own people and works it from the bottom up (ev.mods[route].help).
@@ -692,7 +695,30 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
 const CAN = { po: false, shop: false, eq: false, sf: false };
 function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(e => e.id === pick.eventId), r = ev ? evRoutes(ev).find(x => x.id === pick.routeId) : null; return { running: !!S.active.length, picked: !!r, label: r ? r.label : '' }; }
+function peekBar() {
+  const r = S.route; if (!r) return;
+  app.insertAdjacentHTML('afterbegin', `<div class="banner warn peekbar" style="position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0">
+    <div>👀 <b>Crew view: ${esc(r.label)}</b><div class="small">What ${peek.as ? esc(personName(peek.as)) + '’s' : 'the crew’s'} phone shows. View only: nothing can be changed here.</div></div><button class="btn sm primary" type="button" id="peekX">Exit</button></div>`);
+  // Everything that would change something is switched off; maps, directions and site maps still open.
+  $$('#app button, #app input, #app select, #app textarea').forEach(b => { if (!b.closest('.peekbar') && !b.matches('[data-smv], .mapbox *')) b.disabled = true; });
+  $$('#app [data-tick]').forEach(x => { x.removeAttribute('data-tick'); x.style.pointerEvents = 'none'; });
+  $('#peekX').onclick = () => { peek = null; view = 'home'; window.scrollTo(0, 0); render(); };
+}
+function peekPick() {
+  if (!S.active.length) return toast('No snow event running right now');
+  const lead = (ev, r) => ((S.signon || {})[r.id] || [])[0] || crewOf(ev, r)[0] || null;
+  let d = document.getElementById('pkDlg'); if (!d) { d = document.createElement('dialog'); d.id = 'pkDlg'; d.className = 'cbdlg'; document.body.appendChild(d); }
+  d.innerHTML = `<div class="dh">👀 Crew view</div><div class="db"><p class="small muted" style="margin-top:0">Pick a route to see it exactly as the crew’s phone shows it. View only.</p>
+    ${S.active.map(ev => `<h3 style="margin:10px 0 4px">${esc(ev.name || 'Snow event')}</h3><div class="pick">${evRoutes(ev).map(r => { const c = ((S.signon || {})[r.id] || []).length ? S.signon[r.id] : crewOf(ev, r);
+      return `<button type="button" data-pk="${esc(ev.id)}|${esc(r.id)}" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}</b><small>${c.length ? esc(c.map(id => personName(id).split(' ')[0]).join(', ')) : 'No crew yet'}</small></button>`; }).join('')}</div>`).join('')}</div>
+    <div class="df"><button class="btn" type="button" id="pkClose">Close</button></div>`;
+  d.querySelector('#pkClose').onclick = () => d.close();
+  d.querySelectorAll('[data-pk]').forEach(b => b.onclick = () => { const [eid, rid] = b.dataset.pk.split('|'), ev = S.active.find(e => e.id === eid), r = ev && evRoutes(ev).find(x => x.id === rid);
+    d.close(); closeHomePanel(); peek = { eventId: eid, routeId: rid, as: r ? lead(ev, r) : null }; view = 'route'; window.scrollTo(0, 0); render(); });
+  if (!d.open) d.showModal();
+}
 function homeAct(k) {
+  if (k === 'peek') return peekPick();
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
   if (k.startsWith('dt:')) return crewTask(k.slice(3));
@@ -735,6 +761,11 @@ function render() {
     $('#out').onclick = () => backend.signOut(); return;
   }
   clearInterval(tick); tick = null;
+  if (peek) { const ev = S.active.find(e => e.id === peek.eventId), r = ev && evRoutes(ev).find(x => x.id === peek.routeId);
+    if (!r) { peek = null; toast('That route isn’t out any more'); view = 'home'; return render(); }
+    S.event = ev; S.route = r; watchVisits(); S.crew = ((S.signon || {})[r.id] || []).length ? S.signon[r.id] : crewOf(ev, r).length ? crewOf(ev, r) : [peek.as].filter(Boolean);
+    $('#homeBtn').hidden = true; const fab = $('#chFab'); if (fab) fab.hidden = true;
+    showRoute(); peekBar(); return; }
   setTimeout(helpNotice, 0);
   if (view === null) view = routeInfo().picked ? 'route' : 'home';   // a route already under way opens straight to it
   $('#homeBtn').hidden = !S.user || view === 'home';
