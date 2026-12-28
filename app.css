@@ -1328,3 +1328,9 @@ tr.flash td { animation: tsflash 2.4s ease-out } @keyframes tsflash { 0%, 40% { 
 .melt.rsbox { border-color: #8a4b00; background: color-mix(in srgb, #c06a00 6%, var(--panel)) }
 .rsbox .meltrib { background: #8a4b00 } .rsbox .meltrib b { color: #8a4b00 }
 .rsbox .mq button.on { background: color-mix(in srgb, #c06a00 22%, var(--panel)); border-color: #c06a00 }
+
+/* Receive into stock: invoice lines (labels on every box; stacks on a phone) */
+.irrow { display: grid; grid-template-columns: 1.1fr 2fr 70px 70px 96px 34px; grid-template-areas: "n n n n n n" "p d b s e x"; gap: 6px; align-items: end; margin-top: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--line) }
+.irrow label { display: flex; flex-direction: column; gap: 2px; margin: 0; font-size: 12px; color: var(--muted) } .irrow input { width: 100% }
+.irrow .irn { grid-area: n; font-size: 12px; font-weight: 700 } .irp { grid-area: p } .ird { grid-area: d } .irb { grid-area: b } .irs { grid-area: s } .ire { grid-area: e } .irx { grid-area: x; height: 38px }
+@media (max-width: 640px) { .irrow { grid-template-columns: 1fr 1fr 1.2fr 44px; grid-template-areas: "n n n n" "p p p p" "d d d d" "b s e x" } }
