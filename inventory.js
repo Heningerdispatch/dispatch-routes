@@ -27,6 +27,8 @@ export const findByCode = code => { const r = readScan(code); if (r.inv) return 
   const c = String(code || '').trim().toUpperCase(); return c ? invItems().find(x => codesOf(x).includes(c)) : null; };
 const addCode = async (it, code) => { const c = String(code || '').trim(); if (!c || codesOf(it).includes(c.toUpperCase())) return; const codes = [...(it.codes || []), c];
   await I.ctx.backend.update('inv/' + it.id, { codes }); I.items = I.items.map(x => x.id === it.id ? { ...x, codes } : x); };
+// Invoice lines that are usually not shelf stock: freight and fees, and shop consumables. They default to "not for stock" (you can still change it).
+export const isSupplyLine = t => /freight|shipping|delivery|courier|environmental|enviro fee|eco ?fee|core (charge|deposit)|handling|surcharge|hazmat|disposal fee|levy|\brags?\b|shop towel|paper towel|gloves?\b|zip ?ties?|cable ties?|brake ?clean|wd-?40|degreaser|cleaner|\bwipes\b|sandpaper|abrasive|duct tape|electrical tape|tape\b|spray paint|marking paint|hand soap|absorbent|loctite|thread ?lock|shrink ?tub|wire nuts?|consumab|shop suppl/i.test(String(t || ''));
 export const INV_CATS = ['Tires', 'Filters', 'Oils & fluids', 'Blades & cutting edges', 'Parts', 'Ice melt & sand', 'Shop supplies', 'Other'];
 const guessCat = t => { t = String(t || '').toLowerCase(); return /tire|tyre/.test(t) ? 'Tires' : /filter/.test(t) ? 'Filters' : /oil|fluid|grease|coolant|antifreeze|def\b|hydraulic/.test(t) ? 'Oils & fluids' : /blade|edge|tine|chain/.test(t) ? 'Blades & cutting edges' : /salt|ice ?melt|sand|grit/.test(t) ? 'Ice melt & sand' : /glove|rag|shop|towel|cleaner/.test(t) ? 'Shop supplies' : 'Parts'; };
 const LOCS = ['Shop', 'Yard', 'Sand yard', 'Truck'];
@@ -290,8 +292,9 @@ export function poToStock(po, back) {
   // Each card: the item (pick / new / used now), its cost before GST (editable, so one PO line can be split into several items), how many and how much each holds.
   const rcCard = (l, i) => `<div class="card rcline" style="padding:12px;margin:8px 0" data-rc="${i}"><label class="f" style="margin-top:0">${l.added ? 'What is it?' : 'Item name'} <span class="small muted">(change it to what it should be called in stock)</span></label><input data-pd="${i}" value="${esc(l.desc || '')}" placeholder="e.g. operator switch" autocomplete="off">
       <div class="row" style="gap:6px;align-items:center;margin-top:6px"><label class="small" style="margin:0">Cost before GST $</label><input data-pk="${i}" type="number" inputmode="decimal" min="0" step="0.01" value="${l.cost != null ? (+l.cost).toFixed(2) : l.added ? '' : (Math.round(lineTot(l) * 100) / 100).toFixed(2)}" style="width:120px"></div>
-      <div class="row" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><select data-pl="${i}" style="flex:1"><option value="">Used now (not for stock)</option><option value="__new" ${l.added ? 'selected' : ''} data-newopt>＋ New item${l.desc ? ': ' + esc(l.desc.slice(0, 40)) : ' (the name above)'}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select>
+      <div class="row" style="gap:6px;flex-wrap:nowrap;margin-top:8px"><select data-pl="${i}" style="flex:1"><option value="">🧰 Shop supplies / fees: not for stock</option><option value="__new" ${l.added ? 'selected' : ''} data-newopt>＋ New item${l.desc ? ': ' + esc(l.desc.slice(0, 40)) : ' (the name above)'}</option>${itemOpts('', false).replace('<option value="">Pick an item…</option>', '')}</select>
         <button class="btn" type="button" data-ps="${i}" aria-label="Scan the barcode">📷</button></div>
+      <div class="small muted" data-pn="${i}" style="margin-top:4px"></div>
       <div style="margin-top:6px"><label class="f" style="margin-top:0">Amazon ASIN or part # <span class="small muted">(optional: matches it next time)</span></label><input data-pa="${i}" value="${esc(l.partNo || '')}" placeholder="e.g. B08XYZ1234" autocomplete="off" style="text-transform:uppercase"></div>
       <div data-pw="${i}" ${l.added ? '' : 'hidden'}><div class="two" style="margin-top:8px"><div><label class="f">How many came</label><input data-pq="${i}" type="number" inputmode="decimal" min="0" step="any" value="${esc(l.qty ?? 1)}"></div>
         <div><label class="f">Each one holds <span class="small muted" data-pu2="${i}"></span></label><input data-ph="${i}" type="number" inputmode="decimal" min="0" step="any" value="1"></div></div>
@@ -300,7 +303,10 @@ export function poToStock(po, back) {
   const d = dlg(`📦 Receive into stock · ${po.no}`, `${done.length ? `<div class="banner warn small">Already received into stock: ${done.map(t => `${num(t.qty)} ${esc(uomShort(t.uom ? t : I.items.find(y => y.id === t.itemId) || {}))} ${esc(t.item)}`).join(', ')}</div>` : ''}
     <p class="small muted" style="margin-top:0">For each line: scan or pick the stock item (or make a new one), then how many came and how much each holds. Leave a line on <b>Used now</b> if it didn’t go on the shelf.${recvPre != null ? ` Costs use the receipt: ${money(recvPre)} before GST.` : ''}</p>
     <details id="rcInvBox" class="card" style="padding:10px 12px;margin:8px 0"><summary><b>🧾 Type in the invoice lines</b> <span class="small muted">so the PO matches the vendor’s invoice (part #, what, qty, price each)</span></summary>
-      <div class="two" style="margin-top:8px"><div><label class="f" style="margin-top:0">Invoice #</label><input id="rcInvNo" value="${esc((po.recv && po.recv.invNo) || po.invNo || '')}" placeholder="e.g. 530465" autocomplete="off"></div><div></div></div>
+      <div class="two" style="margin-top:8px"><div><label class="f" style="margin-top:0">Invoice #</label><input id="rcInvNo" value="${esc((po.recv && (po.recv.invNo || po.recv.inv)) || po.invNo || '')}" placeholder="e.g. 530465" autocomplete="off"></div><div></div></div>
+      <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px">${po.photo || po.nPh ? '<button class="btn sm primary" type="button" id="rcOcrPo">📷 Fill in from the receipt photo on this PO</button>' : ''}<button class="btn sm" type="button" id="rcOcrScan">🧾 Scan the invoice to fill in (long ones in parts)</button></div>
+      <div class="small muted" style="margin-top:4px">Long receipt or invoice? Take it in parts, top to bottom, with a little overlap. The lines are joined and the repeats dropped.</div>
+      <div class="small" id="rcOcrS" style="margin-top:4px"></div>
       <div class="small muted" style="margin-top:6px"><b>Shipped</b> is what actually came in. A back-ordered line: billed 1, shipped 0. It stays on the PO and doesn’t go on the shelf yet.</div>
       <div id="rcInvL"></div><button class="btn sm" type="button" id="rcInvAdd">+ Add line</button>
       <div class="small" id="rcInvT" style="margin:6px 0"></div><button class="btn primary sm" type="button" id="rcInvUse">Use these lines</button></details>
@@ -309,7 +315,7 @@ export function poToStock(po, back) {
     <div class="small" id="rcTot" style="margin-top:6px"></div>
     ${po.woId ? `<label class="chk" style="display:flex;gap:8px;margin-top:8px"><input type="checkbox" id="ptWo" checked style="width:auto"> <span>Take ${esc(po.no)} off ${esc(po.woNo || 'its work order')}: it’s going into stock, so the work order only gets what’s taken out for it (no double counting).</span></label>` : ''}`,
     [{ label: back ? 'Back' : 'Cancel', run: d => (d.close(), back && back()) }, { label: 'Receive into stock', cls: 'primary', run: async d => { let n = 0;
-      if (invRows) { const invNo = $('#rcInvNo', d).value.trim(), nl = invRows.map(r => ({ desc: r.desc, qty: r.qty, price: r.each, ...(r.part ? { partNo: r.part } : {}), ...(r.ship != null && r.ship !== r.qty ? { shipped: r.ship } : {}) }));
+      if (invRows) { const invNo = $('#rcInvNo', d).value.trim(), nl = invRows.map((r, k) => ({ ...($(`[data-pl="${k}"]`, d) && !$(`[data-pl="${k}"]`, d).value ? { stock: false, to: 'shop', cat: 'Shop supplies' } : { stock: true, to: 'stock' }), desc: r.desc, qty: r.qty, price: r.each, ...(r.part ? { partNo: r.part } : {}), ...(r.ship != null && r.ship !== r.qty ? { shipped: r.ship } : {}) }));
         try { await I.ctx.backend.update('pos/' + po.id, { lines: nl, ...(invNo ? { invNo } : {}), log: [...(po.log || []), { by: me(), at: Date.now(), what: `Lines entered from the invoice${invNo ? ' ' + invNo : ''} (${nl.length})` }] }); } catch (e) { toast('Couldn’t save the invoice lines on the PO: ' + errText(e), 'bad'); return; } }
       try { for (let i = 0; i < lines.length; i++) { const v = $(`[data-pl="${i}"]`, d).value, sh = shelf(i); if (!v || !(sh > 0)) continue; const l = { ...lines[i], desc: nameOf(i) }, holds = +$(`[data-ph="${i}"]`, d).value || 1, ct = costOf(i);
           if (!l.desc) { toast('Give each item a name', 'bad'); return; }
@@ -318,6 +324,7 @@ export function poToStock(po, back) {
             await I.ctx.backend.set('inv/' + id, nw); it = { id, ...nw }; I.items = [...I.items, it]; }
           else { if (codes[i]) await addCode(it, codes[i]); if (holds > 1 && +it.pack !== holds) { await I.ctx.backend.update('inv/' + it.id, { pack: holds }); it = { ...it, pack: holds }; } }
           await move(it, 'in', sh, { cost: ct ? ct / sh : +it.cost || 0, poId: po.id, poNo: po.no, note: holds > 1 ? `${num(+$(`[data-pq="${i}"]`, d).value)} × ${num(holds)} ${uomShort(it)}` : undefined }); n++; }
+        if (!n && invRows) { toast('Invoice lines saved on the PO. Nothing went into stock (all shop supplies / fees)'); return (d.close(), back && back()); }
         if (!n) return toast('Pick at least one line to receive into stock', 'bad');
         const off = po.woId && $('#ptWo', d) && $('#ptWo', d).checked;
         try { await I.ctx.backend.update('pos/' + po.id, { invAt: Date.now(), ...(off ? { woId: null, woNo: null, log: [...(po.log || []), { by: me(), at: Date.now(), what: `Received into stock; taken off ${po.woNo || 'the work order'}` }] } : {}) }); } catch (e) {}
@@ -326,12 +333,13 @@ export function poToStock(po, back) {
   const costOf = i => { const x = $(`[data-pk="${i}"]`, d); return x && x.value !== '' ? +x.value : lines[i].added ? 0 : lineTot(lines[i]); };
   const nameOf = i => { const x = $(`[data-pd="${i}"]`, d); return x ? x.value.trim() : lines[i].desc; };
   const totNote = () => { const sum = lines.reduce((a, _, i) => a + costOf(i), 0), want = recvPre != null ? recvPre : lines.reduce((a, l) => a + (l.added ? 0 : lineTot(l)), 0), el = $('#rcTot', d); if (!el) return;
-    el.innerHTML = lines.some(l => l.added) ? (Math.abs(sum - want) < 0.01 ? `<span style="color:#1e7b45">✓ Items add up to ${money(sum)}</span>` : `<span style="color:#b45309">Items add up to <b>${money(sum)}</b> of ${money(want)} before GST: lower the first line’s cost by what you gave the others.</span>`) : ''; };
+    const stk = lines.reduce((a, _, k) => a + ($(`[data-pl="${k}"]`, d) && $(`[data-pl="${k}"]`, d).value && shelf(k) > 0 ? costOf(k) : 0), 0), sup = lines.reduce((a, _, k) => a + ($(`[data-pl="${k}"]`, d) && !$(`[data-pl="${k}"]`, d).value ? costOf(k) : 0), 0);
+    el.innerHTML = `<div>📦 Into stock <b>${money(stk)}</b> · 🧰 Shop supplies / fees (not stock) <b>${money(sup)}</b></div>` + (lines.some(l => l.added) ? (Math.abs(sum - want) < 0.01 ? `<span style="color:#1e7b45">✓ Items add up to ${money(sum)}</span>` : `<span style="color:#b45309">Items add up to <b>${money(sum)}</b> of ${money(want)} before GST: lower the first line’s cost by what you gave the others.</span>`) : ''); };
   const itOf = i => { const v = $(`[data-pl="${i}"]`, d).value; return v === '__new' ? { uom: ($('#pu' + i, d) || {}).value } : I.items.find(x => x.id === v); };
   const pc = i => { const it = itOf(i), sh = shelf(i), el = $(`[data-pc="${i}"]`, d), u = it ? uomShort(it) : 'each'; $(`[data-pu2="${i}"]`, d).textContent = `(${u})`;
     el.innerHTML = it && sh > 0 ? `On the shelf: <b>${num(sh)} ${esc(u)}</b>${costOf(i) ? ` · <b>${money(costOf(i) / sh)}</b> per ${esc(u)}` : ''}${codes[i] ? ` · code ${esc(codes[i])}` : ''}` : ''; totNote(); };
   const sel = i => { const v = $(`[data-pl="${i}"]`, d).value, it = I.items.find(x => x.id === v);
-    $(`[data-pw="${i}"]`, d).hidden = !v; $(`[data-puw="${i}"]`, d).hidden = v !== '__new'; if (it && +it.pack > 1) $(`[data-ph="${i}"]`, d).value = it.pack; pc(i); };
+    $(`[data-pw="${i}"]`, d).hidden = !v; $(`[data-puw="${i}"]`, d).hidden = v !== '__new'; const pn = $(`[data-pn="${i}"]`, d); if (pn) pn.innerHTML = v ? '' : '🧰 Doesn’t go on the shelf. It stays on the PO as a <b>shop supplies / overhead</b> cost.'; if (it && +it.pack > 1) $(`[data-ph="${i}"]`, d).value = it.pack; pc(i); };
   const wire = i => { const q = k => $(`[${k}="${i}"]`, d);
     q('data-pl').onchange = () => sel(i); q('data-pk').oninput = () => pc(i);
     // The "New item" choice always shows the name typed above, not the PO's old description.
@@ -356,11 +364,21 @@ export function poToStock(po, back) {
     invRows = ok.map(r => ({ ...r, desc: r.desc || r.part, each: +r.each || 0 }));
     lines.length = 0; invRows.forEach(r => { const sh = r.ship == null ? r.qty : r.ship; lines.push({ desc: r.desc + (sh < r.qty ? ` (back-ordered ${r.qty - sh})` : ''), qty: sh, price: r.each, cost: Math.round(r.qty * r.each * 100) / 100, partNo: r.part }); });
     Object.keys(codes).forEach(k => delete codes[k]); $('#rcLines', d).innerHTML = lines.map((l, i) => rcCard(l, i)).join('');
-    lines.forEach((l, i) => { wire(i); const it = l.partNo && findByCode(l.partNo); if (l.partNo) codes[i] = l.partNo; $(`[data-pl="${i}"]`, d).value = !(l.qty > 0) ? '' : it ? it.id : '__new'; sel(i); });
+    lines.forEach((l, i) => { wire(i); const it = l.partNo && findByCode(l.partNo); if (l.partNo) codes[i] = l.partNo; $(`[data-pl="${i}"]`, d).value = !(l.qty > 0) ? '' : it ? it.id : isSupplyLine(l.desc + ' ' + (l.partNo || '')) ? '' : '__new'; sel(i); });
     $('#rcInvBox', d).open = false; toast(`${lines.length} invoice line${lines.length === 1 ? '' : 's'}: pick or check each item below`); };
   irDraw();
+  // 📷 Read the invoice photo (on the phone itself) and fill the lines in; always checked by a person before it's used.
+  const ocrGo = async src => { const st = $('#rcOcrS', d); st.innerHTML = '⏳ Starting…';
+    try { const { readInvoiceParts } = await import('./ocrinv.js'); const r = await readInvoiceParts(Array.isArray(src) ? src : [src], m => { st.textContent = '⏳ ' + m; });
+      if (!r.lines.length) { st.innerHTML = '<span style="color:#b45309">Couldn’t find item lines in that picture. Try a straighter, closer photo in good light, or type them in.</span>'; return; }
+      ir = r.lines.map(x => ({ part: x.part, desc: x.desc, qty: x.qty, ship: x.ship, each: x.each, fee: x.fee })); if (r.invNo && !$('#rcInvNo', d).value.trim()) $('#rcInvNo', d).value = r.invNo; irDraw();
+      const sumAll = ir.reduce((a, x) => a + x.qty * x.each, 0), sumNoFee = ir.reduce((a, x) => a + (x.fee ? 0 : x.qty * x.each), 0), want0 = r.subtotal != null ? r.subtotal : recvPre, sum = want0 != null && Math.abs(sumNoFee - want0) < 0.01 ? sumNoFee : sumAll, want = r.subtotal != null ? r.subtotal : recvPre;
+      st.innerHTML = `✓ Read <b>${ir.length} line${ir.length === 1 ? '' : 's'}</b>${r.parts > 1 ? ` from ${r.parts} parts` : ''}${want != null ? Math.abs(sum - want) < 0.01 ? ` · adds up to the invoice (${money(want)})` : ` · <span style="color:#b45309">adds up to ${money(sum)}, invoice says ${money(want)}: a line may be misread or missing</span>` : ''}. <b>Check each line against the invoice</b> (and the Shipped qty for back-orders), fix anything, then tap Use these lines.`;
+    } catch (e) { st.innerHTML = `<span style="color:#b42318">${esc(errText(e))}</span>`; } };
+  const ob = $('#rcOcrPo', d); if (ob) ob.onclick = async () => { const { poPhotos } = await import('./purchasing.js'); const ph = await poPhotos(po).catch(() => []); if (!ph.length) return toast('No photo on this PO yet', 'bad'); ocrGo(ph); };   // all its pages, top to bottom (a long receipt saved in parts)
+  $('#rcOcrScan', d).onclick = async () => { const { scanReceipt } = await import('./rscan.js'); const got = await scanReceipt({ title: 'Scan the invoice' }); if (got && got.length) ocrGo(got); };
   $('#rcAdd', d).onclick = () => { const i = lines.length; lines.push({ desc: '', qty: 1, price: 0, added: true }); $('#rcLines', d).insertAdjacentHTML('beforeend', rcCard(lines[i], i)); wire(i); pc(i); $(`[data-pd="${i}"]`, d).focus(); };
-  lines.forEach((_, i) => wire(i));
+  lines.forEach((_, i) => { wire(i); sel(i); });
 
   if (lines.some(l => l.stock)) lines.forEach((l, k) => { const it = invItems().find(x => x.name.toLowerCase() === String(l.desc || '').trim().toLowerCase()); $(`[data-pl="${k}"]`, d).value = it ? it.id : '__new'; sel(k); });
 
