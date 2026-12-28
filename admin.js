@@ -1098,11 +1098,15 @@ function routeDetail(rid, eid) {
       ${vs.length ? vs.map(v => `<div class="small">${v.status === 'done' ? '✓' : '●'} ${visitLine(v, s.site)}
         <span class="noprint">${v.status === 'done' ? `<button class="link" data-tk="${v.id}" type="button">🧾 Field ticket</button> · ` : ''}${v.status === 'open' ? `<button class="link" data-close="${v.id}" type="button">Close now</button> · ${v.pausedAt ? `<button class="link" data-oresume="${v.id}" type="button">▶ Resume</button> · ` : `<button class="link" data-opause="${v.id}" type="button">⏸ Pause</button> · `}` : ''}${v.status === 'done' ? (canEditTickets() ? `<button class="link" data-tke="${v.id}" type="button">✏️ Edit ticket</button>` : '') : `<button class="link" data-edit="${v.id}" type="button">Edit times</button>`} · <button class="link" data-del="${v.id}" type="button">Delete</button></span></div>`).join('')
         : `<div class="small muted">${s.skip ? 'Not needed tonight' : `Not visited${canEditTickets() ? ` · <button class="link noprint" data-addv="${esc(s.siteId)}" type="button">+ Add a missed visit</button>` : ''}`}</div>`}
-      ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}</div><span></span></div>`;
+      ${acts ? `<div class="small noprint" style="margin-top:3px">${acts}</div>` : ''}<div data-qcs="${esc(s.siteId)}"></div></div><span></span></div>`;
   }).join('') + '</div>';
   const again = () => routeDetail(rid, eid);
   const d = dialog(`${r.label} · ${st.done.length}/${st.stops.length} done${mixedBill(r) ? ' · 💲 mixed billing' : ''}`, body, [...(live && ev.quick ? [{ label: '✎ Rename', run: () => renameQuick(eid, again) }] : []), ...(live ? [{ label: '✎ Pick sites & order', run: () => pickTonight(rid, eid) }, { label: '+ Add a site', run: () => addForm(r, again, ev) }, { label: '📝 Note to crew', run: () => noteForm(eid, rid, again) }] : []), ...(st.done.length ? [{ label: '🧾 Field tickets / FLHAs', run: () => printChooser(visitsOf(eid).filter(v => v.routeId === rid), `Field tickets · ${r.label} · ${ev.name}`) }] : []), { label: 'Close', cls: 'primary' }]);
   const hb = d.querySelector('#rsHide'); if (hb) hb.onchange = () => { rsHideDone = hb.checked; d.querySelector('#rsList').classList.toggle('rshide', rsHideDone); };
+  // 🔍 Supervisor quality checks on this route (internal): rating, what was missed, note, photo; Send crew back for ⚠ / ✗.
+  backend.list('qchecks', [['eventId', '==', eid]]).then(cs => { cs.filter(c => c.routeId === rid).sort((a, b) => a.at - b.at).forEach(c => { const box = d.querySelector(`[data-qcs="${CSS.escape(c.siteId)}"]`); if (!box) return;
+    box.insertAdjacentHTML('beforeend', `<div class="small" style="margin-top:3px;color:${QCR[c.rating][1]}">🔍 <b>${QCR[c.rating][0]}</b> · ${esc(pname(c.by))} ${t12(c.at)}${(c.miss || []).length ? ' · missed: ' + esc(c.miss.join(', ')) : ''}${c.note ? ' · “' + esc(c.note) + '”' : ''}${c.photo ? ` · <button class="link noprint" type="button" data-qcimg="${esc(c.id)}">📷 photo</button>` : ''}${c.rating !== 'good' && live ? ` · <button class="link noprint" type="button" data-qcback="${esc(c.siteId)}">↻ Send crew back</button>` : ''}</div>`); });
+    $$('[data-qcimg]', d).forEach(b => b.onclick = () => qcPhoto(b.dataset.qcimg)); $$('[data-qcback]', d).forEach(b => b.onclick = () => moveSite(rid, eid, b.dataset.qcback, true)); }).catch(() => {});
   $$('[data-close]', d).forEach(b => twoTap(b, 'Tap again to close it now', () => upd(b.dataset.close, { status: 'done', endMs: Date.now(), endBy: S.me, editedBy: S.me, editedMs: Date.now() }, rid, eid)));
   // ⏸ Pause / ▶ Resume a crew's open site from the office (crew left to do another site and will come back). Paused time isn't counted.
   $$('[data-opause]', d).forEach(b => b.onclick = () => { const v = visitsOf(eid).find(x => x.id === b.dataset.opause); if (!v) return; const nm = (S.sites[v.siteId] || {}).name || 'site';
@@ -1311,7 +1315,7 @@ function events(p) {
   const pick = S.dpick || null, isTouch = pick === 'touch';
   const ACT = [['snow', '🚚', 'Snow event', 'Send routes out to clear, plow and sand', DKIND.routes[2]], ['touch', '🧹', 'Site checks & touch-ups', 'A day or two later: FLHA and photos at each site', DKIND.touch[2]],
     ...(S.routes.some(r => r.plan === 'heavy' && !r.archived && !r.hidden) ? [['heavy', '❄️', 'Heavy Snow Site Checks', 'Heavy 1 and Heavy 2: sidewalk crews with a skid steer', '#0b6e4f']] : []),
-    ['checks', '👀', 'Follow behind the crews', 'Same day: check sites as crews finish', DKIND.checks[2]], ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
+    ['quick', '⚡', 'Quick job', 'One or a few sites, one crew', DKIND.quick[2]], ...(canEditTickets() ? [['manual', '🧾', 'Manual field ticket', 'Record a visit after the fact', '#6b4fa8']] : [])];
   const prog = e => { let dn = 0, all = 0; for (const r of evRoutes(e)) { const st = routeStats(r, visitsOf(e.id), e); dn += st.done.length; all += st.stops.length; } return all ? `${dn} of ${all} sites done` : ''; };
   p.innerHTML = `${ooSetupHTML()}${crewTkHTML()}${run.length ? `<div class="card noprint" style="padding:10px 14px"><div class="small muted" style="margin-bottom:6px">Running now</div>${run.map(e => `<div class="drun" style="--dc:${DKIND[kindOf(e)][2]}"><div style="min-width:0"><b>${esc(e.name)}</b>${reasonTag(e)}
         <div class="muted small">${DKIND[kindOf(e)][0]} ${esc(DKIND[kindOf(e)][1])} · started ${esc(dayTime(e.startMs))}${e.callMs ? ' · crews start <b>' + esc(whenTxt(e.callMs)) + '</b>' : ''} · ${evRoutes(e).length} route${evRoutes(e).length === 1 ? '' : 's'}${prog(e) ? ' · <b>' + prog(e) + '</b>' : ''}</div></div>
@@ -2524,6 +2528,7 @@ const RTYPES = [
   ['fuel', 'Fuel', 'Fuel by unit: fills, litres, km driven and L/100 km.', 'Fleet & Shop'],
   ['po', 'Purchasing', 'Spend by vendor, category, unit, person, job or month, or the full PO list, with what’s waiting for approval or QuickBooks.', 'Purchasing'],
   ['safety', 'Safety by person', 'Per person: site visits and how many had an FLHA, Nektar FLHAs, pre-use inspections, toolbox meetings and daily logs.', 'Safety'],
+  ['qc', 'Quality checks', 'Supervisor checks of the crews’ work (internal, not billed): each site checked, the result, what was missed, notes and photos.'],
   ['mtgmin', 'Safety meeting minutes', 'Every safety meeting in a date range: date, place, facilitator, topics and who signed. Print the minutes (with logo and signatures) for one meeting or all of them.', 'Safety']];
 const d0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const RP = { type: lsGet('dr-rp-type', 'event'), eventId: null, routeId: '', siteId: '', siteQ: '', from: dateVal(new Date(d0().setDate(1))), to: dateVal(d0()), day: dateVal(d0()), dFrom: dateVal(d0()), dTo: dateVal(d0()), person: '', month: dateVal(d0()).slice(0, 7), client: '', out: null, busy: false };
@@ -3129,7 +3134,20 @@ async function rpMtgMin() {
     cols: ['Date', 'Location', 'Facilitator', 'Attended', 'Signed', 'Topics covered', 'Action items', ''],
     rows: ms.map(m => ({ bad: m.signed < m.att, c: [day(new Date(m.date + 'T12:00').getTime()), m.loc, m.fac, String(m.att), m.signed < m.att ? { t: `${m.signed} of ${m.att}`, b: true } : `All ${m.att}`, m.topics.join('; '), String(m.acts || ''), { t: '🖨 Minutes', mtg: m.r.id, csv: '' }] })) };
 }
-const RUN = { mtgmin: rpMtgMin, acards: rpAcards, summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
+const QCR = { good: ['✓ Good', '#1e7b45'], touch: ['⚠ Touch-up needed', '#b45309'], redo: ['✗ Redo', '#b42318'] };
+async function qcPhoto(id) { try { const x = await backend.get('qcimg/' + id); if (x && x.img) { const w = docWin(); if (w) { w.document.write(`<title>Quality check photo</title><img src="${x.img}" style="max-width:100%">`); w.document.close(); } } else toast('No photo saved', 'bad'); } catch (e) { toast(errText(e), 'bad'); } }
+// Quality checks report: every supervisor check in a date range, by site and crew.
+async function rpQc() {
+  const from = new Date(RP.dFrom + 'T00:00').getTime(), to = new Date(RP.dTo + 'T00:00').getTime() + 864e5;
+  const cs = (await backend.list('qchecks', [['at', '>=', from], ['at', '<', to]])).sort((a, b) => a.at - b.at); S.qcRows = cs;
+  const n = k => cs.filter(c => c.rating === k).length;
+  return { title: `Quality checks · ${day(from)}${RP.dTo !== RP.dFrom ? ' to ' + day(to - 1) : ''}`, file: `Quality checks ${RP.dFrom} to ${RP.dTo}`,
+    notes: [cs.length ? `${cs.length} check${cs.length === 1 ? '' : 's'} · ✓ ${n('good')} good · ⚠ ${n('touch')} touch-up · ✗ ${n('redo')} redo` : 'No quality checks in this range.', 'Internal only: not on field tickets or invoices.'],
+    cols: ['Date', 'Checked', 'Site', 'Route', 'Crew', 'Done at', 'Checked by', 'Result', 'Missed', 'Note', 'Photo'],
+    rows: cs.map(c => ({ bad: c.rating !== 'good', c: [day(c.at), t12(c.at), { t: (S.sites[c.siteId] || {}).name || c.siteId, b: true }, c.routeLabel || '', (c.crew || []).map(pname).join(', '), c.doneAt ? t12(c.doneAt) : 'not done', pname(c.by),
+      c.rating === 'good' ? '✓ Good' : { t: QCR[c.rating][0], b: true }, (c.miss || []).join(', '), c.note || '', c.photo ? { t: '📷', qcimg: c.id, csv: 'Yes' } : ''] })) };
+}
+const RUN = { qc: rpQc, mtgmin: rpMtgMin, acards: rpAcards, summary: rpSummary, tickets: rpTickets, photos: rpPhotos, event: rpEvent, site: rpSite, day: rpDay, billing: rpBilling, hours: rpHours, problems: rpProblems, calls: rpCalls, timing: rpTiming, flha: rpFlha,
   repreq: rpRepreq, minsp: rpMinsp, fleet: rpFleet, maint: rpMaint, wolog: rpWolog, preuse: rpPreuse, fuel: rpFuel, po: rpPO, safety: rpSafety, shifts: rpShifts };
 
 function rpFilters() {
@@ -3148,6 +3166,7 @@ function rpFilters() {
       <select id="rpSite" style="margin-top:6px"><option value="">All sites</option>${opts.map(s => `<option value="${esc(s.id)}" ${RP.siteId === s.id ? 'selected' : ''}>${esc(s.name)}${s.owner ? ' · ' + esc(s.owner) : ''}</option>`).join('')}</select>${range}`;
   }
   if (t === 'day') return rangeOf('dFrom', 'dTo') + '<p class="small muted" style="margin:4px 0 0">For one day, pick the same date in both (or tap Today / Yesterday).</p>';
+  if (t === 'qc') return `<p class="small" style="margin:0 0 4px"><b>Pick the dates</b>, then Run report.</p>` + rangeOf('dFrom', 'dTo');
   if (t === 'mtgmin') return `<p class="small" style="margin:0 0 4px"><b>Pick the dates</b> (or tap This month, This year…), then Run report.</p>` + rangeOf('dFrom', 'dTo');
   if (t === 'flha') return `<p class="small" style="margin:0 0 4px"><b>Pick the dates</b> (or tap Today, Last 7 days, This month…), then Run report.</p>` + rangeOf('dFrom', 'dTo') + `<div class="row" style="margin-top:6px"><label class="grow">Crew member<select id="rpPerson"><option value="">Everyone</option>${S.people.slice().sort((a, b) => a.name.localeCompare(b.name)).map(x => `<option value="${esc(x.id)}" ${RP.person === x.id ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label>
     <label style="display:flex;gap:6px;align-items:center;padding-top:18px"><input type="checkbox" id="rpMiss" ${RP.missOnly ? 'checked' : ''} style="width:auto"> Only visits missing an FLHA</label></div>`;
@@ -3191,7 +3210,7 @@ function rpFilters() {
   if (t === 'po') return range + `<div class="row" style="margin-top:6px"><label class="grow">Group by<select id="rpPog">${[['vendor', 'Vendor'], ['category', 'Category'], ['unit', 'Unit'], ['person', 'Requested by'], ['job', 'Job / site'], ['month', 'Month'], ['list', 'No grouping: every PO']].map(([k, l]) => `<option value="${k}" ${(RP.pogroup || 'vendor') === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>`;
   return range;
 }
-const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.mtg ? `<button class="link" type="button" data-mtgp="${esc(x.mtg)}">${esc(x.t)}</button>` : x.solo ? `<button class="link" type="button" data-soloflha="${esc(x.solo)}">${esc(x.t)}</button>` : x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
+const cellHTML = x => x == null ? '' : typeof x === 'object' ? (x.qcimg ? `<button class="link" type="button" data-qcimg="${esc(x.qcimg)}">${esc(x.t)}</button>` : x.mtg ? `<button class="link" type="button" data-mtgp="${esc(x.mtg)}">${esc(x.t)}</button>` : x.solo ? `<button class="link" type="button" data-soloflha="${esc(x.solo)}">${esc(x.t)}</button>` : x.vid ? `<button class="link" type="button" data-tk="${esc(x.vid)}">${esc(x.t)}</button>` : x.href ? `<a href="${esc(x.href)}" target="_blank" rel="noopener">${esc(x.t)}</a>` : x.b ? `<b>${esc(x.t)}</b>` : esc(x.t)) : esc(String(x));
 function rpOutHTML(o) {
   if (!o) return '<p class="muted">Set the filters and tap <b>Run report</b>.</p>';
   const mx = o.bars && o.bars.items.length ? Math.max(...o.bars.items.map(x => x[1])) : 0;
@@ -3254,6 +3273,7 @@ function reports(p, grp) {
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
   $$('[data-mtgp]', p).forEach(b => b.onclick = () => { const r = (S.mtgRecs || {})[b.dataset.mtgp]; if (r) printMeetings([r]); });
+  $$('[data-qcimg]', p).forEach(b => b.onclick = () => qcPhoto(b.dataset.qcimg));
   if ($('#rmtg')) $('#rmtg').onclick = () => printMeetings((RP.out.mtgs || []).map(id => (S.mtgRecs || {})[id]).filter(Boolean));
   $$('[data-phbig]', p).forEach(b => b.onclick = () => phBig(...b.dataset.phbig.split('.').map(Number)));
   if ($('#phPrint')) $('#phPrint').onclick = phPrint;
@@ -4005,6 +4025,7 @@ function personForm(x) {
       <div><label class="f" for="pEm">Email</label><input id="pEm" type="email" value="${esc(x.contactEmail || x.email || '')}"></div></div>
     <h4 class="esec">App access</h4>
     <label class="f" for="pR">Group <span class="muted small">(what they can see and do)</span></label><select id="pR">${S.gcfg.map(g => `<option value="${g.id}" ${groupId(x) === g.id ? 'selected' : ''}>${esc(g.name)}${g.office ? ' (office app)' : ''}</option>`).join('')}</select>
+    <label class="chk" style="margin-top:8px"><input type="checkbox" id="pXq" ${(x.extra || {}).qc ? 'checked' : ''}> 🔍 <b>Quality checks</b> <span class="small muted">supervisor: follow routes and check the crews’ work in the crew app (just for us, not billed)</span></label>
     <label class="chk" style="margin-top:8px"><input type="checkbox" id="pXs" ${(x.extra || {}).shop ? 'checked' : ''}> 🔧 <b>Work orders & shop time</b> <span class="small muted">in the crew app, on top of their group (e.g. a crew member who’s also a mechanic)</span></label>
     ${isNew ? '<p class="small muted">Set their crew app PIN (and office login if they need one) from the People list after saving.</p>' : `<p class="small" style="margin:6px 0 0">Crew app: ${x.pinUid ? `PIN set ${esc(day(x.pinSetMs))}` : '<span class="muted">no PIN yet</span>'} <button class="link small" type="button" id="pPin">${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
       <button class="link small" type="button" id="pSend">📲 Send app link</button>${x.welcome && x.welcome.at ? ` <span class="small" style="color:var(--ok,#1e7b45)">✓ sent ${esc(day(x.welcome.at))}</span>` : ''} · Office app: ${x.emailUid ? esc(x.email || 'login linked') : groupOf(S.gcfg, x).office ? '<span class="muted">no login yet</span>' : '<span class="muted">not in this group</span>'}</p>`}
@@ -4012,7 +4033,7 @@ function personForm(x) {
     [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async d => {
       const name = $('#pN').value.trim(), group = $('#pR').value, role = (S.gcfg.find(g => g.id === group) || {}).office ? 'admin' : 'crew'; if (!name) return toast('Name is needed', 'bad');
       if (x.id === S.me && role !== 'admin') return toast('That group has no office app: you’d lock yourself out', 'bad');
-      const info = { position: $('#pPos').value.trim(), phone: fmtPhone($('#pPh').value), contactEmail: $('#pEm').value.trim(), extra: { ...(x.extra || {}), shop: $('#pXs').checked } }, tr = modOk('time') ? empTimeRead() : null;
+      const info = { position: $('#pPos').value.trim(), phone: fmtPhone($('#pPh').value), contactEmail: $('#pEm').value.trim(), extra: { ...(x.extra || {}), shop: $('#pXs').checked, qc: $('#pXq').checked } }, tr = modOk('time') ? empTimeRead() : null;
       try {
         let id = x.id;
         if (isNew) { id = slug(name.split(' ')[0]); if (S.people.some(p => p.id === id)) id = slug(name); while (S.people.some(p => p.id === id)) id += '-2'; await backend.set('people/' + id, { name, role, group, active: true, ...info }); }

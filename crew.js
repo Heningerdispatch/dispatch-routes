@@ -160,7 +160,7 @@ function startWatches() {
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewHome({ backend, me: myId, people: () => S.people, sites: () => S.sites || {}, app, view: () => view, title: t => { $('#title').textContent = t; },
-    can: () => ({ ...CAN, peek: !!(S.ident && S.ident.role === 'admin'), tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, daily: myDailyTasks(), gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
+    can: () => ({ ...CAN, peek: !!(S.ident && S.ident.role === 'admin'), qc: qcOk(), tk: !!(S.ctOn && S.ctOn.on && (!S.ctOn.until || S.ctOn.until > Date.now())), mywo: myWOs().length, proj: myProjects().length, daily: myDailyTasks(), gift: Date.now() < GIFT_END ? giftFor(S.gift || GIFT_DEFAULT, myId()).length : 0 }), routeInfo, act: homeAct, work: runningWork, late: lateReminder, poBack: () => (CAN.po ? poBackHTML() : '') + myPinHTML(), wirePoBack: el => { wirePoBack(el); wireMyPin(el); }, msgN: msgUnread, workflow: () => (S.people.find(p => p.id === myId()) || {}).role === 'admin' ? (myRole(myId()) ? '<p class="small muted" style="margin:4px 2px 8px">📋 Your workflow is on My Day in HL Office.</p>' : '') : workflowHTML(), wireWorkflow }));
   // My workflow on Home for the Shop Foreman and the Safety Officer (the office sets the lists; Open goes to the crew app screen).
   const WFGO = { wo: 'wo', minsp: 'minsp', po: 'po', msgs: 'msgs', sdash: 'docs', sforms: 'docs', flha: 'docs' };
   initWorkflow({ compact: true, backend, unsubs: S.unsubs, me: myId, people: () => S.people, tab: () => view === 'home' ? 'my' : view, draw: () => { if (view === 'home' && S.user) showHome(); }, dialog: () => {}, isOwner: () => false,
@@ -695,6 +695,67 @@ const evRoutes = ev => !ev ? [] : S.routes.filter(r => !r.archived && !r.hidden 
 const safetyOn = () => { const me = S.people.find(p => p.id === myId()); return !!S.user && canUse(S.gmeta, groupsCfg(S.gmeta), me, 'sforms'); };
 const CAN = { po: false, shop: false, eq: false, sf: false };
 function routeInfo() { const pick = lsGet(PICK, null) || {}, ev = S.active.find(e => e.id === pick.eventId), r = ev ? evRoutes(ev).find(x => x.id === pick.routeId) : null; return { running: !!S.active.length, picked: !!r, label: r ? r.label : '' }; }
+/* 🔍 Quality checks (supervisors with the Quality checks switch): shadow any route or quick job that's out or just ended,
+   drive to each site and rate the work. Saved on its own (qchecks), never on the visit: no billing, field ticket, FLHA or time clock. Crews don't see it. */
+const QC_MISS = ['Walks', 'Handicap stalls', 'Ramps / crossings', 'Stairs & doors', 'Ice melt', 'Snow piles', 'Garbage / recycling areas', 'Parking stalls / slopes'];
+const QC_R = { good: ['✓ Good', '#1e7b45'], touch: ['⚠ Touch-up needed', '#b45309'], redo: ['✗ Redo', '#b42318'] };
+const meReal = () => S.ident && S.ident.personId;
+const qcOk = () => !!(((S.people || []).find(p => p.id === meReal()) || {}).extra || {}).qc;
+let QCV = null;   // { eventId, routeId, ev, r, visits, checks }
+async function qcPick() {
+  let recent = []; try { recent = (await backend.list('events')).filter(e => e.active !== true && (e.endMs || e.startMs || 0) > Date.now() - 2 * 864e5); } catch (e) {}
+  const evs = [...S.active, ...recent.filter(e => !S.active.some(a => a.id === e.id))];
+  if (!evs.length) return toast('Nothing out or just finished to check');
+  let d = document.getElementById('qcDlg'); if (!d) { d = document.createElement('dialog'); d.id = 'qcDlg'; d.className = 'cbdlg'; document.body.appendChild(d); }
+  const rOf = (ev, id) => S.routes.find(x => x.id === id);
+  d.innerHTML = `<div class="dh">🔍 Quality checks</div><div class="db"><p class="small muted" style="margin-top:0">Pick a route to follow and check. Just for us: crews don’t see it, and it’s not billed.</p>
+    ${evs.map(ev => { const rs = (ev.routes || []).map(id => rOf(ev, id)).filter(Boolean); return rs.length ? `<h3 style="margin:10px 0 4px">${esc(ev.name || 'Snow event')}${ev.active === true ? '' : ' <span class="small muted">(ended)</span>'}</h3><div class="pick">${rs.map(r => { const c = ((S.signon || {})[r.id] || []).length ? S.signon[r.id] : crewOf(ev, r);
+      return `<button type="button" data-qcp="${esc(ev.id)}|${esc(r.id)}" style="--c:${esc(r.color || '#1d5fa8')}"><b>${esc(r.label)}</b><small>${c.length ? esc(c.map(id => personName(id).split(' ')[0]).join(', ')) : 'No crew'}</small></button>`; }).join('')}</div>` : ''; }).join('')}</div>
+    <div class="df"><button class="btn" type="button" id="qcClose">Close</button></div>`;
+  d.querySelector('#qcClose').onclick = () => d.close();
+  d.querySelectorAll('[data-qcp]').forEach(b => b.onclick = async () => { const [eid, rid] = b.dataset.qcp.split('|'), ev = evs.find(e => e.id === eid), r = rOf(ev, rid); d.close(); closeHomePanel(); QCV = { eventId: eid, routeId: rid, ev, r, visits: [], checks: [] }; view = 'qc'; await qcLoad(); });
+  if (!d.open) d.showModal();
+}
+async function qcLoad() {
+  if (!QCV) return; try { QCV.visits = await backend.list('visits', [['eventId', '==', QCV.eventId]]); QCV.checks = await backend.list('qchecks', [['eventId', '==', QCV.eventId]]); } catch (e) { toast(errText(e), 'bad'); }
+  qcShow();
+}
+function qcShow() {
+  const { ev, r } = QCV, stops = evStops(ev, r, S.sites).filter(s => !s.skip || QCV.visits.some(v => v.siteId === s.siteId && v.routeId === r.id));
+  $('#homeBtn').hidden = false;
+  app.innerHTML = `<div class="banner peekbar" style="position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0;background:#eef3ef">
+      <div>🔍 <b>Quality checks: ${esc(r.label)}</b><div class="small">${esc(ev.name || '')} · just for us, crews don’t see this</div></div><div style="display:flex;gap:6px"><button class="btn sm" type="button" id="qcRef">⟳</button><button class="btn sm primary" type="button" id="qcX">Done</button></div></div>
+    <ol class="stops">${stops.map((s, i) => { const site = s.site || S.sites[s.siteId] || {}, vs = QCV.visits.filter(v => v.routeId === r.id && v.siteId === s.siteId && v.status !== 'cancelled'), dn = vs.filter(v => v.status === 'done');
+      const ck = QCV.checks.filter(c => c.siteId === s.siteId && c.routeId === r.id).sort((a, b) => b.at - a.at)[0];
+      return `<li class="stop ${dn.length ? 'done' : ''}" data-site="${esc(s.siteId)}"><span class="num">${i + 1}</span><div class="body"><div class="nm">${esc(site.name || s.siteId)}</div><div class="owner">${esc((site.addresses || [])[0] || site.address || '')}</div>
+        <div class="small" style="margin:3px 0">${dn.length ? dn.map(v => `✓ Done ${t12(v.endMs)} by ${esc((v.crew || [v.startBy]).map(id => personName(id).split(' ')[0]).join(', '))} · ${dur((v.endMs || 0) - (v.startMs || 0))} on site${v.melt && +v.melt.amt ? ' · ice melt ' + esc(v.melt.amt + ' ' + (v.melt.unit || '')) : ''}`).join('<br>') : vs.some(v => v.status === 'open') ? '● Crew on site now' : '<span class="muted">Not done yet</span>'}</div>
+        ${ck ? `<div class="small" style="margin:3px 0;color:${QC_R[ck.rating][1]}"><b>${QC_R[ck.rating][0]}</b> · checked ${t12(ck.at)} by ${esc(personName(ck.by).split(' ')[0])}${(ck.miss || []).length ? ' · missed: ' + esc(ck.miss.join(', ')) : ''}${ck.note ? ' · “' + esc(ck.note) + '”' : ''}</div>` : ''}
+        <div class="acts" style="display:flex;gap:8px;flex-wrap:wrap"><a class="btn" target="_blank" rel="noopener" href="${esc(driveLink(site))}">🧭 Directions</a><button class="btn ${ck ? '' : 'go'}" type="button" data-qck="${esc(s.siteId)}">🔍 ${ck ? 'Check again' : 'Check this site'}</button></div></div></li>`; }).join('')}</ol>`;
+  $('#qcX').onclick = () => { QCV = null; view = 'home'; window.scrollTo(0, 0); render(); };
+  $('#qcRef').onclick = () => qcLoad();
+  $$('[data-qck]').forEach(b => b.onclick = () => qcForm(b.dataset.qck));
+}
+function qcForm(siteId) {
+  const site = S.sites[siteId] || {}, { ev, r } = QCV, vs = QCV.visits.filter(v => v.routeId === r.id && v.siteId === siteId && v.status === 'done').sort((a, b) => b.endMs - a.endMs);
+  let d = document.getElementById('qcF'); if (!d) { d = document.createElement('dialog'); d.id = 'qcF'; d.className = 'cbdlg'; document.body.appendChild(d); }
+  let img = null;
+  d.innerHTML = `<div class="dh">🔍 ${esc(site.name || '')}</div><div class="db">
+    <label class="f">How does it look?</label><div class="checks">${Object.entries(QC_R).map(([k, [l, c]]) => `<label style="color:${c};font-weight:700"><input type="radio" name="qcR" value="${k}"> ${l}</label>`).join('')}</div>
+    <div id="qcMiss" hidden><label class="f">What was missed?</label><div class="checks">${QC_MISS.map(m => `<label><input type="checkbox" value="${esc(m)}"> ${esc(m)}</label>`).join('')}</div></div>
+    <label class="f" for="qcN">Note <span class="muted small">(optional)</span></label><textarea id="qcN" rows="2" placeholder="e.g. north walk not scraped, no melt on the ramp"></textarea>
+    <label class="btn" style="margin-top:8px;display:inline-block">📷 Add a photo<input type="file" accept="image/*" capture="environment" id="qcP" hidden></label> <span class="small" id="qcPs"></span></div>
+    <div class="df"><button class="btn" type="button" id="qcC">Cancel</button><button class="btn primary" type="button" id="qcS">Save check</button></div>`;
+  const rad = () => (d.querySelector('input[name=qcR]:checked') || {}).value;
+  d.querySelectorAll('input[name=qcR]').forEach(x => x.onchange = () => { d.querySelector('#qcMiss').hidden = rad() === 'good'; });
+  d.querySelector('#qcP').onchange = async e => { const f = e.target.files[0]; if (!f) return; try { img = await shrinkPhoto(f, `${site.name || ''} · quality check`); d.querySelector('#qcPs').textContent = '✓ photo added'; } catch (er) { toast(errText(er), 'bad'); } };
+  d.querySelector('#qcC').onclick = () => d.close();
+  d.querySelector('#qcS').onclick = async () => { const rating = rad(); if (!rating) return toast('Pick Good, Touch-up or Redo', 'bad');
+    const id = backend.newId('qchecks'), at = Date.now(), v = vs[0];
+    const doc = { eventId: ev.id, routeId: r.id, siteId, rating, miss: rating === 'good' ? [] : [...d.querySelectorAll('#qcMiss input:checked')].map(x => x.value), note: d.querySelector('#qcN').value.trim(), by: meReal(), at, photo: !!img,
+      visitId: v ? v.id : null, crew: v ? (v.crew || [v.startBy]) : [], doneAt: v ? v.endMs : null, routeLabel: r.label, eventName: ev.name || '' };
+    try { if (img) await backend.set('qcimg/' + id, { img, at }); await backend.set('qchecks/' + id, doc); QCV.checks.push({ id, ...doc }); d.close(); toast('Check saved'); qcShow(); } catch (er) { toast(errText(er), 'bad'); } };
+  d.showModal();
+}
 function peekBar() {
   const r = S.route; if (!r) return;
   app.insertAdjacentHTML('afterbegin', `<div class="banner warn peekbar" style="position:sticky;top:0;z-index:5;display:flex;gap:8px;align-items:center;justify-content:space-between;margin:6px 0">
@@ -719,6 +780,7 @@ function peekPick() {
 }
 function homeAct(k) {
   if (k === 'peek') return peekPick();
+  if (k === 'qc') return qcPick();
   const ctx = { backend, me: myId, people: () => S.people, sites: () => S.sites || {} };
   if (k === 'route' || k === 'addr' || k === 'me' || k === 'hosp') { view = k === 'me' ? 'profile' : k; window.scrollTo(0, 0); render(); if (k === 'route') preReminder(); return; }
   if (k.startsWith('dt:')) return crewTask(k.slice(3));
@@ -761,6 +823,7 @@ function render() {
     $('#out').onclick = () => backend.signOut(); return;
   }
   clearInterval(tick); tick = null;
+  if (view === 'qc' && QCV) { clearInterval(tick); tick = null; qcShow(); return; }
   if (peek) { const ev = S.active.find(e => e.id === peek.eventId), r = ev && evRoutes(ev).find(x => x.id === peek.routeId);
     if (!r) { peek = null; toast('That route isn’t out any more'); view = 'home'; return render(); }
     S.event = ev; S.route = r; watchVisits(); S.crew = ((S.signon || {})[r.id] || []).length ? S.signon[r.id] : crewOf(ev, r).length ? crewOf(ev, r) : [peek.as].filter(Boolean);

@@ -253,6 +253,17 @@ service cloud.firestore {
       allow delete: if isAdmin() || (isCrew() && resource.data.by == me());
     }
     // Each clock-in / clock-out attempt from a crew phone (tapped, no location, cancelled, saved, failed): crew add their own, the office reads.
+    // Supervisor quality checks (internal, not billed): office logins with the Quality checks switch save them from the crew app.
+    match /qchecks/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin() && request.resource.data.by == me();
+      allow update, delete: if isOwner();
+    }
+    match /qcimg/{id} {
+      allow read: if isAdmin();
+      allow create: if isAdmin();
+      allow update, delete: if isOwner();
+    }
     match /clocktries/{id} {
       allow create: if isCrew() && request.resource.data.personId == me();
       allow read: if isAdmin();
