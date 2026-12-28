@@ -161,7 +161,7 @@ export function contractsTab(p) {
   const iss = mine.filter(c => issuesOf(c).length).length, monthly = mine.reduce((s2, c) => s2 + (+c.monthly || 0), 0);
   const typeOpts = C.view === 'other' ? [['', 'On call & misc'], ['oncall', TYPES.oncall], ['misc', TYPES.misc]] : [['', 'Retainer & all inclusive'], ['retainer', 'Retainer'], ['allin', 'All inclusive']];
   $('#cvBody', p).innerHTML = `<div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><h2 style="margin:0">${C.view === 'other' ? 'On call & miscellaneous' : 'Monthly contracts'}</h2><div class="row" style="gap:6px">
-      <label class="btn">Import Job Tracker workbook<input type="file" id="ctImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ctNew" type="button">+ New contract</button></div></div>
+      <label class="btn">📎 Add contract files<input type="file" id="ctBulk" accept="application/pdf,.pdf,image/*" multiple hidden></label><label class="btn">Import Job Tracker workbook<input type="file" id="ctImp" accept=".xlsx,.xlsm" hidden></label><button class="btn primary" id="ctNew" type="button">+ New contract</button></div></div>
     <p class="small muted">${mine.length} contracts${C.view === 'other' ? '' : ` · ${money(monthly)} a month in monthly rates`} · ${iss} need details filled in</p>
     <div class="row" style="gap:6px;flex-wrap:wrap;margin:8px 0;align-items:center"><label class="small" style="display:flex;gap:6px;align-items:center">Type <select id="ctT" style="width:auto">${typeOpts.map(([k, l]) => `<option value="${k}" ${C.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}<option value="issues" ${C.type === 'issues' ? 'selected' : ''}>Needs details (${iss})</option></select></label>
       <label class="small" style="display:flex;gap:6px;align-items:center">Season <select id="ctSe" style="width:auto"><option value="">All</option>${Object.entries(SEASONS).map(([k, l]) => `<option value="${k}" ${C.se === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>
@@ -177,6 +177,7 @@ export function contractsTab(p) {
   $('#ctQ', p).oninput = () => { C.q = $('#ctQ', p).value; $('#ctClr', p).disabled = !(C.type || C.se || C.q); $('#ctRows', p).innerHTML = rowsHTML(mine.filter(c => match(c, C.q.toLowerCase()))); wireRows(p); };
   $('#ctImp', p).onchange = () => { const f = $('#ctImp', p).files[0]; $('#ctImp', p).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
   $('#ctNew', p).onclick = () => editContract(null);
+  $('#ctBulk', p).onchange = () => { const fs = [...$('#ctBulk', p).files]; $('#ctBulk', p).value = ''; if (fs.length) bulkDocs(fs); };
   wireRows(p);
 }
 
@@ -557,6 +558,42 @@ const dt = d => d ? `<span title="${esc(d)}">${esc(day(ymdMs(d)))}</span>` : '<s
 const sd = d => d ? esc(new Date(ymdMs(d)).toLocaleDateString('en-CA', { month: 'short', day: 'numeric', year: '2-digit' })) : '<span class="tag amber" style="margin:0">no date</span>';
 // The contract's own address, or else its first linked HL site's.
 const cAddr = c => String(c.addr || '').trim() || ((c.siteIds || []).map(id => siteAddr(CX.sites()[id])).find(Boolean)) || '';
+/* 📎 Add contract files: pick many PDFs at once; each is matched to a contract by its file name (customer, site, place names),
+   checked or fixed in a list, then uploaded onto that contract's 📎 Contract documents (shows on the customer's profile too). */
+const BULK_STOP = new Set('the and of a an to for snow ice management contract contracts agreement signed sign scan scanned copy final pdf winter season services service maintenance removal plowing plow sidewalk sidewalks inc ltd ltd. corp co company properties property group'.split(' '));
+const bulkToks = x => String(x || '').toLowerCase().replace(/\.[a-z0-9]{2,4}$/, '').replace(/[_\-–.,()&/]+/g, ' ').split(/\s+/).filter(w => w && !BULK_STOP.has(w) && !/^(19|20)\d\d$/.test(w) && !/^\d$/.test(w) && w.length > 1);
+function bestContract(fname) {
+  const ft = new Set(bulkToks(fname)); if (!ft.size) return null;
+  const sc = C.list.map(c => { const nameT = bulkToks(c.name), siteT = (c.siteIds || []).flatMap(id => bulkToks((CX.sites()[id] || {}).name)), custT = bulkToks(c.customer);
+    let n = 0; for (const w of new Set([...nameT, ...siteT])) if (ft.has(w)) n += custT.includes(w) ? 0.5 : 2;
+    if (c.jobCode && String(fname).toUpperCase().includes(c.jobCode.toUpperCase())) n += 5;
+    return { c, n }; }).filter(x => x.n > 0).sort((a, b) => b.n - a.n);
+  if (!sc.length) return null; if (sc[1] && sc[1].n === sc[0].n) return null;   // a tie: let them pick
+  return sc[0].c;
+}
+function bulkDocs(files) {
+  const rows = files.map(f => ({ f, c: bestContract(f.name), st: '' }));
+  const opts = sel => `<option value="">— pick the contract —</option>${C.list.map(c => `<option value="${esc(c.id)}" ${sel === c.id ? 'selected' : ''}>${esc(c.name)}${c.jobCode ? ' · ' + esc(c.jobCode) : ''}</option>`).join('')}`;
+  const d = CX.dialog(`📎 Add ${files.length} contract file${files.length === 1 ? '' : 's'}`, `<p class="small muted" style="margin-top:0">Each file is matched to a contract by its name. Check each one, fix any that are wrong, then Upload. Files with no contract picked are skipped.</p>
+    <table class="t"><thead><tr><th>File</th><th>Goes on contract</th><th></th></tr></thead><tbody>${rows.map((r, i) => `<tr><td>📄 ${esc(r.f.name)}<div class="small muted">${(r.f.size / 1e6).toFixed(1)} MB</div></td>
+      <td><select data-bk="${i}" style="min-width:240px">${opts(r.c && r.c.id)}</select>${r.c ? '' : '<div class="small" style="color:#b45309">No match: pick one</div>'}${(r.c && (r.c.docs || []).some(x => x.name === r.f.name)) ? '<div class="small" style="color:#b45309">Already has a file with this name</div>' : ''}</td><td class="small" data-bks="${i}"></td></tr>`).join('')}</tbody></table>`,
+    [{ label: 'Cancel' }, { label: 'Upload', cls: 'primary', run: async dd => {
+      const btn = dd.querySelector('#dlgF .primary') || {}; btn.disabled = true; let ok = 0, skip = 0;
+      for (const [i, r] of rows.entries()) {
+        const id = dd.querySelector(`[data-bk="${i}"]`).value, cell = dd.querySelector(`[data-bks="${i}"]`);
+        if (!id) { cell.textContent = 'skipped'; skip++; continue; }
+        if (r.f.size > 15e6) { cell.textContent = '✗ over 15 MB'; continue; }
+        try { const fid = 'ct-' + id + '-' + Date.now().toString(36) + i;
+          const up = await putFile(CX.backend, fid, r.f, pr => { cell.textContent = Math.round(pr * 100) + '%'; });
+          const fresh = await CX.backend.get('contracts/' + id); const docs = [...((fresh && fresh.docs) || []), { id: fid, name: r.f.name || 'contract.pdf', type: r.f.type || 'application/pdf', size: up.size, parts: up.parts, by: CX.me(), at: Date.now() }];
+          await CX.backend.update('contracts/' + id, { docs }); cell.textContent = '✓ added'; ok++;
+        } catch (e) { cell.textContent = '✗ ' + errText(e); }
+      }
+      toast(`${ok} file${ok === 1 ? '' : 's'} added to contracts${skip ? ` · ${skip} skipped` : ''}`); btn.disabled = false;
+      const c = dd.querySelector('#dlgF .btn:not(.primary)'); if (c) c.textContent = 'Close'; btn.hidden = true;
+      return false; } }]);
+  return d;
+}
 function rowsHTML(rows) {
   return rows.map(c => { const is = issuesOf(c), ns = (c.siteIds || []).length, se = seasonOf(c);
     const dates = [se === 'year' ? `📅 ${sd(c.start)} – ${sd(c.end)}` : '', hasW(c) ? `❄️ ${sd(c.start)} – ${sd(c.end)}` : '', hasS(c) ? `☀️ ${sd(c.sStart)} – ${sd(c.sEnd)}` : ''].filter(Boolean).join('<br>');
