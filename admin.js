@@ -2409,7 +2409,7 @@ function ticketHTML(vs) {
 // "What do you want to print?" before opening the tickets window (the window can still switch).
 const TK_MODES = [['tickets', 'Field tickets', 'For clients and invoices. Says an FLHA was done, without the details.'], ['client', 'Client copy (no start times)', 'Field tickets for clients without the Start column: shows when each service was completed.'], ['flha', 'FLHAs', 'Safety records: one page per site visit, with hazards and signatures.'],
   ['combined', 'Both, on one page', 'The field ticket with the FLHA on it, for insurance claims or disputes.'], ['separate', 'Both, separate pages', 'Each field ticket followed by its FLHA page.']];
-function printChooser(src, title, mode) {
+function printChooser(src, title, mode, opts) {
   let m = mode || lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === m)) m = 'tickets';
   const photos = lsGet('dr-tk-photos', true) !== false;
   const d = dialog('What do you want to print?', `${TK_MODES.map(([k, l, h]) => `<label class="pick" style="display:flex;gap:10px;align-items:flex-start;border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0;cursor:pointer">
@@ -2418,11 +2418,12 @@ function printChooser(src, title, mode) {
     [{ label: 'Cancel' }, { label: 'Open for printing', cls: 'primary', run: dd => {
       const pick = (dd.querySelector('input[name=tkm]:checked') || {}).value || 'tickets';
       lsSet('dr-tk-mode', pick); lsSet('dr-tk-photos', !!dd.querySelector('#tkPho').checked); dd.close();
-      openTickets(src, (title || '').replace(/^Field tickets/, TK_MODES.find(x => x[0] === pick)[1]));
+      openTickets(src, (title || '').replace(/^Field tickets/, TK_MODES.find(x => x[0] === pick)[1]), opts);
     } }]);
   return d;
 }
-async function openTickets(src, title) {
+// opts.only: print just these visits (a report for one person): no other crews' work at the same site that day.
+async function openTickets(src, title, opts = {}) {
   const w = docWin(); if (!w) { toast('Allow pop-ups for this page to open the tickets', 'bad'); return; }
   w.document.write('<p style="font:16px system-ui;padding:20px">Making field tickets…</p>');
   try {
@@ -2433,8 +2434,8 @@ async function openTickets(src, title) {
     const t0 = Math.min(...want.map(v => v.startMs)), t1 = Math.max(...want.map(v => v.startMs));
     const a = new Date(t0); a.setHours(0, 0, 0, 0); const b = new Date(t1); b.setHours(24, 0, 0, 0);
     const L = await loadVisits(a.getTime(), b.getTime()), groups = {};
-    for (const v of L.inRange) if (v.status === 'done' && keys.includes(key(v)) && (routeById(v.routeId) || {}).plan !== 'checks') (groups[key(v)] = groups[key(v)] || []).push(v);
-    for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v];   // just made, not loaded yet
+    if (!opts.only) for (const v of L.inRange) if (v.status === 'done' && keys.includes(key(v)) && (routeById(v.routeId) || {}).plan !== 'checks') (groups[key(v)] = groups[key(v)] || []).push(v);
+    for (const v of want) if (!groups[key(v)]) groups[key(v)] = [v]; else if (opts.only && !groups[key(v)].some(x => x.id === v.id)) groups[key(v)].push(v);   // just made, not loaded yet / only these
     const list = keys.map(k => groups[k].sort((x, y) => x.startMs - y.startMs));
     const two = lsGet('dr-tk-two', false), photos = lsGet('dr-tk-photos', true) !== false;
     let mode = lsGet('dr-tk-mode', 'tickets'); if (!TK_MODES.some(x => x[0] === mode)) mode = 'tickets';
@@ -3313,7 +3314,7 @@ function reports(p, grp) {
   if ($('#rcsv')) $('#rcsv').onclick = () => rpCSV(RP.out);
   $$('[data-rpview]', p).forEach(b => b.onclick = () => { lsSet('rp-view', b.dataset.rpview); drawNowForce(); });
   if ($('#rprint')) $('#rprint').onclick = () => RP.type === 'summary' && RP.out && RP.sumData ? summaryPrint(RP.out) : RP.type === 'acards' && $('#acPrint') ? $('#acPrint').click() : rpPrintPro(RP.out);
-  if ($('#rtk')) $('#rtk').onclick = () => { if (!RP.out.flhaPrint) return printChooser(RP.out.visits, 'Field tickets · ' + RP.out.title, null); lsSet('dr-tk-mode', 'flha'); openTickets(RP.out.visits, RP.out.title); };
+  if ($('#rtk')) $('#rtk').onclick = () => { const only = { only: !!RP.person }; if (!RP.out.flhaPrint) return printChooser(RP.out.visits, 'Field tickets · ' + RP.out.title, null, only); lsSet('dr-tk-mode', 'flha'); openTickets(RP.out.visits, RP.out.title, only); };
   if ($('#rts')) $('#rts').onclick = () => openTimesheets(RP.out);
   $$('[data-soloflha]', p).forEach(b => b.onclick = () => printSoloFlha((S.soloFlha || {})[b.dataset.soloflha]));
   $$('[data-mtgp]', p).forEach(b => b.onclick = () => { const r = (S.mtgRecs || {})[b.dataset.mtgp]; if (r) printMeetings([r]); });
@@ -3321,7 +3322,7 @@ function reports(p, grp) {
   if ($('#rmtg')) $('#rmtg').onclick = () => printMeetings((RP.out.mtgs || []).map(id => (S.mtgRecs || {})[id]).filter(Boolean));
   $$('[data-phbig]', p).forEach(b => b.onclick = () => phBig(...b.dataset.phbig.split('.').map(Number)));
   if ($('#phPrint')) $('#phPrint').onclick = phPrint;
-  $$('[data-tk]', p).forEach(b => b.onclick = () => { if (RP.out && RP.out.flhaPrint) lsSet('dr-tk-mode', 'flha'); openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), RP.out && RP.out.flhaPrint ? 'FLHA' : 'Field ticket'); });
+  $$('[data-tk]', p).forEach(b => b.onclick = () => { if (RP.out && RP.out.flhaPrint) lsSet('dr-tk-mode', 'flha'); openTickets((RP.out.visits || []).filter(v => v.id === b.dataset.tk), RP.out && RP.out.flhaPrint ? 'FLHA' : 'Field ticket', { only: !!RP.person }); });
   const on = (id, k, ev = 'change', rerun) => { const el = $('#' + id); if (el) el.addEventListener(ev, () => set(k, el.value, rerun)); };
   if ($('#rpEv')) $('#rpEv').addEventListener('change', () => { RP.routeId = ''; });
   on('rpEv', 'eventId', 'change', true); on('rpRt', 'routeId'); on('rpMon', 'month'); on('rpCl', 'client'); on('rpSite', 'siteId'); on('rpPerson', 'person');
