@@ -3979,6 +3979,7 @@ function empProfile(x) {
   const g = groupOf(S.gcfg, x), t = x.time || {}, o = onbOf(x.id) || {}, em = empOf(x.id), ob = onbCount(x.id), clock = S.timeUsers && S.timeUsers().includes(x.id), sfOk = modOk('sforms');
   const kv = l => `<div class="kvx">${l.filter(([, v]) => v !== undefined).map(([k, v]) => `<div><span>${esc(k)}</span>${v === '' || v == null ? '<span class="muted">–</span>' : v}</div>`).join('')}</div>`;
   const d = dialog(x.name, `<div class="small muted" style="margin-top:-4px">${esc([x.position, g.name, x.active === false ? 'Turned off' : 'Active'].filter(Boolean).join(' · '))}</div>
+    ${(Array.isArray(x.actLog) && x.actLog.length) || x.active === false ? `<h4 class="esec">Turned off / on</h4>${(Array.isArray(x.actLog) && x.actLog.length ? x.actLog : [{ on: false }]).slice().reverse().map(a => `<div class="small">${a.on ? '🟢 Turned on' : '⛔ Turned off'}${a.by ? ` by <b>${esc(pName(a.by))}</b>` : ''}${a.at ? ' ' + esc(day(a.at)) + ' ' + esc(new Date(a.at).toLocaleTimeString('en-CA', { hour: 'numeric', minute: '2-digit' })) : ' (before this was recorded: who and when not kept)'}${a.why ? `: ${esc(a.why)}` : ''}</div>`).join('')}` : ''}
     <h4 class="esec">Work</h4>${kv([['Position', esc(x.position || '')], ['Group', esc(g.name)], ['Work phone', x.phone ? `<a href="tel:${esc(x.phone)}">${esc(x.phone)}</a>` : ''], ['Email', esc(x.contactEmail || x.email || '')], ['Hire date', t.hired ? esc(day(new Date(t.hired + 'T12:00').getTime())) : ''], ['Pay', t.pay === 'salary' ? 'Salary' : 'Hourly']])}
     <h4 class="esec">App access</h4>${kv([['Crew app', x.pinUid ? 'PIN set ' + esc(day(x.pinSetMs)) : 'No PIN'], ['Office app', x.emailUid ? esc(x.email || 'Yes') : g.office ? 'No login yet' : 'No'], ['Time clock', clock ? 'Uses it' : 'No']])}
     <h4 class="esec">Personal & emergency contacts</h4>${em.at || em.phone || (em.emerg || []).length ? kv([['Home address', esc([em.addr, em.city].filter(Boolean).join(', '))], ['Personal phone', esc(em.phone || '')], ['Other phone', esc(em.alt || '')], ['Personal email', esc(em.email || '')]]) +
@@ -3991,12 +3992,12 @@ function empProfile(x) {
 }
 function people(p) {
   const pRow = x => `<tr data-pq="${esc((x.name + ' ' + groupOf(S.gcfg, x).name).toLowerCase())}" style="${x.active === false ? 'opacity:.55' : ''}"><td><b>${esc(x.name)}</b></td><td>${esc(groupOf(S.gcfg, x).name)}${(x.extra || {}).shop ? ' <span class="tag" title="Work orders & shop time">🔧 Shop</span>' : ''}<div class="small muted">${x.role === 'admin' ? 'Office app' + (x.pinUid ? ' + crew app' : '') : 'Crew app'}</div></td>
-      <td data-l="Crew PIN">${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td data-l="Office login">${x.emailUid ? esc(x.email || 'Yes') : '<span class="muted">none</span>'}</td><td data-l="Status">${x.active === false ? 'Turned off' : 'Active'}</td>
+      <td data-l="Crew PIN">${x.pinUid ? (x.pinLen ? x.pinLen + ' digits · ' : '') + 'set ' + esc(day(x.pinSetMs)) : '<span class="muted">No PIN yet</span>'}</td><td data-l="Office login">${x.emailUid ? esc(x.email || 'Yes') : '<span class="muted">none</span>'}</td><td data-l="Status">${x.active === false ? 'Turned off' + (x.offBy ? `<div class="small muted">by ${esc(pName(x.offBy))} ${esc(day(x.offAt))}</div>` : '') : 'Active'}</td>
       <td class="row"><button class="btn sm" data-pin="${x.id}" type="button" ${x.active === false ? 'disabled' : ''}>${x.pinUid ? 'Change PIN' : 'Set PIN'}</button>
         ${x.role === 'admin' && !x.emailUid ? `<button class="btn sm" data-office="${x.id}" type="button">Office login</button>` : ''}
         ${x.emailUid && x.email ? `<button class="btn sm" data-pw="${x.id}" type="button">Office password</button>` : ''}
         <button class="btn sm primary" data-prf="${x.id}" type="button">Profile</button><button class="btn sm" data-pe="${x.id}" type="button">Edit</button>${x.active === false ? '' : `<button class="btn sm" data-send="${x.id}" type="button" title="Text or email them the app link and how to sign in">📲 Send app link</button>${x.welcome && x.welcome.at ? ` <span class="small" style="color:var(--ok,#1e7b45)">✓ sent ${esc(day(x.welcome.at))}</span>` : ''}`}
-        ${x.id === S.me ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`;
+        ${x.id === S.me || !canOffOn() || (isOwner(x) && !isOwner(S.people.find(p => p.id === S.me))) ? '' : `<button class="btn sm ${x.active === false ? '' : 'danger'}" data-act="${x.id}" type="button">${x.active === false ? 'Turn on' : 'Turn off'}</button>`}</td></tr>`;
   const offP = S.people.filter(x => x.active === false);
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2>People</h2><div class="row"><button class="btn" id="linkL" type="button">Link login</button><button class="btn primary" id="addP" type="button">+ New employee</button></div></div>
     <p class="muted small">Crew sign in on the crew app with their name and PIN (the last 4 digits of their phone). Office admins sign in on the office page with an email and password, and can also have a PIN to log sites in the crew app, for example when they go out on equipment.</p>
@@ -4015,7 +4016,7 @@ function people(p) {
   $('#linkL').onclick = () => linkForm();
   $$('[data-office]').forEach(b => b.onclick = () => officeLogin(S.people.find(x => x.id === b.dataset.office)));
   $$('[data-pw]').forEach(b => b.onclick = () => officePassword(S.people.find(x => x.id === b.dataset.pw)));
-  $$('[data-act]').forEach(b => twoTap(b, 'Tap again', () => setActive(S.people.find(x => x.id === b.dataset.act))));
+  $$('[data-act]').forEach(b => b.onclick = () => setActive(S.people.find(x => x.id === b.dataset.act)));
 }
 // Employee setup: everything about a person in one place: who they are, app access, pay & time, time off allowances.
 // No SIN and no rate of pay are kept.
@@ -4211,10 +4212,24 @@ function officePassword(x) {
     }
   };
 }
-async function setActive(x) {
-  const on = x.active === false, ops = [{ op: 'update', path: 'people/' + x.id, data: { active: on } }];
-  for (const u of [x.pinUid, x.emailUid].filter(Boolean)) ops.push({ op: 'update', path: 'uids/' + u, data: { active: on } });
-  try { await backend.batch(ops); await rebuildRoster(); toast(on ? 'Turned on' : 'Turned off: they can’t sign in'); } catch (e) { toast(errText(e), 'bad'); }
+// Who may turn people off / on: their group's "Turn people off / on" switch (Owner and CFO to start). Only the Owner can turn off an Owner.
+// Every off / on is kept on the person: who, when and why (offBy/offAt/offWhy, and the full list in actLog).
+const pName = id => ((S.people || []).find(p => p.id === id) || {}).name || id || '';
+const canOffOn = () => !!groupOf(S.gcfg, S.people.find(p => p.id === S.me)).offOn;
+function setActive(x) {
+  if (!x) return; if (!canOffOn()) return toast('Your group can’t turn people off or on. Ask the Owner.', 'bad');
+  const on = x.active === false;
+  dialog(on ? `Turn ${x.name} back on?` : `Turn off ${x.name}?`, `<p class="small" style="margin-top:0">${on ? 'They’ll be able to sign in again and show on the lists.' : 'They won’t be able to sign in, and they drop off crew lists and routes pickers. Nothing they did is deleted.'}</p>
+    <label class="f" for="offWhy">Reason <span class="muted small">(needed, kept on their record)</span></label><input id="offWhy" placeholder="${on ? 'e.g. back for the season' : 'e.g. quit, laid off for the season, on leave'}">
+    ${on ? '' : `<label class="f" for="offName" style="margin-top:8px">To be sure, type their first name: <b>${esc(x.name.split(' ')[0])}</b></label><input id="offName" autocomplete="off" autocapitalize="words">`}`,
+    [{ label: 'Cancel' }, { label: on ? 'Turn on' : 'Turn off', cls: on ? 'primary' : 'danger', run: async d => {
+      const why = $('#offWhy').value.trim(); if (!why) { toast('Type the reason', 'bad'); return $('#offWhy').focus(); }
+      if (!on && $('#offName').value.trim().toLowerCase() !== x.name.split(' ')[0].toLowerCase()) { toast(`Type ${x.name.split(' ')[0]} to turn them off`, 'bad'); return $('#offName').focus(); }
+      const at = Date.now(), log = [...(Array.isArray(x.actLog) ? x.actLog : []), { on, by: S.me, at, why }].slice(-50);
+      const data = on ? { active: true, onBy: S.me, onAt: at, onWhy: why, actLog: log } : { active: false, offBy: S.me, offAt: at, offWhy: why, actLog: log };
+      const ops = [{ op: 'update', path: 'people/' + x.id, data }];
+      for (const u of [x.pinUid, x.emailUid].filter(Boolean)) ops.push({ op: 'update', path: 'uids/' + u, data: { active: on } });
+      try { await backend.batch(ops); d.close(); await rebuildRoster(); toast(on ? 'Turned on' : 'Turned off: they can’t sign in'); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
 
 /* ---------- User groups: what each group can do (Owner edits) ---------- */
