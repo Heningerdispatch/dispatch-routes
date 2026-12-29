@@ -156,6 +156,9 @@ function startWatches() {
   S.unsubs.push(startTickets({ backend, me: myId, people: () => S.people, pname: personName, sites: () => S.sites || {} }));
   S.unsubs.push(startCrewDaily({ backend, me: myId, sites: () => S.sites || {}, clockGate, changed: () => { if (view === 'home' && S.user) showHome(); } }));
   S.unsubs.push(startCrewSign({ backend, me: myId, people: () => S.people }));
+  // My open sites on ANY dispatch or quick job (not just the one on screen): a crew finishes or pauses a site before starting another.
+  S.unsubs.push(backend.watchList('visits', [['status', '==', 'open']], vs => { const me = myId(), mine = vs.filter(v => v.startBy === me || (v.crew || []).includes(me)), sig = mine.map(v => v.id + ':' + (v.pausedAt || '')).sort().join();
+    S.openAll = mine; if (sig !== S.openSig) { S.openSig = sig; if (S.route) render(); } }, () => {}));
   S.unsubs.push(startCrewDocs({ backend, me: myId, people: () => S.people, flha: () => soloFlha() }));
   S.unsubs.push(startCrewQuiz({ backend, me: myId, people: () => S.people }));
   S.unsubs.push(startCrewOnboard({ backend, me: myId, people: () => S.people }));
@@ -1031,7 +1034,7 @@ function showRoute() {
   const myCrew = lsGet(crewKey(), null) || [me];
   const isMineV = v => v.startBy === me || ((v.crew || []).includes(me) && myCrew.includes(v.startBy));
   const open = S.visits.find(v => v.routeId === r.id && v.status === 'open' && !v.pausedAt && v.startBy === me) || S.visits.find(v => v.routeId === r.id && v.status === 'open' && !v.pausedAt && isMineV(v));   // the site I started comes first, so I can always close my own
-  const away = open ? null : S.visits.find(v => v.status === 'open' && !v.pausedAt && isMineV(v) && v.routeId !== r.id);
+  const away = open ? null : S.visits.find(v => v.status === 'open' && !v.pausedAt && isMineV(v) && v.routeId !== r.id) || openOther(r);
   // My open site was taken off this route (or moved) while I was on it: keep its card at the top so I can still finish or cancel it.
   if (open && !stops.some(x => x.siteId === open.siteId) && S.sites[open.siteId]) tonight.unshift({ siteId: open.siteId, site: S.sites[open.siteId], n: '!', gone: true });
   const busyBy = {}; S.visits.filter(v => v.routeId === r.id && v.status === 'open' && !isMineV(v)).forEach(v => { busyBy[v.siteId] = v; });
@@ -1161,7 +1164,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
       <button type="button" class="link" data-cancel>Started by mistake? Cancel this visit</button></div>`;
   } else {
     const lines = done.map((v, i) => `<div>✓ ${done.length > 1 ? 'Visit ' + (i + 1) + ': ' : 'Done '}${t12(v.startMs)}–${t12(v.endMs)} · ${dur(onMs(v))}${(v.pauses || []).length ? ' (paused time left out)' : ''}</div>`).join('');
-    const holdV = open || away; let blocked = holdV ? `Finish ${esc((S.sites[holdV.siteId] || {}).name || 'the open site')} first` : '';
+    const holdV = open || away, holdR = holdV && holdV.routeId !== (S.route || {}).id ? (S.routes.find(x => x.id === holdV.routeId) || {}).label : ''; let blocked = holdV ? `Finish or pause ${esc((S.sites[holdV.siteId] || {}).name || 'the open site')}${holdR ? ' (' + esc(holdR) + ')' : ''} first` : '';
     // ⏸ Paused here (left for another site, coming back): time stops until they tap Resume.
     const pz = vs.find(v => v.status === 'open' && v.pausedAt);
     if (pz) return `<li class="stop onsite" data-site="${esc(s.siteId)}" style="border-color:#b45309"><span class="num">⏸</span><div class="body">
@@ -1176,7 +1179,7 @@ function stopHTML(s, vs, open, next, checks, away = null, theirs = null) {
     act = prev + (lines ? `<div class="visits">${lines}</div>` : '') + (lastDone && S.event && lastDone.eventId === S.event.id ? photosHTML(lastDone, true) : '') +
       (done.length ? `<div class="acts"><button type="button" class="link" data-start ${holdV ? 'disabled' : ''}>${holdV ? blocked : '+ Start another visit'}</button></div>`
         : !checks && !holdV && !(next && next.siteId === s.siteId) ? `<div class="acts"><button type="button" class="link" data-start data-alt>Do this one next instead</button></div>`
-        : holdV && !checks ? (next && next.siteId === s.siteId || s.added ? `<div class="acts">${pauseHold}</div>` : '') : `<div class="acts">${holdV && !checks ? pauseHold : ''}<button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go big1' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
+        : holdV && !checks ? (next && next.siteId === s.siteId || s.added ? `<div class="acts"><button type="button" class="btn full" disabled>${blocked}</button>${pauseHold}</div>` : '') : `<div class="acts">${holdV && !checks ? pauseHold : ''}<button type="button" class="btn ${next && next.siteId === s.siteId && !holdV ? 'go big1' : ''} full" data-start ${wait ? 'data-wait' : ''} ${holdV ? 'disabled' : ''}>${holdV ? blocked : checks ? 'Start check' : S.event && S.event.touch ? 'Start site check' : 'Start site'}</button></div>`);
   }
   return `<li class="stop ${cls}" data-site="${esc(s.siteId)}"><span class="num">${done.length && !mine ? '✓' : s.n ?? '–'}</span><div class="body">
     <div class="nm">${isPriSite(S.event, s.siteId, site) ? '<span class="pristar" title="Priority site">⭐</span>' : ''}${esc(site.name)}${tag}${qjWork(s)}${s.added ? `<span class="tag" style="background:#7c3aed;color:#fff">${s.again ? 'DO AGAIN' : s.from ? 'MOVED TO YOU' : 'ADDED TONIGHT'}</span>` : ''}${s.gone ? '<span class="tag" style="background:#b42318;color:#fff">TAKEN OFF YOUR ROUTE: finish it here</span>' : ''}</div><div class="owner">${esc(site.owner || '')}${site.jobCode ? ` <span style="font-weight:700">· Job ${esc(site.jobCode)}</span>` : ''}</div>
@@ -1213,7 +1216,7 @@ function wireStops(stops, vOf, open) {
   $$('[data-flha]').forEach(b => b.onclick = () => { const v = (S.visits || []).find(x => x.id === b.dataset.vid); if (!v) return;
     if (b.dataset.flha === 'same') flhaSame(v); else flhaForm(v); });
   // ⏸ Pause a site to do another and come back; ▶ Resume when back. Paused time isn't counted on the ticket.
-  const pauseV = async id => { const v = (S.visits || []).find(x => x.id === id); if (!v || v.pausedAt) return; const now = Date.now();
+  const pauseV = async id => { const v = (S.visits || []).find(x => x.id === id) || (S.openAll || []).find(x => x.id === id); if (!v || v.pausedAt) return; const now = Date.now();
     await save(backend.update('visits/' + id, { pausedAt: now, pauses: [...(v.pauses || []), { s: now, e: null }] })); toast(`⏸ ${(S.sites[v.siteId] || {}).name || 'Site'} paused. Tap Resume when you’re back.`); };
   $$('[data-pause]').forEach(b => twoTap(b, 'Tap again to pause this site', () => { const li = b.closest('li.stop'); const v = open && li && open.siteId === li.dataset.site ? open : null; if (v) pauseV(v.id); }));
   $$('[data-pausev]').forEach(b => twoTap(b, 'Tap again to pause it', () => pauseV(b.dataset.pausev)));
@@ -1281,7 +1284,13 @@ function cancelWhy(path, name) {
     if (i == null) return toast('Pick a reason', 'bad'); if (+i === R.length - 1 && !note) return toast('Say what happened', 'bad');
     save(backend.update(path, { status: 'cancelled', endMs: Date.now(), endBy: myId(), cancelWhy: R[+i] + (note ? ': ' + note : '') })); d.close(); toast('Visit cancelled'); };
 }
+// An open (not paused) site of mine on another dispatch or quick job, started in the last 24 hours (older ones are for the office to close).
+function openOther(r) {
+  const me = myId(); return (S.openAll || []).find(v => v.status === 'open' && !v.pausedAt && (v.startBy === me || (v.crew || []).includes(me)) && (v.startMs || 0) > Date.now() - 24 * 3600e3 && !(S.event && v.eventId === S.event.id && r && v.routeId === r.id)) || null;
+}
 async function startVisit(s, vs, ok, clocked) {
+  { const hold = openOther(S.route) || ((S.visits || []).find(v => v.status === 'open' && !v.pausedAt && (v.startBy === myId() || (v.crew || []).includes(myId())) && v.siteId !== s.siteId));
+    if (hold) { toast(`Finish or pause ${(S.sites[hold.siteId] || {}).name || 'your open site'} first`, 'bad'); return render(); } }
   if (!clocked) return clockGate(() => startVisit(s, vs, ok, true), { what: 'Starting a site' });
   // Already finished in the last 12 hours on this route (not a "do it again" from the office): ask first, and show the finished visit.
   // After a site locks it leaves the to-do list, and crews have started a new, empty visit thinking their photos were lost.
