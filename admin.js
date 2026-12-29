@@ -1843,7 +1843,8 @@ function siteDetail(id) {
     if (!list.length) { el.textContent = 'Couldn’t load the map.'; return; }
     el.outerHTML = `<div id="sdMaps">${list.map((m, i) => `<div style="margin:6px 0">${list.length > 1 || m.label ? `<div class="small"><b>${esc(m.label || 'Map ' + (i + 1))}</b></div>` : ''}${m.note ? `<div class="small" style="background:#fff7d6;border-left:4px solid #f5b301;padding:4px 8px;margin:2px 0 4px">📝 ${esc(m.note)}</div>` : ''}
       <button type="button" data-smo style="border:0;padding:0;background:none;cursor:zoom-in;display:block"><img src="${m.img}" alt="Site map" style="max-width:100%;max-height:300px;border-radius:8px;display:block"></button>
-      <button class="link small" type="button" data-smn="${i}">✎ Name and note</button> · <button class="link small" type="button" data-smx="${i}" style="color:var(--warn)">Remove this map</button></div>`).join('')}</div>`;
+      <button class="link small" type="button" data-smp="${i}">🖨 Print</button> · <button class="link small" type="button" data-smn="${i}">✎ Name and note</button> · <button class="link small" type="button" data-smx="${i}" style="color:var(--warn)">Remove this map</button></div>`).join('')}${list.length > 1 ? `<p style="margin:4px 0"><button class="btn sm" type="button" data-smp="all">🖨 Print all ${list.length} maps</button></p>` : ''}</div>`;
+    $$('[data-smp]', d).forEach(b => b.onclick = () => printSiteMaps(id, b.dataset.smp === 'all' ? null : +b.dataset.smp));
     $$('[data-smn]', d).forEach(b => b.onclick = () => { d.close(); mapNameForm(id, +b.dataset.smn, () => siteDetail(id)); });
     $$('[data-smo]', d).forEach(b => b.onclick = () => openSiteMap(id));
     $$('[data-smx]', d).forEach(b => twoTap(b, 'Tap again to remove it', async () => { try { await dropSiteMap(id, +b.dataset.smx); toast('Map removed'); siteDetail(id); } catch (err) { toast(errText(err), 'bad'); } }));
@@ -1984,6 +1985,36 @@ function mapNameForm(siteId, i, back) {
         try { await saveSiteMaps(siteId, nl); toast('Map saved'); d.close(); back(); } catch (e) { toast(errText(e), 'bad'); } } }]); });
 }
 const dropSiteMap = async (siteId, i) => saveSiteMaps(siteId, (await getSiteMaps(siteId)).filter((x, k) => k !== i));
+// Print a site map on one letter page, made to fit: landscape for a wide map, portrait for a tall one (each map its own page).
+async function printSiteMaps(id, which) {
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.write('<p style="font:14px system-ui;padding:20px">Getting the map ready…</p>');
+  try {
+    const s = S.sites[id] || {}, all = await getSiteMaps(id), maps = which == null ? all : [all[which]].filter(Boolean), co = S.company || {};
+    if (!maps.length) { w.document.body.innerHTML = '<p style="font:14px system-ui;padding:20px">No map to print.</p>'; return; }
+    const dims = await Promise.all(maps.map(m => new Promise(res => { const im = new Image(); im.onload = () => res([im.naturalWidth, im.naturalHeight]); im.onerror = () => res([4, 3]); im.src = m.img; })));
+    const addr = addrList(s.addresses).join(' · '), logo = new URL('logo.png', location.href).href;
+    const page = (m, [iw, ih], i) => { const land = iw >= ih, W = land ? 279.4 : 215.9, H = land ? 215.9 : 279.4, M = 9, head = 22 + (m.note ? 9 : 0) + 7;
+      return `<section class="${land ? 'land' : 'port'}" style="width:${W - 2 * M}mm;height:${H - 2 * M}mm">
+        <header><img src="${logo}" alt=""><div><h1>${esc(s.name || 'Site map')}${m.label ? ` <span>· ${esc(m.label)}</span>` : ''}</h1><div class="sub">${esc(addr)}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.phone || '403-453-1466')}</div></header>
+        ${m.note ? `<div class="note">📝 ${esc(m.note)}</div>` : ''}<div class="leg">${legendHTML()}${maps.length > 1 ? `<span class="pn">Map ${i + 1} of ${maps.length}</span>` : ''}</div>
+        <div class="img" style="height:${H - 2 * M - head}mm"><img src="${m.img}" alt=""></div></section>`; };
+    w.document.open();
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(s.name || 'Site map')}: site map</title><style>
+      @page land{size:letter landscape;margin:9mm}@page port{size:letter portrait;margin:9mm}@page{size:letter;margin:9mm}
+      *{box-sizing:border-box}body{margin:0;font:11px system-ui,Segoe UI,Arial;color:#14202b;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+      section{display:flex;flex-direction:column;overflow:hidden;break-after:page;page-break-after:always;margin:0 auto}section:last-child{break-after:auto;page-break-after:auto}
+      section.land{page:land}section.port{page:port}
+      header{display:flex;gap:10px;align-items:center;border-bottom:2px solid #2f6b3a;padding-bottom:4px;height:20mm;flex:none}header img{height:15mm}
+      h1{margin:0;font-size:17px}h1 span{font-weight:400;color:#4a5a68}.sub{color:#4a5a68;margin-top:1px}.co{margin-left:auto;text-align:right;color:#4a5a68}.co b{display:block;color:#14202b;font-size:12px}
+      .note{flex:none;background:#fff7d6;border-left:4px solid #f5b301;padding:3px 8px;margin-top:4px;max-height:8mm;overflow:hidden}
+      .leg{flex:none;margin:4px 0 2px;display:flex;align-items:center}.pn{margin-left:auto;color:#6b7a87}
+      .img{flex:none;display:flex;align-items:center;justify-content:center;min-height:0}.img img{max-width:100%;max-height:100%;object-fit:contain;display:block}
+      @media screen{body{background:#e5e7eb;padding:12px}section{background:#fff;padding:9mm;box-shadow:0 2px 10px rgba(0,0,0,.2);margin-bottom:14px;box-sizing:content-box}}
+    </style></head><body>${maps.map((m, i) => page(m, dims[i], i)).join('')}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+    w.document.close();
+  } catch (e) { try { w.document.body.innerHTML = '<p style="font:14px system-ui;padding:20px">Couldn’t load the map.</p>'; } catch (x) {} toast(errText(e), 'bad'); }
+}
 const openSiteMap = id => mapViewer((S.sites[id] || {}).name || 'Site map', () => getSiteMaps(id));
 
 /* Matching a map to a site from its file name and any address read off the map: numbers count most. */
