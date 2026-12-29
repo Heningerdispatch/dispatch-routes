@@ -727,11 +727,20 @@ const siteNm = id => (S.sites[id] || {}).name || 'a site';
 function dualOpen() { const by = {};
   for (const e of S.events.filter(x => x.active)) for (const v of visitsOf(e.id)) if (v.status === 'open' && !v.pausedAt) for (const id of new Set([v.startBy, ...(v.crew || [])].filter(Boolean))) (by[id] = by[id] || []).push({ ...v, ev: e });
   return Object.fromEntries(Object.entries(by).filter(([, l]) => l.length > 1)); }
+// A visit with real work on it (photos, ticked addresses, an FLHA, ice melt): pause it rather than cancel it.
+const dfWork = v => !!((v.photos && Object.keys(v.photos).length) || (v.addrTicks || []).some(Boolean) || v.flha || v.melt || v.sanded || v.nfMs);
 function dualFix(pid) { const l = dualOpen()[pid] || []; if (!l.length) return toast('That’s already sorted');
   const d = dialog(`${pname(pid)} is on ${l.length} open sites`, `<p class="small muted" style="margin-top:0">One person can’t be on two sites at once. Pick where they really are: they come off the others.</p>
-    ${l.map((v, i) => `<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="radio" name="dfx" value="${i}" ${v.startBy === pid ? 'checked' : ''} style="width:auto;margin-top:4px"><span><b>${esc(siteNm(v.siteId))}</b> · ${esc((routeById(v.routeId) || {}).label || '')}<br><span class="small muted">started ${esc(t12(v.startMs))} by ${esc(pname(v.startBy))} · crew ${esc((v.crew || []).map(first).join(', '))}</span></span></label>`).join('')}`,
+    ${l.map((v, i) => `<label class="chk" style="display:flex;gap:8px;align-items:flex-start;margin:6px 0"><input type="radio" name="dfx" value="${i}" ${v.startBy === pid ? 'checked' : ''} style="width:auto;margin-top:4px"><span><b>${esc(siteNm(v.siteId))}</b> · ${esc((routeById(v.routeId) || {}).label || '')}<br><span class="small muted">started ${esc((new Date(v.startMs).toDateString() !== new Date().toDateString() ? day(v.startMs) + ' ' : '') + t12(v.startMs))} by ${esc(pname(v.startBy))} · crew ${esc((v.crew || []).map(first).join(', '))}</span>${v.startBy === pid ? `<br><span class="small" data-dfo="${i}">They started this one. If it’s not where they are: <select data-dfa="${i}" style="width:auto;padding:2px 6px"><option value="cancel" ${dfWork(v) ? '' : 'selected'}>Cancel it (started by mistake${dfWork(v) ? '' : ', nothing done'})</option><option value="pause" ${dfWork(v) ? 'selected' : ''}>Pause it (they’ll come back)</option></select></span>` : ''}</span></label>`).join('')}`,
     [{ label: 'Cancel' }, { label: 'Take them off the others', cls: 'primary', run: async dd => { const k = +(($('[name=dfx]:checked', dd) || {}).value ?? -1); if (k < 0) return toast('Pick where they are', 'bad');
-      try { for (const [i, v] of l.entries()) if (i !== k && v.startBy !== pid) await backend.update('visits/' + v.id, { crew: (v.crew || []).filter(x => x !== pid), editedBy: S.me, editedMs: Date.now() }); dd.close(); toast(`${first(pid)} fixed`); }
+      try { const now = Date.now();
+        for (const [i, v] of l.entries()) { if (i === k) continue;
+          if (v.startBy !== pid) { await backend.update('visits/' + v.id, { crew: (v.crew || []).filter(x => x !== pid), editedBy: S.me, editedMs: now }); continue; }
+          // One they started themselves: cancel it (kept, marked cancelled, so the history and numbering stay) or pause it.
+          const how = (($(`[data-dfa="${i}"]`, dd) || {}).value) || 'cancel';
+          if (how === 'pause') { if (!v.pausedAt) await backend.update('visits/' + v.id, { pausedAt: now, pauses: [...(v.pauses || []), { s: now, e: null }], editedBy: S.me, editedMs: now }); }
+          else await backend.update('visits/' + v.id, { status: 'cancelled', endMs: now, endBy: S.me, cancelWhy: `Started by mistake: ${pname(pid)} was on ${siteNm(l[k].siteId)} (office fix)`, editedBy: S.me, editedMs: now }); }
+        dd.close(); toast(`${first(pid)} fixed`); }
       catch (e) { toast(errText(e), 'bad'); } } }]); }
 // Send a crew that's finished (or anyone) over to help another running route: they stay their own crew and work it from the bottom up.
 function sendHelp(eid, rid) { const ev = evById(eid), r = routeById(rid); if (!ev || !r) return;
