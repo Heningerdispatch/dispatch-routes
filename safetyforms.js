@@ -719,7 +719,7 @@ const COR_INC = [['workers', 'Number of workers (clocked in that month)'], ['hou
 const COR_ACT = [['hazard', 'Hazard reports submitted'], ['meetAll', 'Safety meetings & toolbox talks', [['meet', 'in the app'], ['nTool', 'toolbox talks in Nektar'], ['pTool', 'on paper']]],
   ['train', 'Training sessions held', [['orient', 'orientations in the app'], ['pTrain', 'on paper']]], ['drill', 'Drills held'],
   ['inspAll', 'Work site inspections', [['siteInsp', 'in the app'], ['pInsp', 'on paper']]], ['preAll', 'Pre-use inspections', [['hlPre', 'in the app'], ['pPre', 'on paper']]],
-  ['flhaAll', 'FLHAs (site hazard assessments)', [['hlFlha', 'HL crew app'], ['nFlha', 'Nektar'], ['pFlha', 'on paper']]],
+  ['flhaAll', 'FLHAs (site hazard assessments)', [['hlFlha', 'HL crew app'], ['nFlha', 'Nektar'], ['jFlha', 'JW App'], ['pFlha', 'on paper']]],
   ['hlMi', 'Maintenance inspections (equipment)', [['hlMiBad', 'found items to fix (A or B)'], ['hlMiWo', 'became a work order'], ['hlMiFix', 'repairs finished (work order done)']]]];
 const COR_MORE = [['inc', 'Incident reports (all)'], ['loss', 'Loss incidents'], ['refuse', 'Work refusals'], ['harass', 'Harassment or violence reports'], ['illness', 'Occupational illness'],
   ['meetAtt', 'Safety meeting attendees'], ['orientNew', 'Orientations: new hires'], ['quiz', 'Safety training quizzes passed'], ['fha', 'Formal hazard assessments'],
@@ -751,14 +751,15 @@ function corLocal(from, to, ext) {
     Object.entries(PKEY).forEach(([pk, k]) => { if (+x[pk]) add(k, +x[pk]); }); Object.values(x.x || {}).forEach(n => { if (+n) add('pOther', +n); }); });
   if (ext) { ext.visits.forEach(v => { cur = { visit: v.id, k: v.k, t: v.t || 'Site visit', who: v.who || '' }; if (inR(v.k)) { add('hlVisits'); if (v.flha) add('hlFlha'); } });
     (ext.solo || []).forEach(x => { cur = { solo: x.id, k: x.k, t: 'FLHA not on a route' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) add('hlFlha'); });
-    ext.nlog.forEach(x => { cur = { nk: x.id, nkind: x.kind, k: x.k, t: (x.kind === 'flha' ? 'Nektar FLHA' : 'Nektar toolbox meeting') + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); });
+    ext.nlog.forEach(x => { if (x.kind !== 'jw') return; cur = { nk: x.id, nkind: 'jw', k: x.k, t: 'JW App FLHA' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) add('jFlha'); });   // JW App: before Nektar
+    ext.nlog.forEach(x => { if (x.kind === 'jw') return; cur = { nk: x.id, nkind: x.kind, k: x.k, t: (x.kind === 'flha' ? 'Nektar FLHA' : 'Nektar toolbox meeting') + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (!inR(x.k)) return; if (x.kind === 'flha') add('nFlha'); if (x.kind === 'toolbox') add('nTool'); });
     ext.preuse.forEach(x => { cur = { preuse: x.id, k: x.k, t: 'Pre-use inspection' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) { add('hlPre'); if (x.def) add('hlPreDef'); if (x.fixed) add('hlPreFix'); } });
     (ext.minsp || []).forEach(x => { cur = { minsp: x.id, k: x.k, t: 'Maintenance inspection' + (x.t ? ': ' + x.t : ''), who: x.who || '' }; if (inR(x.k)) { add('hlMi'); if (x.bad) add('hlMiBad'); if (x.wo) add('hlMiWo'); if (x.fixed) add('hlMiFix'); } });
     cur = null; const w = {}; (ext.punch || []).forEach(x => { if (inR(x.k)) { w[x.pid] = (w[x.pid] || 0) + x.h; add('hours', x.h); } });
     if (Object.keys(w).length) { o.workers = Object.keys(w).length; o._it.workers = o._it.hours = Object.entries(w).sort((a, b) => b[1] - a[1]).map(([pid, h]) => ({ t: X.pname ? X.pname(pid) : pid, who: Math.round(h * 10) / 10 + ' h' })); } if (o.hours) o.hours = Math.round(o.hours); }
   const cat = (k, ks) => { const l = ks.flatMap(x => o._it[x] || []); if (l.length) o._it[k] = l; };
-  cat('meetAll', ['meet', 'nTool', 'pTool']); cat('train', ['orient', 'pTrain']); cat('inspAll', ['siteInsp', 'pInsp']); cat('preAll', ['hlPre', 'pPre']); cat('flhaAll', ['hlFlha', 'nFlha', 'pFlha']);
-  o.meetAll = (o.meet || 0) + (o.nTool || 0) + (o.pTool || 0); o.train = (o.orient || 0) + (o.pTrain || 0); o.inspAll = (o.siteInsp || 0) + (o.pInsp || 0); o.preAll = (o.hlPre || 0) + (o.pPre || 0); o.flhaAll = (o.hlFlha || 0) + (o.nFlha || 0) + (o.pFlha || 0);
+  cat('meetAll', ['meet', 'nTool', 'pTool']); cat('train', ['orient', 'pTrain']); cat('inspAll', ['siteInsp', 'pInsp']); cat('preAll', ['hlPre', 'pPre']); cat('flhaAll', ['hlFlha', 'nFlha', 'jFlha', 'pFlha']);
+  o.meetAll = (o.meet || 0) + (o.nTool || 0) + (o.pTool || 0); o.train = (o.orient || 0) + (o.pTrain || 0); o.inspAll = (o.siteInsp || 0) + (o.pInsp || 0); o.preAll = (o.hlPre || 0) + (o.pPre || 0); o.flhaAll = (o.hlFlha || 0) + (o.nFlha || 0) + (o.jFlha || 0) + (o.pFlha || 0);
   return o;
 }
 const COR = { preset: 'ytd', from: '', to: '', ext: null, extKey: '', busy: false, more: false };
@@ -776,7 +777,7 @@ export function corTab(p) {
   const [from, to] = corRange(), key = from + '|' + to;
   if (COR.extKey !== key && !COR.busy && X.corData) { COR.busy = true; COR.ext = null; X.corData(from, to).then(e => { COR.ext = e; COR.extKey = key; }).catch(() => { COR.ext = { visits: [], nlog: [], preuse: [], punch: [], err: true }; COR.extKey = key; }).finally(() => { COR.busy = false; X.draw(); }); }
   const ext = COR.extKey === key ? COR.ext : null, ms = monthsIn(from, to), tot = corLocal(from, to, ext), byM = ms.map(m => corLocal(m + '-01', monthEnd(m), ext)), multi = ms.length > 1;
-  const extK = k => ['workers', 'hours', 'hlFlha', 'nFlha', 'nTool', 'hlPre', 'hlPreDef', 'hlPreFix', 'hlVisits', 'meetAll', 'preAll', 'flhaAll'].includes(k);
+  const extK = k => ['workers', 'hours', 'hlFlha', 'nFlha', 'jFlha', 'nTool', 'hlPre', 'hlPreDef', 'hlPreFix', 'hlVisits', 'meetAll', 'preAll', 'flhaAll'].includes(k);
   // A number with records behind it is a link: click to see the list, and click a record to open it.
   const cell = (o, k, mk) => { if (extK(k) && !ext) return '…'; if (!(o[k] || 0)) return '<span class="muted">0</span>'; const v = k === 'hours' ? (o[k] || 0).toLocaleString() : o[k];
     return (o._it[k] || []).length ? `<button type="button" class="link" data-cork="${k}|${mk}" title="See the list" style="font-weight:inherit">${v}</button>` : v; };
@@ -787,7 +788,7 @@ export function corTab(p) {
   const paper = (SF.paper && SF.paper.m) || {}, pm = ms.filter(m => paper[m] && (PAPER.some(([k]) => +paper[m][k]) || (paper[m].files || []).length || Object.keys(paper[m].x || {}).length));
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">COR stats</h2><p class="small muted" style="margin:2px 0 0">Safety statistics by month, laid out like the office spreadsheet. Counted from the app, the HL crew app, Nektar, the time clock and paper records.</p></div>
       <div class="row" style="gap:6px;flex-wrap:wrap"><select id="corP">${[['month', 'This month'], ['m3', 'Last 3 months'], ['ytd', 'Year to date'], ['m12', 'Last 12 months'], ['lastyr', 'Last year'], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${COR.preset === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
-        ${COR.preset === 'custom' ? `<input type="date" id="corF" value="${esc(COR.from || from)}" style="width:auto"><input type="date" id="corT" value="${esc(COR.to || to)}" style="width:auto">` : ''}<button class="btn sm primary" type="button" id="corPaper">✍️ Paper records</button><button class="btn sm" type="button" id="corPrint">Print</button><button class="btn sm" type="button" id="corCsv">Spreadsheet (CSV)</button></div></div>
+        ${COR.preset === 'custom' ? `<input type="date" id="corF" value="${esc(COR.from || from)}" style="width:auto"><input type="date" id="corT" value="${esc(COR.to || to)}" style="width:auto">` : ''}<button class="btn sm primary" type="button" id="corPaper">✍️ Paper records</button>${X.owner && X.owner() ? '<button class="btn sm" type="button" id="corJW">📥 JW App FLHAs</button>' : ''}<button class="btn sm" type="button" id="corPrint">Print</button><button class="btn sm" type="button" id="corCsv">Spreadsheet (CSV)</button></div></div>
     <p class="small muted">${esc(dLong(from))} to ${esc(dLong(to))}${ext && ext.err ? ' · <b style="color:#b8323a">Couldn’t load crew app, Nektar or time clock numbers</b>' : !ext ? ' · loading crew app, Nektar and time clock numbers…' : ''}</p>
     <h3 style="margin:10px 0 4px">Incidents</h3>
     <div class="tscroll"><table class="t cor">${head}<tbody>${rows(COR_INC)}
@@ -805,13 +806,14 @@ export function corTab(p) {
   $$('[data-cork]', p).forEach(b => b.onclick = () => { const [k, mk] = b.dataset.cork.split('|'), o = mk === 'tot' ? tot : byM[+mk], L = [...(o._it[k] || [])].sort((a, c) => String(a.k || '').localeCompare(String(c.k || '')));
     const lbl = (COR_ROWS.find(r => r[0] === k) || [k, k])[1].trim(), when = mk === 'tot' ? `${dLong(from)} to ${dLong(to)}` : moShort(ms[+mk]);
     const opens = it => it.sf || it.visit || it.solo || it.preuse || it.minsp || it.nk || it.paper;
-    const nks = ext && ext.nkPrint ? [['flha', 'Nektar FLHA'], ['toolbox', 'Nektar toolbox meeting']].map(([kd, l]) => [kd, l, L.filter(it => it.nk && it.nkind === kd)]).filter(x => x[2].length) : [];
+    const nks = ext && ext.nkPrint ? [['flha', 'Nektar FLHA'], ['jw', 'JW App FLHA'], ['toolbox', 'Nektar toolbox meeting']].map(([kd, l]) => [kd, l, L.filter(it => it.nk && it.nkind === kd)]).filter(x => x[2].length) : [];
     const d = X.dialog(`${lbl} · ${when}`, `<p class="small muted" style="margin-top:0">${L.length} record${L.length === 1 ? '' : 's'}${L.some(opens) ? ' · tap one to open it' : ''}</p>${nks.map(([kd, l, a]) => `<div class="row" style="gap:6px;flex-wrap:wrap;margin:0 0 8px"><button class="btn sm primary" type="button" data-nkp="${kd}|list">🖨 Print ${l} list (${a.length})</button><button class="btn sm" type="button" data-nkp="${kd}|full">🖨 Print each ${l} in full</button></div>`).join('')}<div class="tscroll"><table class="t"><tbody>${L.map((it, i) => `<tr><td style="white-space:nowrap">${it.k && !it.paper ? esc(dLong(it.k)) : ''}</td><td>${opens(it) ? `<button class="link" type="button" data-corit="${i}">${esc(it.t)}</button>` : esc(it.t)}${it.n ? ` <b>× ${it.n}</b>` : ''}</td><td class="small muted">${esc(it.who || '')}</td></tr>`).join('')}</tbody></table></div>`, [{ label: 'Close' }]);
     $$('[data-nkp]', d.el || document).forEach(b => b.onclick = () => { const [kd, how] = b.dataset.nkp.split('|'), a = nks.find(x => x[0] === kd)[2]; ext.nkPrint(a.map(x => x.nk), how === 'list', `${a.length} record${a.length === 1 ? '' : 's'} · ${when}`); });
     $$('[data-corit]', d.el || document).forEach(x => x.onclick = () => { const it = L[+x.dataset.corit]; d.close();
       if (it.sf) { const r = SF.list.find(y => y.id === it.sf); if (!r) return; SF.draft = { id: r.id, type: r.type, data: JSON.parse(JSON.stringify(r.data || {})), rec: r }; SF.view = 'edit'; window.scrollTo(0, 0); return X.go('sforms'); }
       if (it.paper) return paperForm(it.paper);
       const kind = ['visit', 'solo', 'preuse', 'minsp', 'nk'].find(t => it[t]); if (kind && ext && ext.open && ext.open[kind]) ext.open[kind](it[kind]); }); });
+  if ($('#corJW', p)) $('#corJW', p).onclick = () => import('./jwapp.js').then(m => m.importJW(X, () => { COR.extKey = ''; X.draw(); })).catch(e => toast(errText(e), 'bad'));
   $('#corPaper', p).onclick = () => paperForm(ms[ms.length - 1] || today().slice(0, 7));
   $$('[data-corpm]', p).forEach(b => b.onclick = () => paperForm(b.dataset.corpm));
   const all = [['', 'INCIDENTS'], ...COR_INC, ['', 'SAFETY ACTIVITY'], ...COR_ACT.flatMap(([k, l, sub]) => [[k, l], ...(sub || []).map(([k2, l2]) => [k2, '   ' + l2])])];
