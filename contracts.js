@@ -291,6 +291,8 @@ function oneOffView(el) {
   $('#ooImp', el).onchange = () => { const f = $('#ooImp', el).files[0]; $('#ooImp', el).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
   $('#ooNew', el).onclick = () => editOneOff(null);
   $$('[data-oo]', el).forEach(b => b.onclick = () => editOneOff(O.list.find(o => o.id === b.dataset.oo)));
+  $$('[data-oodel]', el).forEach(b => { const o = O.list.find(x => x.id === b.dataset.oodel); if (o) twoTap(b, ooDelWarn(o), async () => {
+    try { await CX.backend.del('oneoffs/' + o.id); O.list = O.list.filter(x => x.id !== o.id); toast(`${o.name}: deleted`); redo(); } catch (e) { toast(errText(e), 'bad'); } }); });
   $$('[data-oosh]', el).forEach(b => b.onclick = () => { const o = O.list.find(x => x.id === b.dataset.oosh); if (o) jobSheet(o); });
   const back = (sel, o, k) => { sel.value = o[k] || ''; };
   $$('[data-ooe]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.id); if (!o) return; const k = x.dataset.ooe;
@@ -301,6 +303,9 @@ function oneOffView(el) {
   $$('[data-oobi]', el).forEach(x => x.onchange = async () => { const o = O.list.find(j => j.id === x.dataset.oobi); if (!(await ooQuick(o, { bill: x.value }))) back(x, o, 'bill'); else if (O.st === 'clean') redo(); });
   const r = $('#ooRules', el); if (r) r.onclick = () => CX.dialog('Job entry rules', `<ol>${OO_RULES.map(x => `<li style="margin:6px 0">${esc(x)}</li>`).join('')}</ol><p class="small muted">The app checks these when a job is saved and when its status or billing changes. A job that doesn’t pass opens so you can fill in what’s missing.</p>`, [{ label: 'Close', cls: 'primary' }]);
 }
+// Second-tap wording for a job's Delete button: says so when something else hangs off the job.
+const ooDelWarn = o => { const w = o.bill ? 'Already invoiced' : o.proj ? `Has project ${o.projNo || ''}`.trim() : O.list.some(x => x.parent === o.id) ? 'Has corrections' : o.disp && o.disp.eid ? 'Sent to a crew' : '';
+  return w ? w + ': tap again to delete anyway' : 'Tap again to delete'; };
 const ooTag = st => st === 'Ready to Invoice' ? 'amber' : st === 'Closed' ? 'grey' : st === 'Approved' || st === 'In Progress' ? 'green' : st === 'Complete - Pending Review' ? 'blue' : '';
 // In-list editing: job type and terms as dropdowns (an imported value that isn't on the list shows in amber so it can be fixed),
 // description, notes, job code and client right in the row. Each change saves on its own and is logged on the job.
@@ -339,7 +344,7 @@ function ooRowsTidy(L) {
       ${o.proj ? `<div class="oo-corr">🏗️ Project ${esc(o.projNo || '')}: billed by progress bills in Project Management</div>` : ''}${o.parent ? `<div class="oo-corr">🧾 ${o.corr && o.corr.credit ? 'Credit' : 'Correction'} to an invoiced job</div>` : ''}${O.list.some(x => x.parent === o.id) ? `<div class="oo-corr">🧾 Has ${O.list.filter(x => x.parent === o.id).length} correction${O.list.filter(x => x.parent === o.id).length > 1 ? 's' : ''}</div>` : ''}<div class="oo-dtext">${esc(o.desc || '') || '<span class="muted">No description</span>'}</div>${o.notes ? `<div class="oo-note">📝 ${esc(o.notes)}</div>` : ''}</td>
     <td class="oo-st"><select class="ooq st-${ooTag(o.status) || 'none'}" data-oost="${esc(o.id)}" aria-label="Job status" ${o.bill && !jody() ? 'disabled' : ''}>${o.status ? '' : '<option value="" selected>– pick –</option>'}${OO_STATUS.map(x => `<option ${x === o.status ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${dispTag(o)}${o.lost ? '<div class="small"><span class="tag" style="margin-left:0">Lost / old quote</span></div>' : ''}
       ${ooReady(o) || o.bill ? `<button class="btn sm oosheet" type="button" data-oosh="${esc(o.id)}">🖨 Job sheet</button>` : ''}<select class="ooq ${o.bill ? 'st-green' : ''}" data-oobi="${esc(o.id)}" aria-label="Billing status" style="margin-top:4px" ${o.bill && !jody() ? 'disabled' : ''}><option value="">Not invoiced</option>${OO_BILL.map(x => `<option ${x === o.bill ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select>${o.invDate ? `<div class="small muted">Invoiced ${esc(day(ymdMs(o.invDate)))}</div>` : ''}</td>
-    <td class="small muted oo-cr" data-sort="${esc(o.created || '')}">${o.created ? esc(day(ymdMs(o.created))) : ''}</td></tr>`; }).join('')
+    <td class="small muted oo-cr" data-sort="${esc(o.created || '')}"><span class="oo-date">${o.created ? esc(day(ymdMs(o.created))) : ''}</span>${jody() ? `<button class="btn sm danger oodel" type="button" data-oodel="${esc(o.id)}" aria-label="Delete ${esc(o.name)}">🗑 Delete</button>` : ''}</td></tr>`; }).join('')
     || '<tr><td colspan="4" class="muted">No jobs here. Import the Job Tracker workbook, or add one.</td></tr>';
 }
 const jody = () => !!(CX.isJody && CX.isJody());
