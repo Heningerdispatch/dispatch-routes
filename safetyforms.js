@@ -625,7 +625,7 @@ function paintCrew(ctx, host) {
   const r = CS.open && todo.find(x => x.id === CS.open);
   if (!r) {
     const late = x => Date.now() - ((x.askAt || {})[ctx.me()] || Date.now()) > DAY24;
-    host.innerHTML = `<div class="wrap">${todo.map(x => `<button type="button" class="banner ${late(x) ? 'bad' : 'info'} signask" data-sopen="${x.id}">${(w => late(x) ? `⏰ <b>Overdue: please sign ${w}</b>` : `✍️ <b>Sign ${w}</b>`)(x.type === 'meeting' ? 'the safety meeting' : 'your ' + (FORM(x.type) || {}).name.toLowerCase())} <span class="small">${esc(dLong(recDate(x)))}${x.data.loc ? ' · ' + esc(x.data.loc) : ''}</span> <span class="small">Tap to read and sign ›</span></button>`).join('')}</div>`;
+    host.innerHTML = `<div class="wrap">${todo.map(x => `<button type="button" class="banner bad signask" data-sopen="${x.id}">${(w => late(x) ? `⏰ <b>Overdue: please sign ${w}</b>` : `✍️ <b>Sign ${w}</b>`)(x.type === 'meeting' ? 'the safety meeting' : 'your ' + (FORM(x.type) || {}).name.toLowerCase())} <span class="small">${esc(dLong(recDate(x)))}${x.data.loc ? ' · ' + esc(x.data.loc) : ''}</span> <span class="small">Tap to read and sign ›</span></button>`).join('')}</div>`;
     $$('[data-sopen]', host).forEach(b => b.onclick = () => { CS.open = b.dataset.sopen; paintCrew(ctx, host); });
     return;
   }

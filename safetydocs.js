@@ -238,7 +238,7 @@ export function startCrewDocs(ctx) {
   function paint() {
     if (!host) return; const me = ctx.people().find(p => p.id === ctx.me());
     const todo = C.list.filter(d => mustSign(d, me) && !C.mine[d.id + '_' + (d.ver || 1)]), R = crewReading();
-    host.innerHTML = (R && !R.signed ? `<div class="wrap"><button type="button" class="banner info signask" id="rdGo">📖 <b>Safety manual reading</b> <span class="small">${R.done} of ${R.docs.length} read${R.done === R.docs.length ? ': sign to finish' : ''}</span></button></div>` : '') + (todo.length ? `<div class="wrap">${todo.map(d => { const late = d.signAt && Date.now() - d.signAt > 7 * 864e5; return `<button type="button" class="banner ${late ? 'bad' : 'info'} signask" data-dsign="${d.id}">📘 <b>${late ? 'Overdue: read and sign' : 'Read and sign'}</b> ${esc(d.title)} <span class="small">Tap to open ›</span></button>`; }).join('')}</div>` : '');
+    host.innerHTML = (R && !R.signed ? `<div class="wrap"><button type="button" class="banner bad signask" id="rdGo">📖 <b>Safety manual reading</b> <span class="small">${R.done} of ${R.docs.length} read${R.done === R.docs.length ? ': sign to finish' : ''}</span></button></div>` : '') + (todo.length ? `<div class="wrap">${todo.map(d => { const late = d.signAt && Date.now() - d.signAt > 7 * 864e5; return `<button type="button" class="banner ${late ? 'bad' : 'info'} signask" data-dsign="${d.id}">📘 <b>${late ? 'Overdue: read and sign' : 'Read and sign'}</b> ${esc(d.title)} <span class="small">Tap to open ›</span></button>`; }).join('')}</div>` : '');
     $$('[data-dsign]', host).forEach(b => b.onclick = () => crewRead(C.list.find(d => d.id === b.dataset.dsign), true));
     const rg = $('#rdGo', host); if (rg) rg.onclick = readingView;
   }

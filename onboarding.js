@@ -199,7 +199,7 @@ export function startCrewOnboard(ctx) {
     (o.prop || []).some(r => r.item && (r.qty || r.issued)) && !(o.propAck && o.propAck.ver === (o.propVer || 1)) && ['prop', 'Sign for company property you were given'],
     (o.ppe || []).some(r => r.item && +r.cost) && !(o.ppeAck && o.ppeAck.ver === (o.ppeVer || 1)) && ['ppe', 'Sign the payroll deduction authorization']].filter(Boolean);
   const paint = () => { const s = steps();
-    host.innerHTML = s.length ? `<div class="wrap"><button type="button" class="banner info signask" id="obGo">👋 <b>Welcome to Heninger!</b> <span class="small">${s.length} new-hire step${s.length > 1 ? 's' : ''} to finish on your phone</span></button></div>` : '';
+    host.innerHTML = s.length ? `<div class="wrap"><button type="button" class="banner bad signask" id="obGo">👋 <b>Welcome to Heninger!</b> <span class="small">${s.length} new-hire step${s.length > 1 ? 's' : ''} to finish on your phone</span></button></div>` : '';
     const b = $('#obGo', host); if (b) b.onclick = () => crewSteps(ctx, () => o, steps); };
   const u = ctx.backend.watch('onboard/' + ctx.me(), d => { o = d; paint(); }, () => {});
   return () => { u(); host.innerHTML = ''; };

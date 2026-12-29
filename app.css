@@ -442,6 +442,8 @@ tr.pulse td { animation: pulse 1.4s ease-out } @keyframes pulse { 0% { backgroun
 .sfopts.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 18px } .sfopts.cols label { align-items: flex-start } .sfopts.cols input { margin-top: 3px }
 .sfatts { display: grid; border-top: 1px solid var(--line) } .sfatt { display: grid; grid-template-columns: minmax(140px, 220px) 1fr auto; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line) }
 .signask { display: block; width: 100%; text-align: left; cursor: pointer; font: inherit } .signask .small { font-weight: 500 }
+/* Something to sign (safety meeting, orientation, safety manual, new-hire steps): solid red so it can't be missed */
+.banner.bad.signask { background: #c62828; color: #fff; border: 1.5px solid #8f1d24; box-shadow: 0 2px 8px rgba(198,40,40,.35) } .banner.bad.signask b, .banner.bad.signask .small { color: #fff }
 .signcard h3 { margin: 12px 0 4px; font-size: 1rem } .signcard ul { margin: 0; padding-left: 20px }
 @media (max-width: 700px) { .sfopts.cols { grid-template-columns: 1fr } .sfatt { grid-template-columns: 1fr auto } .sfatt > div { grid-column: 1 / -1; grid-row: 2 } }
 .sfform input[type=checkbox], .sfform input[type=radio] { width: auto; display: inline-block; flex: none; margin: 3px 0 0 }
