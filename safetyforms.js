@@ -17,6 +17,12 @@ const SF = { list: [], sigs: {}, certs: [], view: 'list', draft: null, type: '',
 // Signatures people gave on their own phone: sfsigs/{formId}_{personId} = { formId, pid, name, sig, at }.
 const phoneSig = (formId, a) => formId && a && a.pid ? SF.sigs[formId + '_' + a.pid] : null;
 const attSigned = (formId, a) => !!(a.sig || phoneSig(formId, a));
+// Any form: a 'sig' field with `by: '<person field>'` can be signed on that person's own phone (e.g. the worker on an orientation).
+// The person is matched to an employee by name; their phone signature is sfsigs/{formId}_{personId} with `field` = the signature's key.
+const pidByName = n => { const t = String(n || '').trim().toLowerCase(), p = t && X ? X.people().find(x => (x.name || '').trim().toLowerCase() === t) : null; return p ? p.id : ''; };
+const askFields = (def, d) => (def.fields || []).filter(f => f.t === 'sig' && f.by && !d[f.k]).map(f => ({ f, pid: pidByName(d[f.by]) })).filter(x => x.pid);
+const sigOf = (r, f) => { const d = (r && r.data) || {}; if (d[f.k]) return d[f.k]; if (!f.by || !r.id) return ''; const ps = SF.sigs[r.id + '_' + pidByName(d[f.by])]; return ps && (!ps.field || ps.field === f.k) ? ps.sig : ''; };
+const sigsDone = r => (FORM(r.type).fields || []).filter(f => f.t === 'sig').every(f => sigOf(r, f));
 const YNA = ['Yes', 'No', 'N/A'];
 const DAY24 = 24 * 3600 * 1000;
 const N5 = ['1', '2', '3', '4', '5'];
@@ -84,7 +90,8 @@ export const SFORMS = [
     { k: 'eq', t: 'matrix', cols: ['Light auto & trailers', 'Heavy equipment', 'Small engine equipment', 'Electrical tools', 'Manual tools'],
       rows: ['Training categories relevant to the worker', 'Pre-use inspection form (light auto and heavy equipment)', 'Entry / exit – 3 point contact', 'Start up, seatbelt and/or safety bar', 'Shut down, engine cooling, parking, lower attachments', 'Brakes & control locks', 'Basic operations, maneuvering, load handling', 'Loading for transport, securing load', 'Cleaning & maintenance'] },
     { t: 'h', l: 'Acknowledgment & sign off', note: 'I acknowledge that I have received and understood the above orientation. I understand that I must follow all applicable safety procedures and company policies, and I will ask questions if I am unsure about any task or safety requirement.' },
-    { k: 'wSig', t: 'sig', l: 'Worker signature' }, { k: 'tSig', t: 'sig', l: 'Trainer signature' }] },
+    { k: 'wSig', t: 'sig', l: 'Worker signature', by: 'worker' }, { k: 'tSig', t: 'sig', l: 'Trainer signature' }],
+    cert: { title: 'Certificate of Orientation', who: 'worker', by: 'trainer', bySig: 'tSig', what: d => [d.ttype, (d.season || []).length ? d.season.join(' & ') : ''].filter(Boolean).join(' · ') } },
 
   { id: 'visitor', name: 'Visitor log', icon: '🪪', desc: 'Sign visitors in and out of the shop or yard.', log: true, title: d => [d.name, d.company].filter(Boolean).join(', '), fields: [
     { k: 'date', t: 'date', l: 'Date', def: 'today' }, { k: 'name', t: 'text', l: 'Name' }, { k: 'company', t: 'text', l: 'Company' }, { k: 'reason', t: 'text', l: 'Reason for visiting' },
@@ -192,6 +199,7 @@ function statusOf(r) {
   if (def.log) return d.tout ? ['grey', `Out ${t12s(d.tout)}`] : ['blue', 'On site'];
   const out = [];
   if (Array.isArray(d.att) && d.att.length) { const n = d.att.filter(a => attSigned(r.id, a)).length; if (n < d.att.length) out.push(['amber', `${n} of ${d.att.length} signed`]); }
+  const ws = (def.fields || []).filter(f => f.t === 'sig' && f.by && d[f.by] && !sigOf(r, f)); if (ws.length) out.push(['amber', `Waiting for ${ws.map(f => String(d[f.by]).split(' ')[0]).join(', ')} to sign`]);
   const miss = (def.mgr || []).filter(k => !d[k]); if (miss.length) out.push(['amber', 'Needs manager sign-off']);
   const a = actionsOf(r).length; if (a) out.push(['amber', `${a} open action${a === 1 ? '' : 's'}`]);
   const fl = def.flag && def.flag(d); if (fl) out.push(['red', fl]);
@@ -267,6 +275,14 @@ const LIST = { person: 'sfPeople', site: 'sfSites', unit: 'sfUnits' };
 function sigBox(path, v, l) {
   return `<div class="sfsig">${v ? `<img src="${v}" alt="${esc(l)}">` : '<span class="muted small">Not signed</span>'}<button class="btn sm" type="button" data-sig="${path}" data-sigl="${esc(l)}">${v ? 'Sign again' : '✍️ Sign'}</button>${v ? `<button class="link" type="button" data-sigx="${path}">Clear</button>` : ''}</div>`;
 }
+function sigField(f, d, v) {
+  if (v || !f.by) return sigBox(f.k, v, f.l);
+  const D = SF.draft || {}, pid = pidByName(d[f.by]), ps = pid && D.id ? SF.sigs[D.id + '_' + pid] : null;
+  if (ps && ps.sig) return `<div class="sfsig"><img src="${ps.sig}" alt="${esc(f.l)}"><span class="small muted">signed on their phone${ps.at ? ' ' + esc(dLong(new Date(ps.at - new Date().getTimezoneOffset() * 6e4).toISOString().slice(0, 10))) : ''}</span></div>`;
+  const nm = (FORM(D.type) || {}).name || 'form', waiting = D.id && ((D.rec || {}).ask || []).includes(pid);
+  return sigBox(f.k, v, f.l) + (pid ? `<p class="small ${waiting ? '' : 'muted'}" style="margin:4px 0 0">${waiting ? `<span class="tag amber">📱 Waiting: ${esc(d[f.by].split(' ')[0])} can sign on their phone</span>` : `📱 Not here to sign? Save it and <b>${esc(d[f.by])}</b> gets a “Sign your ${esc(nm.toLowerCase())}” message at the top of their HL crew app.`}</p>`
+    : d[f.by] ? `<p class="small muted" style="margin:4px 0 0">“${esc(d[f.by])}” doesn’t match an employee in the app, so it can’t go to their phone. Pick their name from the list.</p>` : '');
+}
 function cellHTML(f, d, i, [k, l, t]) {
   const path = `${f.k}.${i}.${k}`, v = (d[f.k][i] || {})[k] || '';
   if (t === 'sig') return sigBox(path, v, l);
@@ -298,7 +314,7 @@ function fieldHTML(f, d) {
     case 'radio': return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts">${f.opts.map(o => `<label><input type="radio" name="${id}" data-p="${f.k}" value="${esc(o)}" ${v === o ? 'checked' : ''} ${f.redraw ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}${v ? `<button class="link small" type="button" data-clr="${f.k}">clear</button>` : ''}</div></div>`;
     case 'checks': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfopts${f.cols ? ' cols' : ''}">${f.opts.concat(f.other ? ['Other'] : []).map(o => `<label><input type="checkbox" data-pc="${f.k}" value="${esc(o)}" ${arr.includes(o) ? 'checked' : ''} ${f.redraw || (f.other && o === 'Other') ? 'data-rd="1"' : ''}> ${esc(o)}</label>`).join('')}</div>
       ${f.other && arr.includes('Other') ? `<input data-p="${f.k}Other" placeholder="Other: describe" value="${esc(d[f.k + 'Other'] || '')}" style="margin-top:4px">` : ''}</div>`; }
-    case 'sig': case 'sketch': return `<div class="sff ${f.t === 'sketch' ? 'wide' : ''}"><span class="f">${esc(f.l)}</span>${f.t === 'sig' ? sigBox(f.k, v, f.l) : `<div class="sfsig sketch">${v ? `<img src="${v}" alt="">` : '<span class="muted small">Nothing drawn</span>'}<button class="btn sm" type="button" data-sig="${f.k}" data-sigl="${esc(f.l)}" data-big="1" data-bg="${f.bg || ''}">${v ? (f.bg ? '✏️ Add marks' : 'Draw again') : (f.bg ? '✏️ Circle it' : '✏️ Draw')}</button>${v ? `<button class="link" type="button" data-sigx="${f.k}">Clear</button>` : ''}</div>`}</div>`;
+    case 'sig': case 'sketch': return `<div class="sff ${f.t === 'sketch' ? 'wide' : ''}"><span class="f">${esc(f.l)}</span>${f.t === 'sig' ? sigField(f, d, v) : `<div class="sfsig sketch">${v ? `<img src="${v}" alt="">` : '<span class="muted small">Nothing drawn</span>'}<button class="btn sm" type="button" data-sig="${f.k}" data-sigl="${esc(f.l)}" data-big="1" data-bg="${f.bg || ''}">${v ? (f.bg ? '✏️ Add marks' : 'Draw again') : (f.bg ? '✏️ Circle it' : '✏️ Draw')}</button>${v ? `<button class="link" type="button" data-sigx="${f.k}">Clear</button>` : ''}</div>`}</div>`;
     case 'photos': { const arr = v || []; return `<div class="sff wide"><span class="f">${esc(f.l)}</span><div class="sfphotos">${arr.map((src, i) => `<figure><img src="${src}" alt="Photo ${i + 1}"><button class="link small" type="button" data-phx="${f.k}.${i}">Remove</button></figure>`).join('')}
       ${arr.length < 6 ? `<label class="btn sm">📷 Camera<input type="file" accept="image/*" capture="environment" hidden data-ph="${f.k}"></label><label class="btn sm">🖼 From photos<input type="file" accept="image/*" multiple hidden data-ph="${f.k}"></label>` : ''}</div><p class="small muted" style="margin:2px 0 0">Up to 6. They’re shrunk to save space.</p></div>`; }
     case 'attend': { const arr = v || [], fid = SF.draft.id, inIds = arr.map(a => a.pid).filter(Boolean);
@@ -310,13 +326,13 @@ function fieldHTML(f, d) {
         <div class="row" style="gap:6px;flex-wrap:wrap;margin-top:8px"><select data-attadd aria-label="Add a person"><option value="">+ Add an employee…</option>${ppl.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select>
         <button class="btn sm" type="button" data-attall>+ Add all crew</button><input id="sfAttName" placeholder="Someone else (name)" style="width:180px"><button class="btn sm" type="button" data-attname>Add</button></div>
         <p class="small muted" style="margin:6px 0 0">When you save, employees who haven’t signed get a “Sign the safety meeting” message at the top of their HL crew app. They read the meeting summary and sign with a finger. You can also sign for someone here, or attach a photo of a paper sign-in sheet below.</p></div>`; }
-    case 'ynna': return f.sections.map(([sec, items]) => `<div class="sff wide"><h4 class="sfsub">${esc(sec)}</h4><div class="sfyn">${items.map(it => { const key = `${f.k}.${it.replace(/\./g, '')}`, cur = getP(d, key) || {};
+    case 'ynna': return f.sections.map(([sec, items], si) => `<div class="sff wide"><h4 class="sfsub">${esc(sec)} <button class="btn sm" type="button" data-ynall="${f.k}|${si}" style="margin-left:6px" title="Answers Yes to every one not answered yet">All Yes</button></h4><div class="sfyn">${items.map(it => { const key = `${f.k}.${it.replace(/\./g, '')}`, cur = getP(d, key) || {};
       return `<div class="sfynrow ${cur.v === 'No' ? 'no' : ''}"><span>${esc(it)}</span><div class="seg2 sm">${YNA.map(o => `<button type="button" data-yn="${key}" data-v="${o}" aria-pressed="${cur.v === o}">${o}</button>`).join('')}</div><input data-p="${key}.c" placeholder="Comments / corrective actions" value="${esc(cur.c || '')}"></div>`; }).join('')}</div></div>`).join('');
     case 'okd': { const kinds = d[f.by] || []; if (!kinds.length) return '<p class="small muted sff wide">Tick what’s being inspected to see its checklist.</p>';
       return kinds.map(kd => `<div class="sff wide"><h4 class="sfsub">${esc(kd)}</h4><div class="sfyn">${(f.groups[kd] || []).map(it => { const key = `${f.k}.${(kd + ': ' + it).replace(/\./g, '')}`, cur = getP(d, key) || '';
         return `<div class="sfynrow ${cur === 'Defect' ? 'no' : ''}"><span>${esc(it)}</span><div class="seg2 sm">${['OK', 'Defect', 'N/A'].map(o => `<button type="button" data-ok="${key}" data-v="${o}" aria-pressed="${cur === o}">${o}</button>`).join('')}</div></div>`; }).join('')}
         <p class="row" style="margin:6px 0 0"><button class="btn sm" type="button" data-allok="${f.k}|${esc(kd)}">All OK</button></p></div></div>`).join(''); }
-    case 'ticks': return f.sections.map(([sec, items]) => `<div class="sff wide"><h4 class="sfsub">${esc(sec)}</h4><div class="sfyn">${items.map(it => { const key = `${f.k}.${it.replace(/\./g, '')}`, cur = getP(d, key) || {};
+    case 'ticks': return f.sections.map(([sec, items], si) => `<div class="sff wide"><h4 class="sfsub">${esc(sec)} <button class="btn sm" type="button" data-tkall="${f.k}|${si}" style="margin-left:6px">${items.every(it => (getP(d, `${f.k}.${it.replace(/\./g, '')}`) || {}).ok) ? 'Untick all' : '✓ Tick all'}</button></h4><div class="sfyn">${items.map(it => { const key = `${f.k}.${it.replace(/\./g, '')}`, cur = getP(d, key) || {};
       return `<div class="sfynrow tick"><label><input type="checkbox" data-pb="${key}.ok" ${cur.ok ? 'checked' : ''}> ${esc(it)}</label><input data-p="${key}.n" placeholder="Notes" value="${esc(cur.n || '')}"></div>`; }).join('')}</div></div>`).join('');
     case 'matrix': return `<div class="sff wide"><div class="tscroll"><table class="t sfmx"><thead><tr><th></th>${f.cols.map(c => `<th>${esc(c)}</th>`).join('')}<th>Notes</th></tr></thead><tbody>${f.rows.map((r, ri) => `<tr><td>${ri === 0 ? `<i>${esc(r)}</i>` : esc(r)}</td>${f.cols.map((c, ci) => `<td style="text-align:center"><input type="checkbox" aria-label="${esc(r + ': ' + c)}" data-pb="${f.k}.r${ri}.c${ci}" ${getP(d, `${f.k}.r${ri}.c${ci}`) ? 'checked' : ''}></td>`).join('')}<td><input data-p="${f.k}.r${ri}.n" value="${esc(getP(d, `${f.k}.r${ri}.n`) || '')}" aria-label="Notes"></td></tr>`).join('')}</tbody></table></div></div>`;
     case 'fixed': return `<div class="sff wide"><div class="sfyn">${f.rows.map(r => { const key = `${f.k}.${r.replace(/\./g, '')}`; return `<div class="sfynrow tick"><span>${esc(r)}</span><input data-p="${key}" placeholder="${esc(f.col)}" value="${esc(getP(d, key) || '')}"></div>`; }).join('')}</div></div>`;
@@ -366,6 +382,8 @@ function wireEditor(p) {
   p.onclick = e => { const b = e.target.closest('button'); if (!b || !p.contains(b)) return;
     if (b.dataset.yn) { const cur = getP(d, b.dataset.yn) || {}; setP(d, b.dataset.yn, { ...cur, v: cur.v === b.dataset.v ? '' : b.dataset.v }); D.dirty = true; repaint(); }
     else if (b.dataset.ok) { setP(d, b.dataset.ok, getP(d, b.dataset.ok) === b.dataset.v ? '' : b.dataset.v); D.dirty = true; repaint(); }
+    else if (b.dataset.tkall) { const [k, si] = b.dataset.tkall.split('|'), f = def.fields.find(x => x.k === k), keys = f.sections[+si][1].map(it => `${k}.${it.replace(/\./g, '')}`), all = keys.every(key => (getP(d, key) || {}).ok); keys.forEach(key => setP(d, key + '.ok', !all)); D.dirty = true; repaint(); }
+    else if (b.dataset.ynall) { const [k, si] = b.dataset.ynall.split('|'), f = def.fields.find(x => x.k === k); f.sections[+si][1].forEach(it => { const key = `${k}.${it.replace(/\./g, '')}`; if (!(getP(d, key) || {}).v) setP(d, key + '.v', 'Yes'); }); D.dirty = true; repaint(); }
     else if (b.dataset.allok) { const [k, kd] = b.dataset.allok.split('|'), f = def.fields.find(x => x.k === k); (f.groups[kd] || []).forEach(it => { const key = `${k}.${(kd + ': ' + it).replace(/\./g, '')}`; if (!getP(d, key)) setP(d, key, 'OK'); }); D.dirty = true; repaint(); }
     else if (b.dataset.rowadd) { const f = def.fields.find(x => x.k === b.dataset.rowadd); d[f.k] = [...(d[f.k] || []), blankRow(f)]; D.dirty = true; repaint(); }
     else if (b.dataset.rowx) { const [k, i] = b.dataset.rowx.split('.'); d[k].splice(+i, 1); D.dirty = true; repaint(); }
@@ -387,12 +405,13 @@ function wireEditor(p) {
   const del = $('#sfDel', p); if (del) twoTap(del, (n => n ? 'Tap again to delete. ' + n : 'Tap again to delete')(retainNote(D.type, (D.data || {})[(FORM(D.type) || {}).dateKey || 'date'])), async () => { try { await X.backend.del('sforms/' + D.id); toast('Deleted'); leave(); } catch (e) { toast(errText(e), 'bad'); } });
   async function save(andPrint) {
     const now = Date.now(), title = (def.title(d) || '').slice(0, 120);
-    const ask = Array.isArray(d.att) ? d.att.filter(a => a.pid && !a.sig).map(a => a.pid) : [];
+    const af = askFields(def, d).filter(x => !(D.id && SF.sigs[D.id + '_' + x.pid])), sigAsk = Object.fromEntries(af.map(x => [x.pid, x.f.k]));
+    const ask = [...(Array.isArray(d.att) ? d.att.filter(a => a.pid && !a.sig).map(a => a.pid) : []), ...af.map(x => x.pid)];
     const old = (D.rec && D.rec.askAt) || {}, askAt = Object.fromEntries(ask.map(pid => [pid, old[pid] || now]));   // when each person was first asked to sign (24 h to sign)
-    const rec = D.id ? { data: d, title, ask, askAt, upd: now, updBy: X.me() } : { type: def.id, data: d, title, ask, askAt, by: X.me(), byName: meName(), at: now, upd: now };
+    const rec = D.id ? { data: d, title, ask, askAt, sigAsk, upd: now, updBy: X.me() } : { type: def.id, data: d, title, ask, askAt, sigAsk, by: X.me(), byName: meName(), at: now, upd: now };
     const size = JSON.stringify(rec).length; if (size > 900000) return toast('Too big to save: remove a photo or two', 'bad');
     const id = D.id || X.backend.newId('sforms');
-    try { await X.backend.set('sforms/' + id, rec, { merge: true }); toast('Saved'); if (!D.id && def.id === 'incident' && X.incidentNew) X.incidentNew({ id, ...rec }); const full = { ...(D.rec || {}), ...rec, id }; if (andPrint) printRec(full); leave(); } catch (e) { toast(errText(e), 'bad'); }
+    try { await X.backend.set('sforms/' + id, rec, { merge: true }); toast(af.length ? `Saved. ${af.map(x => d[x.f.by].split(' ')[0]).join(', ')} can sign it on their phone` : 'Saved'); if (!D.id && def.id === 'incident' && X.incidentNew) X.incidentNew({ id, ...rec }); const full = { ...(D.rec || {}), ...rec, id }; if (andPrint) printRec(full); leave(); } catch (e) { toast(errText(e), 'bad'); }
   }
 }
 function addPhotos(input) {
@@ -454,7 +473,7 @@ export function recDoc(r, blank = false) {
     if (['text', 'person', 'site', 'unit', 'date', 'time'].includes(f.t)) { kv.push(`<div><span>${esc(f.l)}:</span>${fmt(f, v)}</div>`); continue; }
     if (f.t === 'sitepick') { kv.push(`<div><span>${esc(f.l.replace(/ \(from Addresses\)/, ''))}:</span>${val(v)}</div>`); continue; }
     if (f.t === 'people') { kv.push(`<div class="w"><span>${esc(f.l)}:</span>${val((v || []).map(pnm).filter(Boolean).join(', '))}</div>`); continue; }
-    if (f.t === 'sig') { kv.push(`<div class="sig"><span>${esc(f.l)}:</span>${img(v, '')}</div>`); continue; }
+    if (f.t === 'sig') { kv.push(`<div class="sig"><span>${esc(f.l)}:</span>${img(v || (blank ? '' : sigOf(r, f)), '')}</div>`); continue; }
     if (f.t === 'radio') { kv.push(`<div><span>${esc(f.l)}:</span>${val(v)}</div>`); continue; }
     if (f.t === 'area') { kv.push(`<div class="w"><span>${esc(f.l)}:</span>${blank && !v ? '<div class="box"></div>' : `<div class="pre">${val(v)}</div>`}</div>`); continue; }
     if (f.t === 'checks') { const arr = v || []; kv.push(`<div class="w"><span>${esc(f.l)}:</span><div class="opts${f.cols ? ' c2' : ''}">${f.opts.concat(f.other ? ['Other'] : []).map(o => `<span class="chk">${arr.includes(o) ? '☑' : '☐'} ${esc(o)}${o === 'Other' ? (d[f.k + 'Other'] && arr.includes(o) ? ': ' + esc(d[f.k + 'Other']) : ': <span class="line" style="min-width:140px"></span>') : ''}</span>`).join('')}</div></div>`); continue; }
@@ -484,7 +503,28 @@ export function recDoc(r, blank = false) {
   return (`<!doctype html><html><head><meta charset="utf-8"><title>${esc(def.name)}${r.title ? ' – ' + esc(r.title) : ''}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>${esc(def.name.toUpperCase())}</h1><div class="sub">${esc([r.title, dLong(recDate(r))].filter(Boolean).join(' · '))}</div></div>
     <div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
-    ${html}<p class="foot">${by}${by ? '.' : ''}</p></section>${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+    ${html}<p class="foot">${by}${by ? '.' : ''}</p></section>${!blank && def.cert && sigsDone(r) ? certHTML(r) : ''}${PG_WRAP}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`);
+}
+
+/* ---------- Certificate (forms with `cert`, e.g. the worker orientation): printed after the form once everyone has signed,
+   and from the employee's safety profile. */
+function certHTML(r) {
+  const def = FORM(r.type), c = def.cert, d = r.data || {}, co = X.company() || {}, sg = def.fields.find(f => f.k === c.bySig), ts = sg ? sigOf(r, sg) : '';
+  return `<section style="break-before:page;page-break-before:always;padding:14mm 0 0"><div style="max-width:178mm;margin:0 auto;border:3px double #2f6b3a;border-radius:10px;padding:16mm 14mm 12mm;text-align:center;font-family:Georgia,'Times New Roman',serif;color:#14202b">
+    <img src="${new URL('logo.png', location.href).href}" alt="" style="height:58px">
+    <div style="font:700 26px/1.2 Georgia,serif;letter-spacing:1.5px;color:#20412a;margin:10px 0 4px">${esc(c.title.toUpperCase())}</div>
+    <div style="font-size:13px;color:#4a5a68">This certifies that</div>
+    <div style="font:700 28px/1.3 Georgia,serif;margin:8px auto 6px;padding-bottom:4px;border-bottom:1px solid #9fb5a5;max-width:120mm">${esc(d[c.who] || '')}</div>
+    <div style="font-size:13px;color:#14202b">has completed ${esc(co.name || 'Heninger Landscaping')}’s ${esc(def.name.toLowerCase().replace(/ checklist$/, ''))}</div>
+    <div style="font-size:12.5px;color:#4a5a68;margin-top:3px">${esc(c.what ? c.what(d) : '')}</div>
+    <div style="font-size:13px;margin-top:6px">on <b>${esc(dLong(recDate(r)))}</b></div>
+    <div style="display:flex;justify-content:space-between;gap:20mm;margin-top:16mm;text-align:left;font:11px system-ui,Arial,sans-serif;color:#4a5a68">
+      <div style="flex:1;border-top:1px solid #14202b;padding-top:3px;position:relative">${ts ? `<img src="${ts}" alt="" style="height:38px;position:absolute;bottom:18px;left:0">` : ''}${esc(d[c.by] || '')}<br>Trainer</div>
+      <div style="flex:1;border-top:1px solid #14202b;padding-top:3px">${esc(co.name || 'Heninger Landscaping')}<br>${esc(co.address || '4605 1st Street SE, Calgary, AB')}</div></div></div></section>`;
+}
+export function printFormCert(r) {
+  const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(FORM(r.type).cert.title)} – ${esc(r.title || '')}</title><style>body{margin:0}@page{margin:0}</style></head><body>${certHTML(r).replace('break-before:page;page-break-before:always;', '')}<script>window.onload=()=>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close();
 }
 
 // A filled-in safety meeting printed as proper minutes: summary, topics, concerns, action items, and the attendance sign-off with each signature.
@@ -570,7 +610,7 @@ function printMeetingReport() {
 const CS = { mine: [], signed: {}, open: null, seen: null };
 export function startCrewSign(ctx) {
   const host = document.getElementById('signbar'); if (!host) return () => {};
-  const u1 = ctx.backend.watchList('sforms', [['ask', 'array-contains', ctx.me()]], rs => { CS.mine = rs.filter(r => r.type === 'meeting'); paintCrew(ctx, host); }, () => {});
+  const u1 = ctx.backend.watchList('sforms', [['ask', 'array-contains', ctx.me()]], rs => { CS.mine = rs.filter(r => r.type === 'meeting' || (r.sigAsk || {})[ctx.me()]); paintCrew(ctx, host); }, () => {});
   const u2 = ctx.backend.watchList('sfsigs', [['pid', '==', ctx.me()]], ss => { CS.signed = Object.fromEntries(ss.map(x => [x.formId, x])); paintCrew(ctx, host); }, () => {});
   return () => { u1(); u2(); host.innerHTML = ''; };
 }
@@ -584,10 +624,11 @@ function paintCrew(ctx, host) {
   const r = CS.open && todo.find(x => x.id === CS.open);
   if (!r) {
     const late = x => Date.now() - ((x.askAt || {})[ctx.me()] || Date.now()) > DAY24;
-    host.innerHTML = `<div class="wrap">${todo.map(x => `<button type="button" class="banner ${late(x) ? 'bad' : 'info'} signask" data-sopen="${x.id}">${late(x) ? '⏰ <b>Overdue: please sign the safety meeting</b>' : '✍️ <b>Sign the safety meeting</b>'} <span class="small">${esc(dLong(recDate(x)))}${x.data.loc ? ' · ' + esc(x.data.loc) : ''}</span> <span class="small">Tap to read and sign ›</span></button>`).join('')}</div>`;
+    host.innerHTML = `<div class="wrap">${todo.map(x => `<button type="button" class="banner ${late(x) ? 'bad' : 'info'} signask" data-sopen="${x.id}">${(w => late(x) ? `⏰ <b>Overdue: please sign ${w}</b>` : `✍️ <b>Sign ${w}</b>`)(x.type === 'meeting' ? 'the safety meeting' : 'your ' + (FORM(x.type) || {}).name.toLowerCase())} <span class="small">${esc(dLong(recDate(x)))}${x.data.loc ? ' · ' + esc(x.data.loc) : ''}</span> <span class="small">Tap to read and sign ›</span></button>`).join('')}</div>`;
     $$('[data-sopen]', host).forEach(b => b.onclick = () => { CS.open = b.dataset.sopen; paintCrew(ctx, host); });
     return;
   }
+  if (r.type !== 'meeting') return paintCrewForm(ctx, host, r);
   const d = r.data, tp = (d.agenda || []).map(x => x === 'Other' && d.agendaOther ? d.agendaOther : x), acts = (d.actions || []).filter(a => a.item);
   const me = (ctx.people().find(p => p.id === ctx.me()) || {}).name || '';
   host.innerHTML = `<div class="wrap"><div class="card signcard"><h2 style="margin:0 0 4px">🗣️ Safety meeting</h2><p class="small muted" style="margin:0">${esc(dLong(recDate(r)))}${d.time ? ' · ' + esc(t12s(d.time)) : ''}${d.loc ? ' · ' + esc(d.loc) : ''}${d.fac ? ' · led by ' + esc(d.fac) : ''}</p>
@@ -614,6 +655,38 @@ function paintCrew(ctx, host) {
   host.scrollIntoView({ block: 'start' });
 }
 
+// Crew app: read and sign a form that asks for your signature (e.g. your worker orientation): what was covered, then sign with a finger.
+function paintCrewForm(ctx, host, r) {
+  const def = FORM(r.type), d = r.data || {}, k = (r.sigAsk || {})[ctx.me()], sf = def.fields.find(f => f.k === k) || {};
+  const me = (ctx.people().find(p => p.id === ctx.me()) || {}).name || '';
+  const at = def.fields.indexOf(sf), note = (def.fields.slice(0, at).reverse().find(f => f.t === 'h' && f.note) || {}).note || 'By signing, I confirm the information above is correct.';
+  const parts = def.fields.map(f => {
+    if (f.t === 'ticks') return f.sections.map(([sec, items]) => { const on = items.filter(it => (getP(d, `${f.k}.${it.replace(/\./g, '')}`) || {}).ok); return on.length ? `<h3>${esc(sec)}</h3><ul>${on.map(it => { const n = (getP(d, `${f.k}.${it.replace(/\./g, '')}`) || {}).n; return `<li>${esc(it)}${n ? ` <span class="small muted">(${esc(n)})</span>` : ''}</li>`; }).join('')}</ul>` : ''; }).join('');
+    if (f.t === 'matrix') { const rows = f.rows.map((rw, ri) => [rw, f.cols.filter((c, ci) => getP(d, `${f.k}.r${ri}.c${ci}`))]).filter(([, cs]) => cs.length); return rows.length ? `<h3>Equipment & tool training</h3><ul>${rows.map(([rw, cs]) => `<li>${esc(rw)}: <span class="small">${esc(cs.join(', '))}</span></li>`).join('')}</ul>` : ''; }
+    return '';
+  }).join('');
+  const who = def.fields.filter(f => f.t === 'person' && f.k !== sf.by && d[f.k]).map(f => `${esc(f.l.replace(/ name$/i, ''))}: ${esc(d[f.k])}`).join(' · ');
+  host.innerHTML = `<div class="wrap"><div class="card signcard"><h2 style="margin:0 0 4px">${def.icon || '✍️'} ${esc(def.name)}</h2><p class="small muted" style="margin:0">${esc(dLong(recDate(r)))}${who ? ' · ' + who : ''}${d.ttype ? ' · ' + esc(d.ttype) : ''}</p>
+    ${parts || '<p class="small muted">Ask the office if you want to see the whole form.</p>'}
+    <p class="banner info small" style="font-weight:500">${esc(note)}</p>
+    <label class="f">${esc(sf.l || 'Signature')}: sign here, ${esc(me.split(' ')[0])}</label><canvas id="csPad" width="520" height="180" style="width:100%;aspect-ratio:520/180;border:1px solid var(--line);border-radius:8px;background:#fff;touch-action:none"></canvas>
+    <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap"><button class="btn" type="button" id="csBack">Later</button><button class="btn" type="button" id="csClr">Clear</button><button class="btn primary" type="button" id="csSign">Sign</button></div>
+    <p class="small muted">Something not right? Tell your trainer or the office before you sign.</p></div></div>`;
+  const c = $('#csPad', host), g = c.getContext('2d'); g.lineWidth = 2.4; g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = '#14202b';
+  let on = false; const pt = e => { const b = c.getBoundingClientRect(); return [(e.clientX - b.left) * c.width / b.width, (e.clientY - b.top) * c.height / b.height]; };
+  c.onpointerdown = e => { on = true; c.setPointerCapture(e.pointerId); const [x, y] = pt(e); g.beginPath(); g.moveTo(x, y); };
+  c.onpointermove = e => { if (!on) return; const [x, y] = pt(e); g.lineTo(x, y); g.stroke(); c.dataset.ink = '1'; };
+  c.onpointerup = c.onpointercancel = () => { on = false; };
+  $('#csBack', host).onclick = () => { CS.open = null; paintCrew(ctx, host); };
+  $('#csClr', host).onclick = () => { g.clearRect(0, 0, c.width, c.height); c.dataset.ink = ''; };
+  $('#csSign', host).onclick = async () => {
+    if (!c.dataset.ink) return toast('Sign in the box first', 'bad');
+    try { await ctx.backend.set(`sfsigs/${r.id}_${ctx.me()}`, { formId: r.id, pid: ctx.me(), name: me, field: k, sig: c.toDataURL('image/png'), at: Date.now() }); toast('✓ Signed. Thanks!'); CS.open = null; window.scrollTo(0, 0); }
+    catch (e) { toast(errText(e), 'bad'); }
+  };
+  host.scrollIntoView({ block: 'start' });
+}
+
 /* ---------- Safety dashboard (first page of the Safety menu) ----------
    Overdue follow-ups, signatures not given within 24 hours, this month's meeting, unfixed pre-use defects, certificates expiring, visitors on site,
    and this month / year-to-date numbers. */
@@ -621,6 +694,7 @@ const daysLate = k => Math.round((new Date(today() + 'T12:00') - new Date(k + 'T
 const agoTxt = ms => { const h = (Date.now() - ms) / 36e5; return h < 48 ? `${Math.floor(h)} h ago` : `${Math.floor(h / 24)} days ago`; };
 function lateSigs() {
   return SF.list.filter(r => r.type === 'meeting').flatMap(r => (r.data.att || []).filter(a => a.pid && !attSigned(r.id, a)).map(a => ({ r, a, at: (r.askAt || {})[a.pid] || r.at || 0 })))
+    .concat(SF.list.filter(r => r.type !== 'meeting' && r.sigAsk).flatMap(r => Object.entries(r.sigAsk).filter(([pid, k]) => { const f = (FORM(r.type).fields || []).find(x => x.k === k); return f && pidByName(r.data[f.by]) === pid && !sigOf(r, f); }).map(([pid]) => ({ r, a: { pid, name: pnm(pid) || pid }, at: (r.askAt || {})[pid] || r.at || 0 }))))
     .filter(x => Date.now() - x.at > DAY24).sort((a, b) => a.at - b.at);
 }
 const expiring = () => SF.certs.filter(c => c.expires && c.expires <= addDaysK(today(), 30) && !X.people().some(p => p.id === c.pid && p.active === false)).sort((a, b) => a.expires.localeCompare(b.expires));
@@ -666,7 +740,7 @@ export function safetyDash(p) {
   const tile = (n, l, c, go) => `<button type="button" class="sdtile ${c}" ${go ? `data-sdgo="${go}"` : ''}><b>${n}</b><span>${l}</span></button>`;
   p.innerHTML = `<div class="card"><h2 style="margin-top:0">Safety dashboard</h2>
     <div class="sdtiles">${tile(over.length, 'Follow-ups past due', over.length ? 'red' : 'green', 'over')}${tile(schOver.length, 'Scheduled safety items overdue', schOver.length ? 'red' : sch.some(x => x.st === 'soon') ? 'amber' : 'green', 'sched')}
-      ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Meeting signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
+      ${tile(tr.length, 'Training & tickets expiring or due', tr.some(x => x.late) ? 'red' : tr.length ? 'amber' : 'green', 'train')}${tile(sigs.length, 'Signatures over 24 h', sigs.length ? 'red' : 'green', 'sigs')}
       ${crewNew.length ? tile(crewNew.length, 'New incident reports from crews', 'red', 'crewinc') : ''}${flagged.length ? tile(flagged.length, 'Incidents with WCB reports due', 'red', 'inc') : ''}${certsDue().length ? tile(certsDue().length, 'Company certificates expiring', certsDue().some(d => d.expires < today()) ? 'red' : 'amber', 'docs') : ''}${tile(docs.length, 'Documents not read & signed', docs.length ? 'amber' : 'green', 'docs')}${qz.length ? tile(qz.length, 'Safety quiz not passed yet', 'amber', 'quiz') : ''}${onsite.length ? tile(onsite.length, 'Visitors on site', 'blue', '') : ''}${onb.length ? tile(onb.length, `New hire${onb.length > 1 ? 's' : ''} onboarding (${onb.reduce((a, o) => a + o.left, 0)} items open)`, 'blue', 'onb') : ''}</div>
       ${an ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid ${an.red ? '#b8323a' : '#2f6b3a'};background:${an.red ? '#fdf1ec' : '#eef3ef'}"><span>📋 ${an.html}</span><button class="btn sm" type="button" data-sdgo="audit">COR audit ›</button></div>` : ''}
       ${pn ? `<div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding:10px;border-radius:8px;border:1.5px solid #c96a12;background:#fff5ea"><span>📈 ${esc(pn)}</span><button class="btn sm" type="button" data-sdgo="plan">Action plan ›</button></div>` : ''}</div>
@@ -680,9 +754,9 @@ export function safetyDash(p) {
     ${tr.length ? `<div class="card" id="sd_train"><h3 style="margin-top:0">Training & tickets expiring or due</h3><ul class="tclist">${tr.map(x => `<li><b>${esc(pnm(x.pid))}</b>: ${esc(x.what)} <span class="tag ${x.late ? 'red' : 'amber'}">${x.c ? (x.late ? 'expired ' : 'expires ') : (x.late ? 'was due ' : 'due ')}${esc(dLong(x.date))}</span> <button class="link small" type="button" data-prof="${x.pid}">Open profile</button></li>`).join('')}</ul></div>` : ''}
     ${crewNew.length ? `<div class="card" id="sd_crewinc"><h3 style="margin-top:0">New incident reports from crews</h3><p class="small muted" style="margin-top:0">Open each one and finish the office sections.</p><ul class="tclist">${crewNew.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}"><b>${esc(r.title || 'Incident')}</b></button> <span class="small muted">${esc(dLong(recDate(r)))}${r.data.itime ? ' ' + esc(t12s(r.data.itime)) : ''} · from ${esc(r.byName || r.data.rep || '')}${r.data.treat && r.data.treat !== 'No treatment needed' ? ' · ' + esc(r.data.treat) : ''}</span></li>`).join('')}</ul></div>` : ''}
     ${flagged.length ? `<div class="card" id="sd_inc"><h3 style="margin-top:0">Incidents: WCB reports</h3><ul class="tclist">${flagged.map(r => `<li><button class="link" type="button" data-sfopen="${r.id}">${esc(r.title || 'Incident')}, ${esc(dLong(recDate(r)))}</button> <span class="tag ${incFlag(r.data).includes('overdue') ? 'red' : 'amber'}">${esc(incFlag(r.data))}</span> <span class="small muted">due by ${esc(fmtAt(incAt(r.data) + 72 * 36e5))}</span></li>`).join('')}</ul></div>` : ''}
-    ${sigs.length ? `<div class="card" id="sd_sigs"><h3 style="margin-top:0">Haven’t signed the safety meeting within 24 hours</h3><p class="small muted" style="margin-top:0">They also see a red “Overdue: please sign” message on their crew app, and their phone buzzes when they open it.</p><ul class="tclist">
-      ${sigs.map(({ r, a, at }) => { const pp = X.people().find(x => x.id === a.pid), sl = smsLink(pp, `Hi ${a.name.split(' ')[0]}, please sign the safety meeting from ${dLong(recDate(r))} in your HL app. Thanks!`);
-        return `<li><b>${esc(a.name)}</b>: safety meeting ${esc(dLong(recDate(r)))} <span class="small muted">· asked ${esc(agoTxt(at))}</span> ${sl ? `<a class="btn sm" href="${esc(sl)}">💬 Text a reminder</a>` : '<span class="small muted">(no phone number on file)</span>'} <button class="link small" type="button" data-sfopen="${r.id}">Open meeting</button></li>`; }).join('')}</ul></div>` : ''}
+    ${sigs.length ? `<div class="card" id="sd_sigs"><h3 style="margin-top:0">Haven’t signed within 24 hours</h3><p class="small muted" style="margin-top:0">They also see a red “Overdue: please sign” message on their crew app, and their phone buzzes when they open it.</p><ul class="tclist">
+      ${sigs.map(({ r, a, at }) => { const pp = X.people().find(x => x.id === a.pid), sl = smsLink(pp, `Hi ${a.name.split(' ')[0]}, please sign ${r.type === 'meeting' ? 'the safety meeting' : 'your ' + FORM(r.type).name.toLowerCase()} from ${dLong(recDate(r))} in your HL app. Thanks!`);
+        return `<li><b>${esc(a.name)}</b>: ${esc(r.type === 'meeting' ? 'safety meeting' : FORM(r.type).name.toLowerCase())} ${esc(dLong(recDate(r)))} <span class="small muted">· asked ${esc(agoTxt(at))}</span> ${sl ? `<a class="btn sm" href="${esc(sl)}">💬 Text a reminder</a>` : '<span class="small muted">(no phone number on file)</span>'} <button class="link small" type="button" data-sfopen="${r.id}">Open ${r.type === 'meeting' ? 'meeting' : 'form'}</button></li>`; }).join('')}</ul></div>` : ''}
     ${qz.length ? `<div class="card" id="sd_quiz"><h3 style="margin-top:0">Safety quiz sent, not passed yet</h3><ul class="tclist">${qz.map(a => `<li><b>${esc(pnm(a.pid))}</b> <span class="small muted">· sent ${esc(agoTxt(a.at))}</span> <button class="link small" type="button" data-prof="${a.pid}">Open profile</button></li>`).join('')}</ul></div>` : ''}
     <div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:6px"><h3 style="margin:0">Safety numbers</h3><button class="btn sm" type="button" data-sdgo="cor">COR stats ›</button></div>
       <div class="tscroll" style="margin-top:8px"><table class="t"><thead><tr><th></th><th class="n">This month</th><th class="n">Year to date</th></tr></thead><tbody>
@@ -905,7 +979,7 @@ function profile(p, x) {
   p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;gap:8px;flex-wrap:wrap"><button class="btn sm" type="button" id="spBack">‹ All employees</button><div class="row" style="gap:6px">${X.onb ? `<button class="btn sm" type="button" id="spOnb">🧾 ${X.onb.count(x.id) ? 'Onboarding' : 'Start onboarding'}</button>` : ''}<button class="btn sm" type="button" id="spOrient">+ Start an orientation</button><button class="btn sm" type="button" id="spPrint">Print profile</button></div></div>
     <div class="sfhead"><img src="logo.png" alt=""><div><h2 style="margin:0">${esc(x.name)}${hscRole(x.id) ? ` <span class="tag blue">👷 ${esc(hscRole(x.id))}</span>` : ''}</h2><div class="small muted">${esc([x.position, t.hired ? 'hired ' + dLong(t.hired) : '', x.phone].filter(Boolean).join(' · '))}</div></div></div>
     <div class="sfgrid">
-      <div class="sff"><h3 class="sfh">🎓 Orientation & training</h3>${m.orient.length ? `<ul class="tclist">${m.orient.map(r => li(r, ` <span class="small muted">${esc(r.data.ttype || '')}${(r.data.season || []).length ? ' · ' + esc(r.data.season.join(', ')) : ''}${r.data.wSig ? ' · signed' : ' · <b style="color:#c96a12">not signed</b>'}</span>`)).join('')}</ul>` : '<p class="small"><span class="tag amber">No orientation on file</span></p>'}</div>
+      <div class="sff"><h3 class="sfh">🎓 Orientation & training</h3>${m.orient.length ? `<ul class="tclist">${m.orient.map(r => li(r, ` <span class="small muted">${esc(r.data.ttype || '')}${(r.data.season || []).length ? ' · ' + esc(r.data.season.join(', ')) : ''}${sigOf(r, FORM('orient').fields.find(f => f.k === 'wSig')) ? ' · signed' : ' · <b style="color:#c96a12">not signed</b>'}</span>${sigsDone(r) ? ` <button class="link small" type="button" data-cert="${r.id}">🏅 Certificate</button>` : ''}`)).join('')}</ul>` : '<p class="small"><span class="tag amber">No orientation on file</span></p>'}</div>
       <div class="sff"><h3 class="sfh">🪪 Training, tickets & certificates</h3>${m.certs.length ? `<ul class="tclist">${m.certs.map(c => `<li><b>${esc(c.kind)}</b>${c.fromCrew && !c.checked ? ' <span class="tag amber">📱 New from their phone: open it to check</span>' : ''}${c.no ? ` <span class="small muted">#${esc(c.no)}</span>` : ''} ${c.expires ? `<span class="tag ${c.expires < today() ? 'red' : c.expires <= addDaysK(today(), 30) ? 'amber' : 'green'}">${c.expires < today() ? 'expired' : 'expires'} ${esc(dLong(c.expires))}</span>` : '<span class="small muted">no expiry</span>'} <button class="link small" type="button" data-cert="${c.id}">Edit</button>${(c.pics || []).length || c.photo ? ` <button class="link small" type="button" data-certimg="${c.id}">📷 Photo${(c.pics || []).length > 1 ? 's' : ''}</button>` : ''}</li>`).join('')}</ul>` : '<p class="small muted">None added yet.</p>'}<button class="btn sm" type="button" data-cert="">+ Add training, a ticket or certificate</button></div>
       <div class="sff"><h3 class="sfh">🗣️ Safety meetings (${m.meets.length})</h3>${m.meets.length ? `<ul class="tclist">${m.meets.sort((a, b) => recDate(b).localeCompare(recDate(a))).slice(0, 12).map(r => { const a = (r.data.att || []).find(a => a.pid === x.id || a.name === x.name); return li(r, a && attSigned(r.id, a) ? ' <span class="tag green">signed</span>' : ' <span class="tag amber">not signed</span>'); }).join('')}</ul>` : '<p class="small muted">None yet.</p>'}</div>
       <div class="sff"><h3 class="sfh">🔍 Work site inspections (${m.insp.length})</h3>${m.insp.length ? `<ul class="tclist">${m.insp.sort((a, b) => recDate(b).localeCompare(recDate(a))).slice(0, 10).map(r => li(r, (r.data.crewIds || []).includes(x.id) ? ' <span class="small muted">on the crew</span>' : ' <span class="small muted">inspector</span>')).join('')}</ul>` : '<p class="small muted">None.</p>'}</div>
@@ -917,6 +991,7 @@ function profile(p, x) {
     </div></div>`;
   wireCommon(p);
   $('#spBack', p).onclick = () => { SF.prof = null; X.draw(); };
+  $$('[data-cert]', p).forEach(b => b.onclick = () => { const r = SF.list.find(x => x.id === b.dataset.cert); if (r) printFormCert(r); });
   const ob = $('#spOnb', p); if (ob) ob.onclick = () => X.onb.start(x);
   $('#spOrient', p).onclick = () => { const d = newData(FORM('orient')); d.worker = x.name; d.sdate = t.hired || ''; SF.draft = { id: null, type: 'orient', data: d }; SF.view = 'edit'; window.scrollTo(0, 0); X.go('sforms'); };
   $('#spPrint', p).onclick = () => printProfile(x, m);
@@ -966,7 +1041,7 @@ function printProfile(x, m) {
   const tbl = (head, rows) => rows.length ? `<table><thead><tr>${head.map(h => `<th>${esc(h)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${r.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>` : '<p style="color:#9aa">None on file</p>';
   w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Safety profile – ${esc(x.name)}</title><style>${PCSS}</style></head><body><section class="pg">
     <header><img src="${new URL('logo.png', location.href).href}" alt=""><div><h1>EMPLOYEE SAFETY PROFILE</h1><div class="sub">${esc(x.name)}${x.position ? ' · ' + esc(x.position) : ''}${t.hired ? ' · hired ' + esc(dLong(t.hired)) : ''}</div></div><div class="co"><b>${esc(co.name || 'Heninger Landscaping')}</b>${esc(co.address || '4605 1st Street SE, Calgary, AB')}<br>${esc(co.phone || '403-453-1466')}</div></header>
-    <h2>Orientation & training</h2>${tbl(['Date', 'Training', 'Season', 'Trainer', 'Worker signed'], m.orient.map(r => [esc(dLong(recDate(r))), esc(r.data.ttype || ''), esc((r.data.season || []).join(', ')), esc(r.data.trainer || ''), r.data.wSig ? '✓' : '<span class="no">No</span>']))}
+    <h2>Orientation & training</h2>${tbl(['Date', 'Training', 'Season', 'Trainer', 'Worker signed'], m.orient.map(r => [esc(dLong(recDate(r))), esc(r.data.ttype || ''), esc((r.data.season || []).join(', ')), esc(r.data.trainer || ''), sigOf(r, FORM('orient').fields.find(f => f.k === 'wSig')) ? '✓' : '<span class="no">No</span>']))}
     <h2>Tickets & certificates</h2>${tbl(['Ticket / certificate', 'Number', 'Issued', 'Expires'], m.certs.map(c => [esc(c.kind), esc(c.no || ''), esc(dLong(c.issued)), c.expires ? `<span class="${c.expires < today() ? 'no' : ''}">${esc(dLong(c.expires))}${c.expires < today() ? ' (expired)' : ''}</span>` : 'No expiry']))}
     <h2>Safety meetings</h2>${tbl(['Date', 'Location', 'Facilitator', 'Signed'], m.meets.sort((a, b) => recDate(b).localeCompare(recDate(a))).map(r => { const a = (r.data.att || []).find(a => a.pid === x.id || a.name === x.name); return [esc(dLong(recDate(r))), esc(r.data.loc || ''), esc(r.data.fac || ''), a && attSigned(r.id, a) ? '✓' : '<span class="no">No</span>']; }))}
     <h2>Incidents</h2>${tbl(['Date', 'Report'], m.inc.map(r => [esc(dLong(recDate(r))), esc(r.title || 'Incident report')]))}
