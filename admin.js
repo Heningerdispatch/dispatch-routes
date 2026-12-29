@@ -32,7 +32,7 @@ import { timeFlags, timeLeaveAll, abHolidays as hols, leaveName, showLeave, peri
 import { initPlan, planTab, planNote, planStats, auditCopies } from './improve.js';
 import { initOnboard, onbRender, onbViewing, onbCount, onbDash, startOnboard } from './onboarding.js';
 import { onbFacts, printSfRec, openSfRec, meetingsIn, printMeetings } from './safetyforms.js';
-import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts } from './safetyforms.js';
+import { initSafety, safetyTab, safetyOpenCount, safetyDash, corTab, profilesTab, safetyAlerts, startCrewSign } from './safetyforms.js';
 import { initTime, timeTab, TIME_VIEWS, empTimeHTML, empTimeWire, empTimeRead, empTimeSave, timeUsersList } from './timeclock.js';
 import { poBackHTML, wirePoBack, newPOForm } from './purchasing.js';
 import { startMsgs, msgTab, msgNewReplies, newMessage } from './messages.js';
@@ -134,6 +134,7 @@ function start() {
   // Face ID unlock is for phones only: on a computer the office app keeps the normal sign-in.
   if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
+  S.unsubs.push(startCrewSign({ backend, me: () => S.me, people: () => S.people || [] }));   // office people sign their own forms (orientation, safety meetings) here too, same as in the crew app
   S.unsubs.push(backend.watchList('events', [], es => {
     S.events = es.sort((a, b) => (b.startMs || 0) - (a.startMs || 0));
     running().forEach(e => ensureVisits(e.id)); if (S.viewEventId) ensureVisits(S.viewEventId);
