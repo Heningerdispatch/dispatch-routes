@@ -25,12 +25,12 @@ export const appBase = () => new URL('./', location.href).href.replace(/admin\.h
 export const unitLink = unit => appBase() + '?u=' + encodeURIComponent(unit);
 export const binLink = id => appBase() + '?inv=' + encodeURIComponent(id);
 // Opened from a label (?u= / ?inv=): kept for this tab until the app has signed in and loaded, then opened once.
-export function takeScanParams() { try { const p = new URLSearchParams(location.search), u = p.get('u'), inv = p.get('inv');
-  if (u || inv) { sessionStorage.setItem('hl-scan', JSON.stringify({ u, inv, at: Date.now() })); p.delete('u'); p.delete('inv'); history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash); } } catch (e) {} }
+export function takeScanParams() { try { const p = new URLSearchParams(location.search), u = p.get('u'), inv = p.get('inv'), clock = p.get('clock');
+  if (u || inv || clock) { sessionStorage.setItem('hl-scan', JSON.stringify({ u, inv, clock, at: Date.now() })); p.delete('u'); p.delete('inv'); p.delete('clock'); history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash); } } catch (e) {} }
 // run(scan) returns true once it has opened it (or given up); it's retried for up to 20 seconds while data loads.
 export function openPendingScan(run) { let s = null; try { s = JSON.parse(sessionStorage.getItem('hl-scan') || 'null'); } catch (e) {} if (!s || Date.now() - s.at > 10 * 60e3) return;
   let n = 0; const t = setInterval(() => { n++; let ok = false; try { ok = run(s); } catch (e) { ok = false; }
-    if (ok || n > 40) { clearInterval(t); try { sessionStorage.removeItem('hl-scan'); } catch (e) {} if (!ok) toast('Couldn’t open that label. Check the unit # on it.', 'bad'); } }, 500); }
+    if (ok || n > 40) { clearInterval(t); try { sessionStorage.removeItem('hl-scan'); } catch (e) {} if (!ok) toast(s.clock ? 'Couldn’t open the time clock. Tap Time clock on the home screen.' : 'Couldn’t open that label. Check the unit # on it.', 'bad'); } }, 500); }
 // What a scan gave us: { u } for a unit label, { inv } for a bin label, or { raw } for anything else (a barcode, a typed unit #).
 export function readScan(text) {
   const t = String(text || '').trim(); if (!t) return {};
