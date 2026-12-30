@@ -68,7 +68,7 @@ function payCalHTML(year, anchor, lag, opts = {}) {
   const f = k => atMid(k).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
   return `<table class="${opts.print ? '' : 't'}"><thead><tr><th>#</th><th>Pay period starts</th><th>Cut-off (last day)</th><th>Payday</th></tr></thead><tbody>${rows.map(r => { const now = cur && r.n === cur.n, nx = !now && next && r.n === next.n && !cur;
     return `<tr${now ? ' style="background:#e8f5e9;font-weight:600"' : r.pay < today ? ' style="color:#8a96a3"' : ''}><td>${r.n}</td><td>${esc(f(r.start))}</td><td>${esc(f(r.cut))}</td><td>${esc(f(r.pay))}${now ? ' <span class="tag green">now</span>' : nx ? ' <span class="tag">next</span>' : ''}</td></tr>`; }).join('')}</tbody></table>
-    <p class="small muted" style="margin:6px 0 0">${rows.length} pay periods with a payday in ${year}. Biweekly, 14 days each. Payday is ${lag} day${lag === 1 ? '' : 's'} after the cut-off; when that lands on a weekend or stat holiday it’s the business day before.</p>`;
+    <p class="small muted" style="margin:6px 0 0">${rows.length} pay periods with a payday in ${year}. Biweekly, 14 days each. Payday is ${lag} day${lag === 1 ? '' : 's'} after the cut-off; when that lands on a weekend or stat holiday it’s the business day before (a Friday stat means Thursday).</p>`;
 }
 // Calendar view: the 12 months of the year, with each pay period's first day, cut-off and payday marked, and stat holidays.
 const PCV = { mode: 'list' };
@@ -87,12 +87,12 @@ function payGridHTML(year, anchor, lag) {
     return `<div class="pcm"><div class="pcmh">${esc(first.toLocaleDateString(undefined, { month: 'long' }))}</div><table><thead><tr>${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${wk.join('')}</tbody></table></div>`; };
   return `<style>.pcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}.pcm table{width:100%;border-collapse:collapse;font-size:12px;text-align:center}.pcm th{color:#8a96a3;font-weight:600;padding:2px}
     .pcm td{padding:3px 0;border-radius:6px}.pcmh{font-weight:700;margin:2px 0 4px}.pcm td.now{background:#e8f5e9}.pcm td.st{box-shadow:inset 0 0 0 2px #1d5fa8}.pcm td.cut{background:#fff1d6;color:#8a5300;font-weight:700}
-    .pcm td.pay{background:#2f6b3a;color:#fff;font-weight:700}.pcm td.hol{text-decoration:underline;color:#b8323a}.pcm td.pay.hol{color:#fff}.pcm td.today{outline:2px solid #14202b}
+    .pcm td.pay{background:#2f6b3a;color:#fff;font-weight:700}.pcm td.hol{background:#fde2e4;color:#b8323a;font-weight:700}.pcm td.now.hol{background:#fde2e4}.pcm td.today{outline:2px solid #14202b}
     .pckey{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:8px 0 0}.pckey span::before{content:'';display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px}
-    .pckey .k1::before{box-shadow:inset 0 0 0 2px #1d5fa8}.pckey .k2::before{background:#fff1d6}.pckey .k3::before{background:#2f6b3a}.pckey .k4::before{background:#e8f5e9}
+    .pckey .k1::before{box-shadow:inset 0 0 0 2px #1d5fa8}.pckey .k2::before{background:#fff1d6}.pckey .k3::before{background:#2f6b3a}.pckey .k4::before{background:#e8f5e9}.pckey .k5::before{background:#fde2e4}
     @media print{.pcg{grid-template-columns:repeat(3,1fr)}.pcm td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>
     <div class="pcg">${[...Array(12).keys()].map(month).join('')}</div>
-    <div class="pckey"><span class="k1">Pay period starts</span><span class="k2">Cut-off</span><span class="k3">Payday</span><span class="k4">Current pay period</span><span style="color:#b8323a;text-decoration:underline">Stat holiday</span></div>`;
+    <div class="pckey"><span class="k1">Pay period starts</span><span class="k2">Cut-off</span><span class="k3">Payday</span><span class="k4">Current pay period</span><span class="k5">Stat holiday</span></div>`;
 }
 function payCalOpen(c, opts = {}) {
   const lag = payLagOf(c), anchor = c.anchor || TIME_DEFAULT.anchor;
