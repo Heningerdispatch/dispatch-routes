@@ -618,12 +618,12 @@ function rowsHTML(rows) {
     const dates = [se === 'year' ? `📅 ${sd(c.start)} – ${sd(c.end)}` : '', hasW(c) ? `❄️ ${sd(c.start)} – ${sd(c.end)}` : '', hasS(c) ? `☀️ ${sd(c.sStart)} – ${sd(c.sEnd)}` : ''].filter(Boolean).join('<br>');
     const terms = [c.trigger ? `Trigger ${esc(c.trigger)}` : '', c.fuel ? `Fuel ${c.fuel.pct}% over $${(+c.fuel.thr).toFixed(2)}` : '', c.holdback ? `Holdback ${c.holdback}%` : ''].filter(Boolean).join('<br>');
     return `<tr><td class="ctname"><button class="link" data-con="${c.id}" type="button"><b>${esc(c.name)}</b></button><div class="small muted">${esc(c.jobCode || 'No job code')}${c.po ? ' · PO ' + esc(c.po) : ''}</div>${cAddr(c) ? `<div class="small">📍 ${esc(cAddr(c))}</div>` : ''}</td>
-    <td class="small" style="white-space:nowrap">${esc(TYPES[c.type] || c.type)}${BILLED[c.billed] && BILLED[c.billed] !== TYPES[c.type] ? `<div class="muted">${esc(BILLED[c.billed])}</div>` : ''}</td>
-    <td class="small" style="white-space:nowrap">${dates || esc(SEASONS[se])}</td>
-    <td style="text-align:right;white-space:nowrap">${+c.monthly ? money(c.monthly) : ""}</td><td class="small" style="white-space:nowrap">${terms}</td>
-    <td class="small" style="white-space:nowrap">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : '<span class="muted">no site</span>'}${(c.docs || []).length ? ` · 📎 ${c.docs.length}` : ''}</td>
-    <td class="small ctnote" title="${esc(c.notes || '')}">${esc(c.notes || '')}</td>
-    <td>${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
+    <td class="small nw" data-l="Type & billing">${esc(TYPES[c.type] || c.type)}${BILLED[c.billed] && BILLED[c.billed] !== TYPES[c.type] ? `<div class="muted">${esc(BILLED[c.billed])}</div>` : ''}</td>
+    <td class="small nw" data-l="Season & dates">${dates || esc(SEASONS[se])}</td>
+    <td class="ctmon" data-l="Monthly" style="text-align:right;white-space:nowrap">${+c.monthly ? money(c.monthly) : ""}</td><td class="small" data-l="Terms">${terms}</td>
+    <td class="small" data-l="Sites">${ns ? ns + ' site' + (ns > 1 ? 's' : '') : '<span class="muted">no site</span>'}${(c.docs || []).length ? ` · 📎 ${c.docs.length}` : ''}</td>
+    <td class="small ctnote" data-l="Notes" title="${esc(c.notes || '')}">${esc(c.notes || '')}</td>
+    <td data-l="Needs">${is.length ? `<span class="tag amber" title="${esc(is.join('\n'))}">${is.length}</span>` : '<span class="tag green">OK</span>'}</td></tr>`; }).join('') || '<tr><td colspan="8" class="muted">None. Import the Job Tracker workbook, or add a contract.</td></tr>';
 }
 const wireRows = p => $$('[data-con]', p).forEach(b => b.onclick = () => editContract(C.list.find(c => c.id === b.dataset.con)));
 

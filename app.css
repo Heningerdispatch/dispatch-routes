@@ -893,6 +893,15 @@ select.ooq.st-amber { background: #fff4e0; border-color: #d08a1e }
 /* Contracts list: compact rows */
 .t.ctt td, .t.ctt th { padding: 6px 8px; vertical-align: top } .t.ctt td.ctname { min-width: 190px }
 .t.ctt td.ctnote { max-width: 240px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+/* Monthly contracts: fit the screen. Wide screens: a table (short columns on one line above 1400px); under 1100px: one card per contract. */
+.t.ctt { width: 100% } .t.ctt td.nw { white-space: nowrap }
+@media (max-width: 1400px) { .t.ctt td.nw { white-space: normal } .t.ctt td.ctname { min-width: 150px } .t.ctt td.ctnote { max-width: 200px; white-space: normal } }
+@media (max-width: 1100px) {
+  .t.ctt thead { display: none } .t.ctt, .t.ctt tbody { display: block; width: auto }
+  .t.ctt tr { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 6px 14px; border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; margin: 8px 0; background: var(--card, #fff) }
+  .t.ctt td { display: block; border: 0; padding: 0; min-width: 0 } .t.ctt td.ctname { grid-column: 1 / -1; min-width: 0 } .t.ctt td.ctnote { grid-column: 1 / -1; max-width: none; white-space: normal; order: 9 }
+  .t.ctt td.ctmon { text-align: left !important } .t.ctt td[data-l]::before { content: attr(data-l); display: block; font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .03em }
+  .t.ctt td.ctnote:empty { display: none } .tscroll:has(> .t.ctt) { overflow: visible; border: 0; background: none } }
 
 /* Credit cards: statement history month rows, and the My Day alert for a new statement */
 .t tr.cchist td{background:var(--soft,#f3f5f2);border-top:2px solid var(--line)}
