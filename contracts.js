@@ -636,7 +636,7 @@ function editContract(c) {
   const d = CX.dialog(isNew ? 'New contract' : c.name, `${issuesOf(c).length && !isNew ? `<div class="banner warn small">Needs: ${esc(issuesOf(c).join(' · '))}</div>` : ''}
     <div class="two">${inp('ceN', 'Contract (customer – site)', c.name)}${inp('ceCu', 'Customer', c.customer)}</div>
     <div class="two">${inp('ceAd', 'Service address', c.addr, 'text', `placeholder="${esc(((c.siteIds || []).map(id => siteAddr(CX.sites()[id])).find(Boolean)) || 'Street, city')}" autocomplete="off"`)}${inp('ceBa', 'Billing address (if different)', c.billAddr, 'text', 'placeholder="Where invoices go" autocomplete="off"')}</div>
-    <div class="cebox" style="border-left:3px solid var(--accent);padding:2px 0 4px 10px;margin:6px 0 10px"><div class="small"><b>🔗 Site in Dispatch &amp; Jobs:</b> <span id="ceLinked"></span></div>
+    <div class="cebox" style="border-left:3px solid var(--accent);padding:2px 0 4px 10px;margin:6px 0 10px"><div class="small"><b>🔗 Site in Dispatch &amp; Jobs</b></div><div id="ceLinked" style="margin:4px 0"></div>
       <input id="ceLf" type="search" placeholder="🔍 Link to a site (name, address or job code)" autocomplete="off" style="margin-top:4px"><div id="ceLr" style="display:grid;gap:4px;margin:4px 0"></div>
       <button type="button" class="btn sm" id="ceMkSite">＋ Add the service address as a new site</button> <span class="small muted">so crews can be sent there</span></div>
     <div class="two"><div><label class="f" for="ceT">Type</label><select id="ceT">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
@@ -695,10 +695,21 @@ function editContract(c) {
   // 🔗 Link the contract to a site in Dispatch & Jobs (ticks it in “HL sites on this contract”), or add its address as a new site.
   const lcs = x => String(x || '').toLowerCase(), boxOf = id => $(`[data-site="${CSS.escape(id)}"]`, d);
   const showLinked = () => { const ids = $$('[data-site]', d).filter(x => x.checked).map(x => x.dataset.site);
-    $('#ceLinked', d).innerHTML = ids.length ? ids.map(id => { const st = CX.sites()[id] || {}; return `<span class="tag" style="margin:2px 4px 2px 0">${esc(st.name || id)}${siteAddr(st) ? ' · ' + esc(siteAddr(st)) : ''} <button type="button" class="link" data-unl="${esc(id)}" aria-label="Unlink ${esc(st.name || id)}">✕</button></span>`; }).join('') : '<span class="muted">none yet</span>';
-    $$('[data-unl]', d).forEach(b => b.onclick = () => { const x = boxOf(b.dataset.unl); if (x) x.checked = false; showLinked(); }); };
+    // Linked: a green box per site (name · address · job code); not linked: an amber warning, since crews' tickets can't count toward it.
+    const jc = $('#ceJ', d), cur = (jc && jc.value.trim().toUpperCase()) || '';
+    $('#ceLinked', d).innerHTML = ids.length ? ids.map(id => { const st = CX.sites()[id]; if (!st) return `<div class="celnk bad">⚠ Linked site “${esc(id)}” isn’t in the Address Book any more <button type="button" class="link" data-unl="${esc(id)}">Unlink</button></div>`;
+        const code = String(st.jobCode || '').toUpperCase(), diff = code && cur && code !== cur;
+        return `<div class="celnk ok">✓ <b>Linked to Dispatch:</b> ${esc(st.name)}${siteAddr(st) ? ' · ' + esc(siteAddr(st)) : ''} · job code <b>${esc(code || 'none yet')}</b> · <button type="button" class="link small" data-unl="${esc(id)}" aria-label="Unlink ${esc(st.name)}">Unlink</button>
+          ${diff ? `<div class="small" style="margin-top:3px">⚠ This contract says <b>${esc(cur)}</b>. <button type="button" class="link" data-usejc="${esc(code)}">Use ${esc(code)} from Dispatch</button></div>` : ''}
+</div>`; }).join('')
+      : '<div class="celnk warn">Not linked to Dispatch yet: crews’ field tickets won’t count toward this contract. Search below to link its site.</div>';
+    $$('[data-unl]', d).forEach(b => b.onclick = () => { const x = boxOf(b.dataset.unl); if (x) x.checked = false; showLinked(); });
+    $$('[data-usejc]', d).forEach(b => b.onclick = () => { if (jc) jc.value = b.dataset.usejc; showLinked(); toast('Job code set from Dispatch: ' + b.dataset.usejc + '. Save to keep it.'); });
+    // Job code: filled in from the linked site when the contract has none.
+    if (jc && !cur && ids.length) { const st = CX.sites()[ids[0]]; if (st && st.jobCode) { jc.value = String(st.jobCode).toUpperCase(); showLinked(); } } };
   const linkSite = id => { const x = boxOf(id); if (x) x.checked = true; const st = CX.sites()[id]; if (st && !$('#ceAd', d).value.trim() && siteAddr(st)) $('#ceAd', d).value = siteAddr(st); showLinked(); };
   $$('[data-site]', d).forEach(x => x.addEventListener('change', showLinked));
+  if ($('#ceJ', d)) $('#ceJ', d).addEventListener('change', showLinked);
   $('#ceLf', d).oninput = () => { const w = lcs($('#ceLf', d).value).split(/\s+/).filter(Boolean), r = $('#ceLr', d); if (!w.length) { r.innerHTML = ''; return; }
     const hits = sites.filter(st => w.every(t => lcs([st.name, st.owner, siteAddr(st), st.jobCode].join(' ')).includes(t))).slice(0, 8);
     r.innerHTML = hits.map(st => `<button type="button" class="btn sm" data-lnk="${esc(st.id)}" style="text-align:left;justify-content:flex-start"><b>${esc(st.name)}</b>&nbsp;<span class="small muted">${esc([st.owner, siteAddr(st), st.jobCode].filter(Boolean).join(' · '))}</span></button>`).join('') || '<div class="small muted">No site matches. Use “Add the service address as a new site”.</div>';

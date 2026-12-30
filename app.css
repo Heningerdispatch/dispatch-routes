@@ -1351,3 +1351,7 @@ tr.flash td { animation: tsflash 2.4s ease-out } @keyframes tsflash { 0%, 40% { 
 
 /* Work List quadrants roll up: hide the browser's marker, show our own chevron */
 .wlsum::-webkit-details-marker{display:none}.wlsum .wlchev{width:14px;color:var(--muted);font-size:1rem}
+
+/* Contract form: linked-to-Dispatch box */
+.celnk{border-radius:8px;padding:7px 10px;margin:3px 0;font-size:.92rem;color:var(--ink,#14202b)}.celnk.ok{background:#e3f4e6;border:1px solid #9fd0a8}.celnk.warn{background:#fff1d6;border:1px solid #f0c87a}.celnk.bad{background:#fde9e0;border:1px solid #f1b39a}
+html[data-theme=dark] .celnk{color:#fff}html[data-theme=dark] .celnk.ok{background:#173a22}html[data-theme=dark] .celnk.warn{background:#3d2f12}html[data-theme=dark] .celnk.bad{background:#3d1f16}
