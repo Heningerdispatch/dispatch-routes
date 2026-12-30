@@ -75,7 +75,7 @@ function noticeList(live, fresh, old, full) {
   // One line each (headline, start of the message, who/when); tap to open the full message and the buttons.
   const card = (n, isNew) => `<details class="ntc ${n.urgent ? 'urgent' : ''} ${isNew ? 'new' : ''}" data-ntid="${n.id}" ${M.ntOpen && M.ntOpen.has(n.id) ? 'open' : ''}>
     <summary class="ntsum"><span class="ntline">${isNew ? '<span class="tag red" style="margin:0 6px 0 0">New</span>' : ''}<b>${n.urgent ? '🔴 ' : ''}${esc(n.t || n.body.split('\n')[0])}</b>${n.t && n.body ? `<span class="ntsnip"> · ${esc(n.body.replace(/\s+/g, ' '))}</span>` : ''}</span>
-      <span class="ntwhen">${esc(X.pname(n.by).split(' ')[0])} · ${esc(when(n.at))}</span><span class="ntchev">▾</span></summary>
+      ${isNew ? `<button class="btn sm primary ntread" type="button" data-ntq="${n.id}">✓ Read it</button>` : ''}<span class="ntwhen">${esc(X.pname(n.by).split(' ')[0])} · ${esc(when(n.at))}</span><span class="ntchev">▾</span></summary>
     ${n.body ? `<div class="ntb">${esc(n.body).replace(/\n/g, '<br>')}</div>` : ''}
     <div class="small muted" style="margin-top:4px">From ${esc(X.pname(n.by))} · ${esc(toLine(n))} · ${esc(when(n.at))}${n.until ? (expired(n) ? ' · <b>ended ' + esc(dLong(n.until)) + ': showing until you read it</b>' : ' · showing until ' + esc(dLong(n.until))) : ''}</div>
     <div class="row" style="gap:8px;margin-top:6px">${isNew ? `<button class="btn primary" type="button" data-ntok="${n.id}" style="min-height:46px;font-size:1.05rem">✓ I’ve read it</button>` : ''}
@@ -124,6 +124,8 @@ export function wireNotices(p) {
   const h = $('#ntHist', p); if (h) h.onclick = () => noticeHistory();
   $$('details[data-ntid]', p).forEach(d => d.ontoggle = () => { M.ntOpen = M.ntOpen || new Set(); d.open ? M.ntOpen.add(d.dataset.ntid) : M.ntOpen.delete(d.dataset.ntid); });
   $$('[data-ntok]', p).forEach(b => b.onclick = () => noticeSeen(b.dataset.ntok));
+  // ✓ Read it right on the line: marks it read without opening it (the tap doesn't open or close the notice)
+  $$('[data-ntq]', p).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); noticeSeen(b.dataset.ntq); });
   $$('[data-nted]', p).forEach(b => b.onclick = () => noticeForm(M.notes.find(n => n.id === b.dataset.nted)));
   $$('[data-ntrd]', p).forEach(b => b.onclick = () => { const n = M.notes.find(x => x.id === b.dataset.ntrd), el = $(`[data-ntrl="${b.dataset.ntrd}"]`, p); if (n && el) noticeReaders(n, el); });
 }

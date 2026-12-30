@@ -1070,6 +1070,8 @@ details.mesite table{margin:4px 0 4px 18px;width:calc(100% - 18px)}
 .ntcard .ntc { padding: 0 } .ntcard .ntc > *:not(summary) { margin-left: 12px; margin-right: 12px } .ntcard .ntc[open] { padding-bottom: 10px }
 .ntcard .ntsum { list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 12px; cursor: pointer; min-height: 44px } .ntcard .ntsum::-webkit-details-marker { display: none }
 .ntcard .ntline { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+/* a new notice shows its whole message on the line (wraps) so it can be read and ticked without opening it */
+.ntcard .ntc.new:not([open]) .ntline { white-space: normal; overflow: visible } .ntcard .ntread { flex: none; min-height: 34px; padding: 4px 12px }
 .ntcard .ntsnip { color: var(--muted) } .ntcard .ntc[open] .ntsnip { display: none }
 .ntcard .ntwhen { flex: none; font-size: .82rem; color: var(--muted) }
 .ntcard .ntchev { flex: none; color: var(--muted); transition: transform .15s } .ntcard .ntc[open] .ntchev { transform: rotate(180deg) }
