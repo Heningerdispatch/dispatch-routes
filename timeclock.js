@@ -6,10 +6,12 @@ import { askPerson, askThread, openMsg } from './messages.js';
 /* ---------- Settings and dates ---------- */
 export const TIME_DEFAULT = { radius: 250, early: 15, needStart: false, otRule: 'period88', warnHrs: 78, maxHrs: 88, dayWarn: 7, callNum: '403-453-1466', notice: 14, routeSites: false, qb: { reg: 'Hourly Rate', ot: 'Overtime Rate', stat: 'Stat Holiday Worked', statPay: 'Stat Holiday Pay', sick: 'Sick Hourly', vac: 'Vacation Hourly', bank: 'Banked Time Off', payout: 'Banked Time Paid Out' }, phoneLock: true, unlock: true, selfie: true, face: false, faceMax: 0.55, shareMin: 10, round: 15, users: [], yards: [], opsBy: [], finBy: [], anchor: '2026-12-02' };
 // Settings saved before the 8 a day / 88 a pay period rule kept the old 70 / 80 warnings: move those to 78 / 88.
-export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; XTYPES = Array.isArray(c.leaveTypes) ? c.leaveTypes.filter(t => t && t.k && t.label) : []; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; return c; };
+export const timeCfg = m => { const c = { ...TIME_DEFAULT, ...(m || {}) }; XTYPES = Array.isArray(c.leaveTypes) ? c.leaveTypes.filter(t => t && t.k && t.label) : []; if (m && !m.otRule && +m.warnHrs === 70 && +m.maxHrs === 80) { c.warnHrs = 78; c.maxHrs = 88; } OTR.rule = c.otRule; OTR.round = +c.round || 0; OTR.sickPaid = !!c.sickPaid; return c; };
 // Overtime rule in use: 'period88' = over 8 a day or over 88 in the 2-week pay period (needs a written 2-week averaging arrangement);
 // 'week44' = Alberta's standard over 8 a day or over 44 a week. Whichever gives more overtime hours is paid.
-const OTR = { rule: 'period88', round: 15 };
+// sickPaid: sick hours are only recorded (not paid) unless Time clock → Settings says sick days are paid.
+const OTR = { rule: 'period88', round: 15, sickPaid: false };
+const SICK_LBL = () => OTR.sickPaid ? 'Sick' : 'Sick (not paid)';
 export const otTxt = () => OTR.rule === 'week44' ? 'over 8 hrs a day or 44 a week' : 'over 8 hrs a day or 88 in the pay period';
 const HR = 3600e3, DAY = 864e5;
 const pad = n => String(n).padStart(2, '0');
@@ -92,7 +94,7 @@ function statFor(person, h, dayObj, H) {
   const worked = dayObj ? dayObj.hrs : 0, manual = !!(dayObj && dayObj.leave.some(l => l.kind === 'holiday'));
   const from = ymd(addDays(hd, -28));
   let base = Object.entries(byDay).filter(([k]) => k >= from).reduce((a, [, v]) => a + Math.min(v, 8), 0);
-  base += (H.leave || []).filter(l => l.personId === pid && l.day >= from && l.day < h.k && ['sick', 'vacation', 'holiday', 'banked'].includes(l.kind)).reduce((a, l) => a + (+l.hrs || 0), 0);
+  base += (H.leave || []).filter(l => l.personId === pid && l.day >= from && l.day < h.k && [...(OTR.sickPaid ? ['sick'] : []), 'vacation', 'holiday', 'banked'].includes(l.kind)).reduce((a, l) => a + (+l.hrs || 0), 0);
   const adw = Math.round(base * 5) / 100;
   const sal = t.pay === 'salary';   // salaried: no stat pay unless they work it; then the hours worked are paid at 1.5×
   return { k: h.k, name: h.name, elig: elig || sal, nDays, regular, sched, five, worked, manual, base, adwCalc: adw, adw: !sal && elig && regular && !manual ? adw : 0, prem: elig || sal ? Math.min(worked, 8) : 0, sal };
@@ -146,7 +148,7 @@ export function calcSheet(person, P, punches, leave, ts, H = null) {
   let statWorked = Math.min(reg, stat.reduce((a, r) => a + r.prem, 0));
   const statPay = stat.reduce((a, r) => a + r.adw, 0);
   const s = { worked, reg: reg - statWorked, ot, otPaid: ot - banked, banked, statWorked, sick: L('sick'), vacation: L('vacation'), holiday: L('holiday') + statPay, statPay, bankUsed: L('banked'), unpaid: L('unpaid'), payout, weeks, stat, dayOT, extraOT, otDef: def, otChoice: choice };
-  s.paid = s.reg + s.statWorked + s.otPaid + s.sick + s.vacation + s.holiday + s.bankUsed + s.payout;
+  s.paid = s.reg + s.statWorked + s.otPaid + (OTR.sickPaid ? s.sick : 0) + s.vacation + s.holiday + s.bankUsed + s.payout;
   s.outside = mine.filter(p => p.req && (p.req.why || []).some(w => w === 'early' || w === 'nosched')).map(p => ({ k: dayKey(p.inMs), why: p.req.why.includes('early') ? 'early' : 'no start time', ms: p.inMs }));
   s.pending = mine.filter(pending).length; s.open = mine.filter(p => p.status === 'open').length;
   return { s, days, mine, leave: lv, flags };
@@ -606,7 +608,7 @@ function myHours(back = 0) {
     ${!back ? (() => { const o = openPunch(), h = s.worked + (o ? (Date.now() - payIn(o)) / HR : 0), cf = C.cfg; return h >= cf.warnHrs ? `<div class="banner ${h > cf.maxHrs ? 'bad' : 'warn'} small" style="margin-top:6px">${h2(h)} hours so far this pay period${h > cf.maxHrs ? ` (over ${cf.maxHrs})` : ` (close to ${cf.maxHrs})`}. Check with the office before taking extra shifts.</div>` : ''; })() : ''}
     <table class="t" style="margin-top:8px"><thead><tr><th>Day</th><th>In – out</th><th style="text-align:right">Hours</th></tr></thead><tbody>${rows || '<tr><td colspan="3" class="muted">No hours this pay period yet.</td></tr>'}</tbody></table>
     <table class="t" style="margin-top:10px"><tbody><tr><td>Regular</td><td style="text-align:right">${h2(s.reg)}</td></tr>${s.statWorked ? `<tr><td>Worked on a stat holiday (1.5×)</td><td style="text-align:right">${h2(s.statWorked)}</td></tr>` : ''}<tr><td>Overtime${s.banked ? ' (banked ' + h2(s.banked) + ')' : ''}</td><td style="text-align:right">${h2(s.ot)}</td></tr>
-      ${['sick', 'vacation', 'holiday', 'bankUsed'].filter(k => s[k]).map(k => `<tr><td>${esc({ sick: 'Sick', vacation: 'Vacation', holiday: 'Stat holiday pay', bankUsed: 'Banked time off' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>`).join('')}</tbody></table>
+      ${['sick', 'vacation', 'holiday', 'bankUsed'].filter(k => s[k]).map(k => `<tr><td>${esc({ sick: SICK_LBL(), vacation: 'Vacation', holiday: 'Stat holiday pay', bankUsed: 'Banked time off' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>`).join('')}</tbody></table>
     ${ptime(person).ot === 'bank' || bank.bal > 0 ? `<p class="small">Banked hours (approved): <b>${h2(bank.bal)}</b>${bank.soon.length ? ` · <span class="tag amber">${h2(bank.soon.reduce((a, l) => a + l.left, 0))} h to use by ${esc(day(Math.min(...bank.soon.map(l => l.exp))))}</span>` : ''}</p>` : ''}
     ${(s.stat || []).map(r => `<p class="small">🍁 ${esc(statTxt(r))}</p>`).join('')}
     <p class="small muted">Paid from clock-in to clock-out, travel included. Overtime is ${otTxt()}. Ask the office if something looks wrong.</p>`, [{ label: 'Close' }]);
@@ -911,7 +913,7 @@ export function timeTab(p, view = 'dash') {
       <div class="row" style="gap:6px"><input id="tsQ" placeholder="Search a name" value="${esc(T.tsQ || '')}" style="width:170px"><button class="btn sm" id="tLeave" type="button">+ Absence</button><button class="btn sm" id="tPunch" type="button">+ Missed punch</button></div></div>
     <div class="tslist">${shown.map(({ x, s, flags, ts, st }) => { const b = bankInfo(x, T.tsheets, T.cfg.anchor), t = ptime(x); return `<div class="tsrow">
       <button type="button" class="tsname" data-sheet="${x.id}"><b>${esc(x.name)}</b><span class="small muted">${t.pay === 'salary' ? 'Salary' + (t.clock ? ' · time clock' : '') : 'Hourly'}${t.ot === 'bank' ? ' · banks OT' : ''}${b.bal ? ` · bank ${h2(b.bal)} h` : ''}${b.soon.length ? ' · <span style="color:#c96a12">bank expiring</span>' : ''}</span></button>
-      <div class="tschips">${chip(s.reg, 'Regular')}${chip(s.statWorked, 'Stat worked 1.5×', 'ot')}${chip(s.otPaid, 'OT 1.5×', 'ot')}${chip(s.banked, 'OT banked', 'bk')}${chip(s.sick, 'Sick', 'lv')}${chip(s.vacation, 'Vacation', 'lv')}${chip(s.holiday, 'Stat pay', 'lv')}${chip(s.bankUsed, 'Day off in lieu', 'lv')}${chip(s.payout, 'Bank paid out', 'ot')}${chip(s.unpaid, 'Unpaid', '')}${!s.paid && !s.unpaid ? '<span class="small muted">No hours this pay period</span>' : ''}</div>
+      <div class="tschips">${chip(s.reg, 'Regular')}${chip(s.statWorked, 'Stat worked 1.5×', 'ot')}${chip(s.otPaid, 'OT 1.5×', 'ot')}${chip(s.banked, 'OT banked', 'bk')}${chip(s.sick, SICK_LBL(), 'lv')}${chip(s.vacation, 'Vacation', 'lv')}${chip(s.holiday, 'Stat pay', 'lv')}${chip(s.bankUsed, 'Day off in lieu', 'lv')}${chip(s.payout, 'Bank paid out', 'ot')}${chip(s.unpaid, 'Unpaid', '')}${!s.paid && !s.unpaid ? '<span class="small muted">No hours this pay period</span>' : ''}</div>
       <div class="tstot"><b>${h2(s.paid)}</b><span class="small muted">paid h</span></div>
       <div class="tsact"><span class="tag ${ST[st][0]}">${ST[st][1]}</span>${ts && ts.fin ? `<span class="small muted">${esc(pn(ts.fin.by).split(' ')[0])}</span>` : ts && ts.ops ? '<span class="small muted">Ops ✓</span>' : ''}
         ${flags.length ? `<button type="button" class="tag amber flagbtn" data-sheet="${x.id}" title="${esc(flags.join('\n'))}">⚠ ${flags.length}</button>` : ''}${openQ(ts) ? '<span class="tag blue">?</span>' : ''}
@@ -1009,6 +1011,7 @@ function settingsHTML() {
     <label class="chk"><input type="checkbox" id="tsFC" ${c.face ? 'checked' : ''}> Photo face check for phones without Face ID / fingerprint <span class="small muted">(with each person’s consent; flags a mismatch for you, never blocks)</span></label>
     <label class="chk"><input type="checkbox" id="tsSF" ${c.selfie ? 'checked' : ''}> Selfie for anyone whose phone can’t use Face ID / fingerprint (or who skips it)</label>
     <label class="f" for="tsSM">Flag a phone used to clock in two people within (minutes)</label><input id="tsSM" type="number" min="1" max="120" value="${c.shareMin}">
+    <label class="chk" style="margin:8px 0"><input type="checkbox" id="tsSP" ${c.sickPaid ? 'checked' : ''}> Sick days are paid <span class="small muted">(off: sick hours are recorded on the timesheet and in the employee’s sick count, but not added to pay or the QuickBooks export)</span></label>
     <label class="f" for="tsC">Call-in number (crews call this when they’re sick or can’t make a shift)</label><input id="tsC" type="tel" value="${esc(c.callNum || '')}">
     <label class="f">Operations Manager approval (optional first step)</label><div>${box('ops', c.opsBy)}</div>
     <label class="f">Final approval (can approve without the Operations Manager)</label><div>${box('fin', c.finBy)}</div><p class="small muted">Nobody ticked for final = any office admin can approve.</p>
@@ -1042,7 +1045,7 @@ function wireSettings() {
       if (!name || !ll) return toast(`Can’t read “${line}”. Use: Name | 51.04, -114.01`, 'bad');
       yards.push({ name, lat: ll.lat, lon: ll.lon });
     }
-    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), needStart: $('#tsNS').checked, otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
+    const data = { radius: Math.max(50, +$('#tsR').value || 250), early: Math.max(0, +$('#tsE').value || 0), needStart: $('#tsNS').checked, sickPaid: $('#tsSP').checked, otRule: $('#tsOT').value, round: +$('#tsRD').value, dayWarn: +$('#tsDW').value || 7, warnHrs: +$('#tsW').value || 78, maxHrs: +$('#tsX').value || 88, callNum: $('#tsC').value.trim(), notice: Math.max(0, +$('#tsN').value || 0), routeSites: $('#tsRS').checked, phoneLock: $('#tsPL').checked, selfie: $('#tsSF').checked, face: $('#tsFC').checked, unlock: $('#tsUV').checked, users: $$('[data-tu]').filter(x => x.checked).map(x => x.value), ...(canReopen() ? { reopenBy: $$('[data-ro]').filter(x => x.checked).map(x => x.value) } : {}), qb: Object.fromEntries($$('[data-qb]').map(x => [x.dataset.qb, x.value.trim()])), shareMin: Math.max(1, +$('#tsSM').value || 10), yards,
       opsBy: $$('[data-ops]').filter(x => x.checked).map(x => x.dataset.ops), finBy: $$('[data-fin]').filter(x => x.checked).map(x => x.dataset.fin), anchor: T.cfg.anchor,
       // keep each type's key once made (absences already entered keep their name); new names get a new key
       leaveTypes: [...new Set(($('#tsLT') ? $('#tsLT').value : '').split('\n').map(l => l.trim()).filter(Boolean))].map(label => { const old = XTYPES.find(t => t.label.toLowerCase() === label.toLowerCase()); return old ? { k: old.k, label } : { k: 'x-' + label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30), label }; })
@@ -1384,7 +1387,7 @@ function openSheet(pid, quiet) {
       <tr><td>Regular</td><td style="text-align:right">${h2(s.reg)}</td></tr>
       ${s.statWorked ? `<tr><td>Worked on a stat holiday (1.5×)</td><td style="text-align:right">${h2(s.statWorked)}</td></tr>` : ''}
       <tr><td>Overtime (${h2(s.ot)} h)${(t.pay !== 'salary' || t.clock) && s.ot ? `: paid 1.5× <b>${h2(s.otPaid)}</b> · banked <b>${h2(s.banked)}</b>` : ''}</td><td style="text-align:right">${h2(s.otPaid)}</td></tr>
-      ${['sick', 'vacation', 'holiday', 'bankUsed', 'payout', 'unpaid'].map(k => s[k] ? `<tr><td>${esc({ sick: 'Sick', vacation: 'Vacation', holiday: 'Stat holiday pay (regular rate)', bankUsed: 'Day off in lieu (banked, 1×)', payout: 'Bank paid out (1.5×)', unpaid: 'Unpaid / other (not paid)' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>` : '').join('')}
+      ${['sick', 'vacation', 'holiday', 'bankUsed', 'payout', 'unpaid'].map(k => s[k] ? `<tr><td>${esc({ sick: SICK_LBL(), vacation: 'Vacation', holiday: 'Stat holiday pay (regular rate)', bankUsed: 'Day off in lieu (banked, 1×)', payout: 'Bank paid out (1.5×)', unpaid: 'Unpaid / other (not paid)' }[k])}</td><td style="text-align:right">${h2(s[k])}</td></tr>` : '').join('')}
       <tr><td><b>Total paid hours</b></td><td style="text-align:right"><b>${h2(s.paid)}</b></td></tr></tbody></table></details>
     ${(s.stat || []).map(r => `<p class="small">🍁 ${esc(statTxt(r))}</p>`).join('')}${holidaysIn(P).length && !T.H && t.pay !== 'salary' ? '<p class="small muted">Working out stat holiday pay…</p>' : ''}
     ${s.ot || b.bal || t.ot === 'bank' ? `<div class="card" style="margin-top:10px;padding:10px"><b>Banked overtime</b> · balance from approved periods: <b>${h2(b.bal)} h</b>${(fr => { const booked = b.bal - fr; return ` · free to book: <b>${h2(fr)} h</b>${bankBooked(x) > b.bal + 0.001 ? ` <span class="tag red">overdrawn: ${h2(bankBooked(x))} h of days off in lieu booked</span>` : ''}`; })(bankFree(x, T.tsheets, bankLeave(), T.cfg.anchor))}
@@ -1457,7 +1460,7 @@ function iifRows({ x, s, days, leave, ts }) {
     add(k, q.reg, reg);
     if (ot && s.otChoice(k) === 'pay') add(k, q.ot, ot);
   });
-  (leave || []).forEach(l => add(l.day, { sick: q.sick, vacation: q.vac, holiday: q.statPay, banked: q.bank }[l.kind] || '', l.kind === 'unpaid' ? 0 : +l.hrs || 0));
+  (leave || []).filter(l => l.kind !== 'sick' || OTR.sickPaid).forEach(l => add(l.day, { sick: q.sick, vacation: q.vac, holiday: q.statPay, banked: q.bank }[l.kind] || '', l.kind === 'unpaid' ? 0 : +l.hrs || 0));
   (s.stat || []).filter(r => r.adw > 0).forEach(r => add(r.k, q.statPay, r.adw));
   if (s.payout > 0) add(P.days[13], q.payout, s.payout);
   return out.filter(r => r.item);
@@ -1477,7 +1480,7 @@ function exportIif(rows) {
 }
 function exportCsv(rows) {
   const P = T.P, q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const head = ['Employee', 'Period start', 'Period end', 'Regular hours', 'Stat holiday worked (1.5x)', 'Overtime hours (1.5x)', 'Overtime banked (not paid now)', 'Sick hours', 'Vacation hours', 'Stat holiday pay hours (regular rate)', 'Day off in lieu, banked (1x)', 'Bank paid out (1.5x)', 'Unpaid hours', 'Total paid hours', 'Banked balance', 'Status', 'Approved by', 'Approved on'];
+  const head = ['Employee', 'Period start', 'Period end', 'Regular hours', 'Stat holiday worked (1.5x)', 'Overtime hours (1.5x)', 'Overtime banked (not paid now)', OTR.sickPaid ? 'Sick hours' : 'Sick hours (recorded, not paid)', 'Vacation hours', 'Stat holiday pay hours (regular rate)', 'Day off in lieu, banked (1x)', 'Bank paid out (1.5x)', 'Unpaid hours', 'Total paid hours', 'Banked balance', 'Status', 'Approved by', 'Approved on'];
   const lines = rows.filter(r => r.s.paid || r.s.banked || r.s.unpaid).map(({ x, s, ts }) => [x.name, P.days[0], P.days[13], h2(s.reg), h2(s.statWorked), h2(s.otPaid), h2(s.banked), h2(s.sick), h2(s.vacation), h2(s.holiday), h2(s.bankUsed), h2(s.payout), h2(s.unpaid), h2(s.paid),
     h2(bankInfo(x, T.tsheets, T.cfg.anchor).bal + (ts && ts.fin ? 0 : s.banked - s.bankUsed - s.payout)), ts && ts.fin ? 'Approved' : 'NOT APPROVED', ts && ts.fin ? pn(ts.fin.by) : '', ts && ts.fin ? new Date(ts.fin.at).toLocaleDateString() : ''].map(q).join(','));
   if (rows.some(r => !(r.ts && r.ts.fin) && r.s.paid)) toast('Some timesheets aren’t approved yet: they’re marked NOT APPROVED in the file', 'bad');
@@ -1500,7 +1503,7 @@ const coHead = (title, sub) => { const co = OX.company ? OX.company() : {}; retu
 function printSummary(rows) {
   if (!rows.length) return toast('No hours to print for this pay period', 'bad');
   const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
-  const P = T.P, cols = [['reg', 'Regular'], ['statWorked', 'Stat worked 1.5×'], ['otPaid', 'OT paid 1.5×'], ['banked', 'OT banked'], ['sick', 'Sick'], ['vacation', 'Vacation'], ['holiday', 'Stat pay'], ['bankUsed', 'Day off in lieu'], ['payout', 'Bank paid out'], ['paid', 'Total paid']];
+  const P = T.P, cols = [['reg', 'Regular'], ['statWorked', 'Stat worked 1.5×'], ['otPaid', 'OT paid 1.5×'], ['banked', 'OT banked'], ['sick', SICK_LBL()], ['vacation', 'Vacation'], ['holiday', 'Stat pay'], ['bankUsed', 'Day off in lieu'], ['payout', 'Bank paid out'], ['paid', 'Total paid']];
   const tot = k => rows.reduce((a, r) => a + (+r.s[k] || 0), 0), ok = rows.filter(r => r.ts && r.ts.fin).length;
   const body = `<section class="pg">${coHead('Payroll summary', `${esc(periodTxt(P))} · biweekly pay period`)}
     <div class="kpis"><div>Employees<b>${rows.length}</b></div><div>Total paid hours<b>${h2(tot('paid'))}</b></div><div>Overtime paid<b>${h2(tot('otPaid'))} h</b></div><div>Overtime banked<b>${h2(tot('banked'))} h</b></div><div>Approved<b>${ok} of ${rows.length}</b></div></div>
@@ -1524,7 +1527,7 @@ function printSheets(rows) {
       <td class="n">${!i && d.hrs ? h2(d.hrs - ot) : ''}</td><td class="n">${!i && ot ? h2(ot) + (s.otChoice(d.k) === 'bank' ? ' <span class="tag ok">bank</span>' : '') : ''}</td><td class="n">${p ? h2(hoursOf(p)) : ''}</td></tr>`).join(''); }).join('') + `<tr class="wk"><td colspan="4">Week ${wk + 1}</td><td class="n">${h2(s.weeks[wk].tot - P.days.slice(wk * 7, wk * 7 + 7).reduce((a, k) => a + (s.dayOT[k] || 0), 0))}</td><td class="n">${h2(P.days.slice(wk * 7, wk * 7 + 7).reduce((a, k) => a + (s.dayOT[k] || 0), 0))}</td><td class="n">${h2(s.weeks[wk].tot)}</td></tr>`).join('')}</tbody></table>
     ${s.extraOT > 0 ? `<p class="foot">Plus ${h2(s.extraOT)} h overtime from the ${OTR.rule === 'week44' ? 'weekly' : 'pay-period'} total (over ${OTR.rule === 'week44' ? '44 a week' : '88 in the pay period'}), not tied to one day.</p>` : ''}
     <table class="tot"><tbody><tr><td>Regular</td><td class="n">${h2(s.reg)}</td></tr>${s.statWorked ? `<tr><td>Worked on a stat (1.5×)</td><td class="n">${h2(s.statWorked)}</td></tr>` : ''}<tr><td>Overtime paid (1.5×)</td><td class="n">${h2(s.otPaid)}</td></tr><tr><td>Overtime banked</td><td class="n">${h2(s.banked)}</td></tr>
-      ${s.sick ? `<tr><td>Sick</td><td class="n">${h2(s.sick)}</td></tr>` : ''}${s.vacation ? `<tr><td>Vacation</td><td class="n">${h2(s.vacation)}</td></tr>` : ''}${s.holiday ? `<tr><td>Stat holiday pay</td><td class="n">${h2(s.holiday)}</td></tr>` : ''}${s.bankUsed ? `<tr><td>Day off in lieu (banked, 1×)</td><td class="n">${h2(s.bankUsed)}</td></tr>` : ''}${s.payout ? `<tr><td>Bank paid out (1.5×)</td><td class="n">${h2(s.payout)}</td></tr>` : ''}
+      ${s.sick ? `<tr><td>${SICK_LBL()}</td><td class="n">${h2(s.sick)}</td></tr>` : ''}${s.vacation ? `<tr><td>Vacation</td><td class="n">${h2(s.vacation)}</td></tr>` : ''}${s.holiday ? `<tr><td>Stat holiday pay</td><td class="n">${h2(s.holiday)}</td></tr>` : ''}${s.bankUsed ? `<tr><td>Day off in lieu (banked, 1×)</td><td class="n">${h2(s.bankUsed)}</td></tr>` : ''}${s.payout ? `<tr><td>Bank paid out (1.5×)</td><td class="n">${h2(s.payout)}</td></tr>` : ''}
       <tr><th>Total paid hours</th><th class="n">${h2(s.paid)}</th></tr></tbody></table>
     ${s.outside.length ? `<p class="foot"><b>Outside schedule:</b> ${s.outside.map(o => esc(`${dLabel(o.k)} ${t12(o.ms)} (${o.why})`)).join(' · ')}</p>` : ''}
     <div class="appr">${ts && ts.fin ? `<span class="tag ok">✓ Approved</span> by <b>${esc(pn(ts.fin.by))}</b> on ${esc(day(ts.fin.at))} ${esc(t12(ts.fin.at))}` : '<span class="tag no">Not approved yet</span>'}${ts && ts.ops ? ` · Operations OK by <b>${esc(pn(ts.ops.by))}</b> on ${esc(day(ts.ops.at))}` : ''}${closedOf(P.key) ? ' · 🔒 Pay period closed' : ''}</div></section>`;
