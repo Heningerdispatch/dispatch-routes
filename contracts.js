@@ -707,7 +707,11 @@ function editContract(c) {
     $$('[data-usejc]', d).forEach(b => b.onclick = () => { if (jc) jc.value = b.dataset.usejc; showLinked(); toast('Job code set from Dispatch: ' + b.dataset.usejc + '. Save to keep it.'); });
     // Job code: filled in from the linked site when the contract has none.
     if (jc && !cur && ids.length) { const st = CX.sites()[ids[0]]; if (st && st.jobCode) { jc.value = String(st.jobCode).toUpperCase(); showLinked(); } } };
-  const linkSite = id => { const x = boxOf(id); if (x) x.checked = true; const st = CX.sites()[id]; if (st && !$('#ceAd', d).value.trim() && siteAddr(st)) $('#ceAd', d).value = siteAddr(st); showLinked(); };
+  // Linking a site sets the service address (and the job code, in showLinked) from Dispatch, saying what it replaced.
+  const linkSite = id => { const x = boxOf(id); if (x) x.checked = true; const st = CX.sites()[id], ad = $('#ceAd', d), was = ad.value.trim(), now = st ? siteAddr(st) : '';
+    if (now && was.toLowerCase() !== now.toLowerCase()) { ad.value = now; if (was) setTimeout(() => toast(`Service address set from Dispatch: ${now} (was ${was}). Save to keep it.`), 50); }
+    const jc = $('#ceJ', d); if (st && st.jobCode && jc && jc.value.trim().toUpperCase() !== String(st.jobCode).toUpperCase()) { const old = jc.value.trim(); jc.value = String(st.jobCode).toUpperCase(); if (old) setTimeout(() => toast(`Job code set from Dispatch: ${jc.value} (was ${old}).`), 1200); }
+    showLinked(); };
   $$('[data-site]', d).forEach(x => x.addEventListener('change', showLinked));
   if ($('#ceJ', d)) $('#ceJ', d).addEventListener('change', showLinked);
   $('#ceLf', d).oninput = () => { const w = lcs($('#ceLf', d).value).split(/\s+/).filter(Boolean), r = $('#ceLr', d); if (!w.length) { r.innerHTML = ''; return; }
