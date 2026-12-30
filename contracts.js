@@ -114,7 +114,8 @@ export const fuelAvgOf = mk => (C.cfg.fuelAvg || {})[mk];
 export function startContracts(ctx) {
   CX = ctx; C.unsubs.forEach(u => u()); C.unsubs = [];
   if (!C.month) { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); C.month = mKey(d); }
-  C.unsubs.push(ctx.backend.watchList('contracts', [], cs => { C.list = cs.sort((a, b) => a.name.localeCompare(b.name));
+  // Voided contracts (Delete voids: kept with who / when / why, out of every list and billing; Restore brings one back).
+  C.unsubs.push(ctx.backend.watchList('contracts', [], cs => { C.voided = cs.filter(c => c.voided).sort((a, b) => (b.voidAt || 0) - (a.voidAt || 0)); cs = cs.filter(c => !c.voided); C.list = cs.sort((a, b) => a.name.localeCompare(b.name));
     // Marking invoiced only changes inv/xinv: keep the worked-out billing and swap in the updated contracts. Any other change means recalculating.
     const same = (a, b) => { const f = o => { const x = { ...o, inv: 0, xinv: 0 }; return JSON.stringify(Object.keys(x).sort().map(k => [k, x[k]])); }; return f(a) === f(b); };
     if (C.out && C.out.every(x => { const n = cs.find(c => c.id === x.c.id); return n && same(n, x.c); })) C.out.forEach(x => { x.c = cs.find(c => c.id === x.c.id); }); else C.out = null; if (ctx.tab() === 'contracts') ctx.draw(); }, e => toast(errText(e), 'bad')));
@@ -178,7 +179,20 @@ export function contractsTab(p) {
   $('#ctImp', p).onchange = () => { const f = $('#ctImp', p).files[0]; $('#ctImp', p).value = ''; if (f) importTracker(f).catch(e => toast('Could not read that workbook: ' + errText(e), 'bad')); };
   $('#ctNew', p).onclick = () => editContract(null);
   $('#ctBulk', p).onchange = () => { const fs = [...$('#ctBulk', p).files]; $('#ctBulk', p).value = ''; if (fs.length) bulkDocs(fs); };
+  if ((C.voided || []).length) { $('#cvBody', p).insertAdjacentHTML('beforeend', `<details style="margin-top:12px"><summary class="small" style="cursor:pointer">🗑 Voided contracts (${C.voided.length})</summary>
+    <div class="tscroll"><table class="t"><tbody>${C.voided.map(c => `<tr><td><b>${esc(c.name)}</b><div class="small muted">${money(+c.monthly || 0)} a month · ${esc(TYPES[c.type] || c.type || '')}</div></td><td class="small">Voided ${esc(day(c.voidAt))} by ${esc(CX.pname ? CX.pname(c.voidBy) : c.voidBy || '')}${c.voidWhy ? `<div>${esc(c.voidWhy)}</div>` : ''}</td>
+      <td style="white-space:nowrap"><button type="button" class="btn sm" data-ctrs="${esc(c.id)}">↺ Restore</button>${CX.isJody && CX.isJody() ? ` <button type="button" class="btn sm danger" data-cter="${esc(c.id)}">Erase for good</button>` : ''}</td></tr>`).join('')}</tbody></table></div></details>`);
+    $$('[data-ctrs]', p).forEach(b => b.onclick = async () => { const c = C.voided.find(x => x.id === b.dataset.ctrs); if (!c) return;
+      try { await CX.backend.update('contracts/' + c.id, { voided: false, log: [...(c.log || []), { at: Date.now(), by: CX.me(), act: 'restored', note: 'Restored from voided' }] }); toast('Restored: ' + c.name); } catch (e) { toast(errText(e), 'bad'); } });
+    $$('[data-cter]', p).forEach(b => twoTap(b, 'Tap again: gone for good', async () => { try { await CX.backend.del('contracts/' + b.dataset.cter); toast('Erased for good'); } catch (e) { toast(errText(e), 'bad'); } })); }
   wireRows(p);
+}
+// Void (instead of delete): asks why, keeps the contract with who and when, takes it out of the lists and billing.
+function voidContract(c, dd) {
+  CX.dialog('Void ' + c.name + '?', `<p class="small">It comes off the contract lists and billing, but nothing is lost: it stays under <b>🗑 Voided contracts</b> at the bottom of the list, where you can restore it.</p>
+    <label class="f" for="cvWhy">Why? <span class="small muted">(kept with the contract)</span></label><input id="cvWhy" placeholder="e.g. duplicate of Advent - Manchester, contract cancelled">`, [{ label: 'Cancel' }, { label: 'Void it', cls: 'danger', run: async d2 => {
+      const why = $('#cvWhy').value.trim(); if (!why) return toast('Say why', 'bad');
+      try { await CX.backend.update('contracts/' + c.id, { voided: true, voidAt: Date.now(), voidBy: CX.me(), voidWhy: why, log: [...(c.log || []), { at: Date.now(), by: CX.me(), act: 'voided', note: why }] }); d2.close(); if (dd) dd.close(); toast('Voided (kept under Voided contracts)'); } catch (e) { toast(errText(e), 'bad'); } } }]);
 }
 
 /* ---------- Dashboard: a high-level look at contracts, jobs and billing ---------- */
@@ -668,7 +682,7 @@ function editContract(c) {
     <label class="f" for="ceNo">Notes &amp; comments <span class="small muted">(PO rules, holdback details, who to send invoices to…)</span></label><textarea id="ceNo" rows="3">${esc(c.notes || '')}</textarea>
     <h3>HL sites on this contract</h3><input id="ceSq" placeholder="Search sites" style="margin-bottom:6px"><div id="ceSites" style="max-height:200px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px">${sites.map(s => `<label class="chk" style="display:flex" data-sn="${esc((s.name + ' ' + (s.jobCode || '')).toLowerCase())}"><input type="checkbox" data-site="${esc(s.id)}" ${sel.has(s.id) ? 'checked' : ''} style="width:auto"> ${esc(s.name)} <span class="small muted">${esc(s.jobCode || '')}</span></label>`).join('')}</div>
     ${c.src ? `<p class="small muted">From the Job Tracker workbook${c.srcDoc ? ' · contract: ' + esc(c.srcDoc) : ''}${c.dateStatus ? ' · ' + esc(c.dateStatus) : ''}</p>` : ''}`,
-    [...(isNew ? [] : [{ label: 'Delete', cls: 'danger', two: 'Tap again to delete', run: async dd => { try { await CX.backend.del('contracts/' + c.id); dd.close(); toast('Deleted'); } catch (e) { toast(errText(e), 'bad'); } } }]), { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
+    [...(isNew ? [] : [{ label: 'Void', cls: 'danger', run: dd => voidContract(c, dd) }]), { label: 'Cancel' }, { label: 'Save', cls: 'primary', run: async dd => {
       const name = $('#ceN').value.trim(); if (!name) return toast('Name the contract', 'bad');
       const svc = {}; for (const [k] of SERVICES) { const rate = $(`[data-sr="${k}"]`).value, lim = $(`[data-sl="${k}"]`).value, old = sv(k);
         svc[k] = { inc: $(`[data-si="${k}"]`).checked, trig: $(`[data-st="${k}"]`).value.trim(), limit: lim === '' ? null : +lim, per: $(`[data-sp="${k}"]`).value, rate: rate === '' ? null : +rate, ...(old.text ? { text: old.text } : {}) }; }
