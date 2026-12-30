@@ -48,6 +48,10 @@ service cloud.firestore {
       allow read: if isCrew();
       allow write: if isAdmin();
     }
+    // Work lists (Address Book → Work lists): office only for now
+    match /worklists/{id} {
+      allow read, write: if isAdmin();
+    }
 
     match /routes/{id} {
       allow read: if isCrew();

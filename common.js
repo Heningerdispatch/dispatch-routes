@@ -676,7 +676,14 @@ export function busyWrap(be) {
   const pend = new Map(); let seq = 0;
   const what = (k, a) => { const path = k === 'batch' ? String(((a[0] || [])[0] || {}).path || '') : String(a[0] || ''); const col = path.split('/')[0];
     let big = false; if (['set', 'update', 'batch'].includes(k)) { try { big = JSON.stringify(a.slice(k === 'batch' ? 0 : 1)).length > 150000; } catch (e) {} }
-    return { save: ['set', 'update', 'batch', 'del'].includes(k), big, col: NAMES[col] || '' }; };
+    return { save: ['set', 'update', 'batch', 'del'].includes(k), big, col: NAMES[col] || '', path: k + ' ' + path.split('/').slice(0, 2).join('/'), t0: Date.now() }; };
+  // Slow-call log (tap the pill to see it): anything over 15 s is kept on this computer (last 30) and, for office logins, in
+  // meta/slow_<person> so a slow screen can be looked at later. A call stuck over 90 s stops holding the pill on.
+  const SLOW_MS = 15000, STUCK_MS = 90000, slowLog = []; let slowT = null;
+  const noteSlow = (x, ms, how) => { const r = { p: x.path, ms, how, at: Date.now(), tab: (() => { try { return localStorage.getItem('dr-admin-tab') || ''; } catch (e) { return ''; } })() };
+    slowLog.unshift(r); slowLog.length = Math.min(slowLog.length, 30); try { localStorage.setItem('hl-slow', JSON.stringify(slowLog)); } catch (e) {}
+    clearTimeout(slowT); slowT = setTimeout(() => { try { const me = be.me && be.me(); if (me && be.__slowPath) orig.set.call(be, be.__slowPath(me), { log: slowLog.slice(0, 30), ua: navigator.userAgent.slice(0, 120), at: Date.now() }).catch(() => {}); } catch (e) {} }, 3000); };
+  const orig = { set: be.set };
   const label = () => { const l = [...pend.values()], save = l.some(x => x.save), big = l.some(x => x.big), cols = [...new Set(l.map(x => x.col).filter(Boolean))];
     if (big) return 'Still uploading photos… (slow signal, keep the app open)';
     return `Still ${save ? 'saving' : 'loading'}${cols.length === 1 ? ' ' + cols[0] : ''}… (slow signal${save ? ', keep the app open' : ''})`; };
@@ -685,17 +692,22 @@ export function busyWrap(be) {
     if (!el) { el = document.createElement('div'); el.id = 'busyPill'; el.setAttribute('role', 'status'); el.setAttribute('aria-live', 'polite'); document.body.appendChild(el); }
     el.innerHTML = `<span class="bspin" aria-hidden="true"></span><span>${on === 2 ? label() : 'Working…'}</span>`;
     el.classList.toggle('on', !!on);
+    el.title = 'Tap to see what it’s waiting on'; el.onclick = () => { const now = Date.now(), cur = [...pend.values()].map(x => `${x.path} · ${Math.round((now - x.t0) / 1000)} s${x.stuck ? ' (stuck)' : ''}`);
+      const old = slowLog.slice(0, 8).map(r => `${new Date(r.at).toLocaleTimeString()} ${r.p} · ${Math.round(r.ms / 1000)} s (${r.how})`);
+      alert(`Waiting on now:\n${cur.join('\n') || 'nothing'}\n\nSlow before (over 15 s):\n${old.join('\n') || 'none'}`); };
     // In a popup the pill goes to the top, so it never sits over the popup's buttons.
     el.classList.toggle('top', !!document.querySelector('dialog[open]'));
     // Above any open dialog: popovers sit in the top layer, and showing it again puts it on top of a dialog opened since.
     if (el.showPopover) { el.popover = 'manual'; try { el.hidePopover(); } catch (e) {} if (on) try { el.showPopover(); } catch (e) {} }
   };
   const inc = () => { if (n++ === 0) { t = setTimeout(() => show(1), 350); slow = setTimeout(() => show(2), 8000); } };
+  const stuck = () => { const now = Date.now(); for (const [id, x] of pend) if (!x.stuck && now - x.t0 > STUCK_MS) { x.stuck = true; noteSlow(x, now - x.t0, 'stuck'); dec(); } };
+  setInterval(stuck, 15000);
   const dec = () => { if (--n <= 0) { n = 0; lvl = 0; clearTimeout(t); clearTimeout(slow); if (el) { el.classList.remove('on'); try { el.hidePopover && el.hidePopover(); } catch (e) {} } } else if (lvl === 2) show(2); };
   for (const k of ['get', 'list', 'set', 'update', 'del', 'batch', 'signIn']) {
     const orig = be[k]; if (typeof orig !== 'function') continue;
     be[k] = function (...a) { const p = orig.apply(this, a); if (!p || typeof p.then !== 'function') return p; const id = ++seq; pend.set(id, what(k, a)); inc();
-      const done = () => { pend.delete(id); dec(); }; return p.then(v => { done(); return v; }, e => { done(); throw e; }); };
+      const done = () => { const x = pend.get(id); pend.delete(id); if (!x) return; const ms = Date.now() - x.t0; if (ms > SLOW_MS) noteSlow(x, ms, x.stuck ? 'stuck, then finished' : 'slow'); if (!x.stuck) dec(); }; return p.then(v => { done(); return v; }, e => { done(); throw e; }); };
   }
   return be;
 }

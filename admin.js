@@ -7,6 +7,7 @@ import { svcKinds, doneElsewhere, DUP_H, dayKinds, isPriSite } from './common.js
 import { installDTPicker, onMs, pausedMs, pauseTxt } from './common.js';
 installDTPicker();
 busyWrap(backend);   // "Working…" spinner while anything loads or saves
+backend.me = () => { try { return S.me || ''; } catch (e) { return ''; } }; backend.__slowPath = me => 'meta/slow_' + me;   // slow-load log (tap the Working… pill)
 import {
   $, $$, esc, t12, day, dayTime, dur, hrs, slug, addrList, mapLink, parseLatLon, twoTap, toast, errText,
   crewEmail, pinPassword, randPin, visitIndex, geoLink, metres, PLANS, lsGet, lsSet, drawRouteMap, PHOTO_SLOTS, shrinkPhoto, FLHA_DEFAULT, flhaCfg, flhaOk, flhaRowOk, flhaRate, flhaRating, FLHA_MIN, YARD, SAND_YARD, baseOf, perLoadOf, siteQ, wxText, getPastWeather, evStops, machineOf, mapViewer, legendHTML, loadSiteMaps, mapDocIds, siteInEffect, contractTag, docWin } from './common.js';
@@ -135,6 +136,7 @@ function start() {
   if (matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 820) S.unsubs.push(startLock({ personId: S.me, name: () => (meP() || {}).name || '', signOut: () => backend.signOut(), pinWord: 'password', app: 'office' }));
   const fail = e => toast(errText(e), 'bad');
   S.unsubs.push(startCrewSign({ backend, me: () => S.me, people: () => S.people || [] }));   // office people sign their own forms (orientation, safety meetings) here too, same as in the crew app
+  S.wlists = []; S.unsubs.push(backend.watchList('worklists', [], ls => { S.wlists = ls.sort((a, b) => (a.at || 0) - (b.at || 0)); if (S.tab === 'wlist') draw(); }, () => {}));
   S.unsubs.push(backend.watchList('events', [], es => {
     S.events = es.sort((a, b) => (b.startMs || 0) - (a.startMs || 0));
     running().forEach(e => ensureVisits(e.id)); if (S.viewEventId) ensureVisits(S.viewEventId);
@@ -293,7 +295,7 @@ function routeTimes(root, baseId) {
 function wireRouteTimes(root) { $$('[data-rcall-all]', root).forEach(b => b.onclick = () => { $$('select[data-rcall]', root).forEach(x => { x.value = ''; }); toast('Every route uses the main start time'); }); }
 /* ---------- Shell ---------- */
 // Which module each tab and report group belongs to. Modules not turned on for staff yet show only for the Owner (see groups.js).
-const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', addrs: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
+const TAB_MOD = { daily: 'dispatch', gift: 'dispatch', proj: 'dispatch', wx: 'dispatch', addrs: 'addresses', wlist: 'addresses', dash: 'dispatch', events: 'dispatch', routes: 'dispatch', sites: 'dispatch', reports: 'reports', emprep: 'admin', people: 'admin', data: 'admin', sdocs: 'sforms', sctl: 'sforms', jhsc: 'sforms', sforms: 'sforms', sdash: 'sforms', scor: 'sforms', saudit: 'sforms', simp: 'sforms', speople: 'sforms', contracts: 'contracts', po: 'po', podash: 'po', poacct: 'po', pocard: 'po', pocode: 'po', pobills: 'po', porep: 'po', inv: 'po', assets: 'assets', fdash: 'assets', wo: 'assets', minsp: 'assets', pre: 'assets', flha: 'dispatch', time: 'time' };
 // Report groups are named after the sidebar modules, so a report is in the same place in the Reports Centre and in its module's Reports tab.
 const RP_MOD = { 'Fleet & Shop': 'assets', Purchasing: 'po', 'Time Clock': 'time', Safety: 'sforms' };
 const RP_OLD = { 'Snow & sites': 'Dispatch & Field Tickets', Time: 'Time Clock', 'Fleet & shop': 'Fleet & Shop' };   // tab names saved before the rename
@@ -325,7 +327,7 @@ const NAV = [
   { k: 'po', icon: '🧾', label: 'Purchasing', mod: 'po', tabs: [['podash', 'Dashboard'], ['po', 'Purchase orders'], ['pocard', 'Card receipts'], ['pocode', 'Coding review'], ['poacct', 'Credit cards'], ['pobills', 'Bills'], ['inv', 'Inventory'], ['rep:Purchasing', 'Reports']] },
   { k: 'fleet', icon: '🔧', label: 'Fleet & Shop', mod: 'assets', tabs: [['fdash', 'Dashboard'], ['assets', 'Assets'], ['minsp', 'Maintenance inspections'], ['wo', 'Work orders'], ['pre', 'Pre-use inspections'], ['rep:Fleet & Shop', 'Reports']] },
   { k: 'safety', icon: '🦺', label: 'Safety', tabs: [['sdash', 'Dashboard'], ['sforms', 'Safety forms'], ['sdocs', 'Documents'], ['sctl', 'Document control'], ['jhsc', 'H&S committee'], ['scor', 'COR stats'], ['saudit', 'COR audit'], ['simp', 'Action plan'], ['speople', 'Employee profiles'], ['rep:Safety', 'Reports'], ['flha', 'FLHA lists']] },
-  { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book']] },
+  { k: 'addr', icon: '📍', label: 'Address Book', tabs: [['addrs', 'Address Book'], ['wlist', 'Work List']] },
   { k: 'reports', icon: '📈', label: 'Reports Centre', get tabs() { return [['reports', 'Reports Centre'], ['emprep', 'Employee list'], ...(giftArchived() ? [['gift', `🎁 Gift run ${giftYear()} (archived)`]] : [])]; } },
   { k: 'admin', icon: '⚙️', label: 'Admin', tabs: [['people', 'Employees & access'], ['data', 'Import & backup']] },
 ];
@@ -414,7 +416,7 @@ function drawNow() {
   const pane = $('#pane');
   if (S.tab.startsWith('time')) timeTab(pane, S.tab.split(':')[1] || 'dash');
   else if (S.tab.startsWith('rep:')) reports(pane, S.tab.slice(4));
-  else ({ dash, events, sites: sitesTab, addrs: addrBook, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, proj: projectsTab, gift: giftTab, daily: dailyTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
+  else ({ dash, events, sites: sitesTab, addrs: addrBook, wlist: wlTab, reports, routes: routesTab, people, po: poTab, podash: poDash, poacct: acctTab, pocard: crTab, pocode: codeTab, pobills: billsTab, porep: poReportTab, wx: wxTab, inv: invTab, emprep: empListTab, my: myDayTab, cal: calTab, msgs: msgTab, assets: assetsTab, wo: woTab, minsp: inspTab, contracts: contractsTab, proj: projectsTab, gift: giftTab, daily: dailyTab, flha: flhaTab, sforms: safetyTab, sdocs: docsTab, sctl: ctlTab, jhsc: jhscTab, pre: preTab, fdash: fleetDash, sdash: safetyDash, scor: corTab, saudit: auditTab, simp: planTab, speople: profilesTab, data }[S.tab] || dash)(pane);
   window.scrollTo(0, y);
   if (keepId) { const el = document.getElementById(keepId); if (el) { el.focus({ preventScroll: true }); if (caret != null && el.setSelectionRange) el.setSelectionRange(caret, caret); } }
 }
@@ -1681,9 +1683,10 @@ function wireQuickJob(p) {
     if (!QJ.sites.length) { $('#qjErr').textContent = 'Add at least one site.'; return; }
     if (!QJ.svcs.length) { $('#qjErr').textContent = 'Pick at least one task.'; return; }
     if (!QJ.bill) { $('#qjErr').textContent = 'Pick how it’s billed.'; return; }
-    const nm = (!QJ.auto && QJ.name.trim()) || qjAuto(), args = [nm, QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill];
+    const nm = (!QJ.auto && QJ.name.trim()) || qjAuto(), args = [nm, QJ.sites.slice(), QJ.crew.slice(), readWhen('qjCall'), QJ.svcs.slice(), readReason('qjRs'), QJ.bill], wl = QJ.wl;
     const go = async off => { try {
-      await sendQuickJob(...args);
+      const eid = await sendQuickJob(...args); QJ.wl = null;
+      if (wl && eid) await wlMarkSent(wl.list, args[1].filter(id => wl.ids.includes(id)), eid, nm).catch(e => toast(errText(e), 'bad'));
       if (off) for (const [id, ds] of off) await offThere(id, ds, 'Moved to ' + nm);
       QJ.name = ''; QJ.auto = true; QJ.sites = []; QJ.crew = []; QJ.q = ''; QJ.call = null; QJ.svcs = []; QJ.bill = ''; QJ.reason = ''; QJ.note = '';
     } catch (e) { toast(errText(e), 'bad'); } };
@@ -1707,6 +1710,73 @@ async function sendQuickJob(name, siteIds, crew, callMs = null, svc = '', why = 
     { op: 'set', path: 'events/' + eid, data: { name, routes: [rid], startMs: Date.now(), startedBy: S.me, active: true, quick: true, callMs, reason: why.reason || '', reasonNote: why.reasonNote || '', ...extra } }]);
   ensureVisits(eid); S.viewEventId = null; S.dpick = null; S.tab = 'dash'; lsSet('dr-admin-tab', 'dash'); toast(callMs ? 'Quick job sent out · crew starts ' + whenTxt(callMs) : 'Quick job sent out'); drawNow();
   return eid;
+}
+
+/* ---------- Work List (Address Book → Work List): every address, by quadrant, to tick off between snow events ----------
+   One list for now: worklists/main = { done: { siteId: { at, by } }, sent: { siteId: { ev, at, as } }, notes: { siteId: text } }.
+   Every site in the Address Book is on it (new ones too), grouped NW / NE / SW / SE and in driving order from the yard.
+   Tap ✓ when a site is done: the row turns green and stays put. Tap again to undo it; Clear all starts the list over.
+   Optional: tick the small box on some sites and Send as quick job; when the crew finishes a site it turns green by itself. */
+const WL = { pick: new Set(), open: new Set(lsGet('dr-wl-open', ['NE', 'NW', 'SE', 'SW', 'OUT', '?'])), hide: false };
+const wlKeepOpen = () => lsSet('dr-wl-open', [...WL.open]);
+const CITY = { lat: 51.0486, lon: -114.0625 };   // Centre Street / Centre Avenue
+const wlDoc = () => (S.wlists || []).find(l => l.id === 'main') || { id: 'main', done: {}, sent: {}, notes: {} };
+// Quadrant from the address (Calgary addresses end in NW / NE / SW / SE); a site in another town goes in "Outside Calgary";
+// no quadrant in the address: worked out from its map pin.
+const wlArea = s => { if (!s) return '?'; const a = addrList(s.addresses).join(' ');
+  const q = a.toUpperCase().match(/\b(NW|NE|SW|SE)\b/); if (q) return q[1];
+  if (/,\s*(?!calgary)[a-z]/i.test(a) && !/calgary/i.test(a)) return 'OUT';
+  return s.lat != null && s.lon != null ? (s.lat >= CITY.lat ? 'N' : 'S') + (s.lon >= CITY.lon ? 'E' : 'W') : '?'; };
+const WL_AREAS = { NW: 'Northwest', NE: 'Northeast', SW: 'Southwest', SE: 'Southeast', OUT: 'Outside Calgary', '?': 'No address or map pin' };
+// update() replaces each map as a whole (so an untick really goes away); set() makes the list the first time.
+async function wlSet(patch) { const has = (S.wlists || []).some(l => l.id === 'main'), data = { ...patch, at: Date.now(), by: S.me };
+  if (has) await backend.update('worklists/main', data); else await backend.set('worklists/main', { done: {}, sent: {}, notes: {}, ...data }); }
+async function wlMarkSent(listId, ids, eid, nm) {
+  const d = wlDoc(), sent = { ...(d.sent || {}) }, now = Date.now(); ids.forEach(id => { sent[id] = { ev: eid, at: now, as: nm }; });
+  await wlSet({ sent }); toast(`${ids.length} site${ids.length > 1 ? 's' : ''} marked Sent on the Work List`);
+}
+// Sent sites turn green when the crew finished them on that quick job.
+function wlSync(d) {
+  const vis = [...(S.monthVis || []), ...S.events.flatMap(e => visitsOf(e.id))], done = { ...(d.done || {}) }, sent = { ...(d.sent || {}) }; let ch = false;
+  Object.entries(sent).forEach(([id, x]) => { const v = vis.find(y => y.eventId === x.ev && y.siteId === id && y.status === 'done'); if (v) { if (!done[id]) done[id] = { at: v.endMs || Date.now(), by: 'crew' }; delete sent[id]; ch = true; } });
+  if (ch) wlSet({ done, sent }).catch(() => {});
+  return { done, sent };
+}
+function wlTab(p) {
+  const d = wlDoc(), { done, sent } = wlSync(d), notes = d.notes || {}, sites = Object.values(S.sites).filter(x => !x.archived);
+  const groups = {}; sites.forEach(x => { const a = wlArea(x); (groups[a] = groups[a] || []).push(x); });
+  const order = a => giftBestOrder(groups[a].map(x => ({ id: x.id, lat: x.lat, lon: x.lon }))).map(o => S.sites[o.id]).filter(Boolean);
+  const nDone = sites.filter(x => done[x.id]).length, nPick = [...WL.pick].filter(id => S.sites[id] && !done[id]).length;
+  const row = x => { const dn = done[x.id], st = sent[x.id], a = addrList(x.addresses)[0] || '';
+    if (WL.hide && dn) return '';
+    return `<div class="stoprow wlrow" style="grid-template-columns:auto auto minmax(0,1fr) auto;align-items:center;gap:8px;${dn ? 'background:#e3f4e6;' : st ? 'background:#fff6e0;' : ''}">
+      <button type="button" class="btn sm ${dn ? 'primary' : ''}" data-wlt="${esc(x.id)}" aria-pressed="${dn ? 'true' : 'false'}" title="${dn ? 'Done: tap to undo' : 'Mark done'}" style="min-width:44px;${dn ? 'background:#2f6b3a;border-color:#2f6b3a' : ''}">✓</button>
+      ${dn ? '<span style="width:20px"></span>' : `<input type="checkbox" data-wlp="${esc(x.id)}" ${WL.pick.has(x.id) ? 'checked' : ''} aria-label="Pick ${esc(x.name)} to send" title="Pick to send as a quick job" style="width:20px;height:20px">`}
+      <div style="min-width:0">${x.priority ? '<span title="Priority site" aria-label="Priority site">⭐</span> ' : ''}<b>${esc(x.name)}</b>${a ? ` <span class="small muted">· ${esc(a)}</span>` : ''}${notes[x.id] ? `<div class="small">${esc(notes[x.id])}</div>` : ''}
+        <div class="small muted">${dn ? `Done ${esc(day(dn.at))}${dn.by === 'crew' ? ' by the crew' : ''}` : st ? `🚚 Sent ${esc(day(st.at))}${st.as ? ' on ' + esc(st.as) : ''}` : ''}</div></div>
+      <div class="row" style="gap:4px;flex-wrap:nowrap"><a class="btn sm" href="${esc(mapLink(x))}" target="_blank" rel="noopener" title="Map">📍</a><button class="btn sm" type="button" data-wln="${esc(x.id)}" title="Note">✎</button></div></div>`; };
+  p.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><div><h2 style="margin:0">🧹 Work List</h2><p class="small muted" style="margin:2px 0 0">Every address, by quadrant, in driving order from the yard. Tap ✓ when a site is done: it turns green. Tap ✓ again to undo.</p></div>
+      <div class="row" style="gap:6px;align-items:center;flex-wrap:wrap"><b>${nDone} of ${sites.length} done</b><label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" id="wlHide" ${WL.hide ? 'checked' : ''} style="width:auto"> Hide done</label><button class="btn sm" type="button" id="wlFold">${Object.keys(WL_AREAS).some(a => WL.open.has(a)) ? '▴ Roll up all' : '▾ Open all'}</button><button class="btn sm danger" type="button" id="wlClear">Clear all</button></div></div></div>
+    <div class="card" style="position:sticky;top:0;z-index:5;${nPick ? '' : 'display:none'}"><div class="row" style="justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap"><b>${nPick} picked</b><div class="row" style="gap:6px"><button class="btn sm" type="button" id="wlDir">🗺 Directions</button><button class="btn sm" type="button" id="wlClr">Unpick</button><button class="btn sm primary" type="button" id="wlSend">🚚 Send as quick job</button></div></div></div>
+    ${Object.keys(WL_AREAS).filter(a => groups[a]).map(a => { const L = order(a), n = L.filter(x => done[x.id]).length;
+      return `<details class="card" ${WL.open.has(a) ? 'open' : ''} data-wlq="${a}" style="padding:0"><summary class="wlsum" style="cursor:pointer;padding:12px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;list-style:none"><span class="wlchev" aria-hidden="true">${WL.open.has(a) ? '▾' : '▸'}</span><b style="font-size:1.05rem">${WL_AREAS[a]}</b> <span class="tag ${n === L.length ? 'green' : 'amber'}">${n} of ${L.length} done</span>${L.some(x => x.priority) ? ` <span class="small muted">⭐ ${L.filter(x => x.priority && !done[x.id]).length} priority left</span>` : ''} <button class="link small" type="button" data-wlg="${a}">Pick the ones not done</button></summary>${L.map(row).join('')}</details>`; }).join('')}`;
+  $('#wlHide', p).onchange = e => { WL.hide = e.target.checked; drawNow(); };
+  twoTap($('#wlClear', p), 'Tap again to clear every check mark', () => wlSet({ done: {}, sent: {}, cleared: { at: Date.now(), by: S.me, n: nDone } }).then(() => { WL.pick.clear(); toast('Work List cleared'); }).catch(e => toast(errText(e), 'bad')));
+  $$('[data-wlt]', p).forEach(b => b.onclick = () => { const id = b.dataset.wlt, dn = { ...done }, sn = { ...sent }; if (dn[id]) delete dn[id]; else { dn[id] = { at: Date.now(), by: S.me }; delete sn[id]; WL.pick.delete(id); } wlSet({ done: dn, sent: sn }).catch(e => toast(errText(e), 'bad')); });
+  $$('[data-wlp]', p).forEach(c => c.onchange = () => { c.checked ? WL.pick.add(c.dataset.wlp) : WL.pick.delete(c.dataset.wlp); drawNow(); });
+  $$('[data-wlq]', p).forEach(x => x.ontoggle = () => { x.open ? WL.open.add(x.dataset.wlq) : WL.open.delete(x.dataset.wlq); wlKeepOpen(); const c = $('.wlchev', x); if (c) c.textContent = x.open ? '▾' : '▸';
+    const f = $('#wlFold', p); if (f) f.textContent = $$('[data-wlq]', p).some(y => y.open) ? '▴ Roll up all' : '▾ Open all'; });
+  $('#wlFold', p).onclick = () => { const anyOpen = $$('[data-wlq]', p).some(y => y.open); WL.open = new Set(anyOpen ? [] : Object.keys(WL_AREAS)); wlKeepOpen(); drawNow(); };
+  $$('[data-wlg]', p).forEach(b => b.onclick = e => { e.preventDefault(); e.stopPropagation(); (groups[b.dataset.wlg] || []).filter(x => !done[x.id]).forEach(x => WL.pick.add(x.id)); drawNow(); });
+  $$('[data-wln]', p).forEach(b => b.onclick = () => { const id = b.dataset.wln;
+    dialog('Note for ' + ((S.sites[id] || {}).name || ''), `<textarea id="wlNt" rows="3" placeholder="What to do there">${esc(notes[id] || '')}</textarea>`, [{ label: 'Cancel' }, { label: 'Save', cls: 'primary', run: dd => { const v = $('#wlNt').value.trim(), n2 = { ...notes }; if (v) n2[id] = v; else delete n2[id]; dd.close(); wlSet({ notes: n2 }).catch(e => toast(errText(e), 'bad')); } }]); });
+  const picked = () => giftBestOrder([...WL.pick].filter(id => S.sites[id] && !done[id]).map(id => ({ id, lat: S.sites[id].lat, lon: S.sites[id].lon }))).map(x => x.id);
+  if ($('#wlClr', p)) $('#wlClr', p).onclick = () => { WL.pick.clear(); drawNow(); };
+  if ($('#wlDir', p)) $('#wlDir', p).onclick = () => { const ids = picked().slice(0, 9); window.open(`https://www.google.com/maps/dir/${YARD.q}/${ids.map(id => siteQ(S.sites[id])).join('/')}`, '_blank', 'noopener'); };
+  if ($('#wlSend', p)) $('#wlSend', p).onclick = () => { const ids = picked(); if (!ids.length) return;
+    Object.assign(QJ, { sites: ids, name: '', auto: true, svcs: QJ.svcs.length ? QJ.svcs : ['other'], wl: { list: 'main', ids } });
+    WL.pick.clear(); S.tab = 'events'; S.dpick = 'quick'; lsSet('dr-admin-tab', 'events'); drawNow(); window.scrollTo(0, 0);
+    toast(`${ids.length} site${ids.length > 1 ? 's' : ''} in the quick job, in driving order. Pick the crew and send it.`); };
 }
 
 /* ---------- Addresses: browse every site, whether or not it's on a route ---------- */
