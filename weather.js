@@ -2,7 +2,7 @@
 // pick a site (or the yard / Calgary airport) and dates → one line per day (high, low, snow, rain, snow on ground, gusts),
 // tap a day for hour by hour. Prints with the logo for a client or an insurance question.
 import { $, $$, esc, toast, YARD, parseLatLon } from './common.js';
-import { header as pkHeader, printDoc as pkPrint } from './printkit.js';
+import { header as pkHeader, printDoc as pkPrint, printWin } from './printkit.js';
 
 const GEO = 'https://api.weather.gc.ca/collections/';
 const DIRS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
@@ -149,7 +149,7 @@ export function wxTab(p) {
       <div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><b>${esc(pl.name)}</b> · ${esc(dLong(W.from))} to ${esc(dLong(W.to))}
         ${L.includes('ec') ? `<div class="small muted">EC station: ${st ? `${esc(st.name)}, ${fx(st.km, 0)} km away` : ''} ${(W.stns || []).length > 1 ? `<select id="wxS" style="width:auto;margin-left:6px">${W.stns.map(s => `<option value="${esc(s.id)}" ${s.id === W.stn ? 'selected' : ''}>${esc(s.name)} (${fx(s.km, 0)} km)</option>`).join('')}</select>` : ''}</div>` : ''}
         ${L.includes('om') ? '<div class="small muted">Open-Meteo: estimate at the site’s map pin</div>' : ''}</div>
-        <div class="row" style="gap:6px;flex-wrap:wrap"><label class="small">Snow day = <select id="wxM" style="width:auto">${[0.2, 1, 2, 5].map(v => `<option ${v === W.snowMin ? 'selected' : ''} value="${v}">${v} cm+</option>`).join('')}</select></label><button class="btn" id="wxP" type="button" ${R.length ? '' : 'disabled'}>🖨 Print</button></div></div>
+        <div class="row" style="gap:6px;flex-wrap:wrap"><label class="small">Snow day = <select id="wxM" style="width:auto">${[0.2, 1, 2, 5].map(v => `<option ${v === W.snowMin ? 'selected' : ''} value="${v}">${v} cm+</option>`).join('')}</select></label><button class="btn" id="wxP" type="button" ${R.length ? '' : 'disabled'}>🖨 Print</button><button class="btn" id="wxPH" type="button" ${R.length ? '' : 'disabled'} title="One page per day, hour by hour">🖨 Hour by hour</button>${R.some(isSnow) ? `<button class="btn" id="wxPHS" type="button" title="Hour by hour, only the snow days">🖨 Snow days by hour</button>` : ''}</div></div>
       <details class="wxcols" style="margin:8px 0"><summary class="small"><b>Columns</b> · ${C.map(m => m[1]).join(', ') || 'none picked'}</summary><div class="row" style="gap:10px;flex-wrap:wrap;margin-top:6px">
         ${MET.map(m => `<label class="small" style="display:flex;gap:4px;align-items:center"><input type="checkbox" data-wc="${m[0]}" ${W.cols.includes(m[0]) ? 'checked' : ''}> ${m[1]}</label>`).join('')}</div><p class="small muted" style="margin:4px 0 0">What you tick shows here and on the printout.</p></details>
       ${T.length ? `<div class="astiles" style="margin:10px 0">${T.map(([n, l, c]) => `<div class="astile ${c === 'blue' ? 'st-bl' : c === 'amber' ? 'st-am' : ''}"><b>${n}</b><span>${esc(l)}</span></div>`).join('')}</div>` : ''}
@@ -160,7 +160,7 @@ export function wxTab(p) {
           ${C.map(m => L.map(x => { const v = r[x] && r[x][m[0]], c = cell(v, m, true);
             return `<td class="n">${m[0] === 'snow' && v != null ? `<b>${c}</b>${r[x].est ? '<sup title="Estimated from precipitation">est</sup>' : ''}` : m[0] === 'gust' && x === 'ec' && v != null && r[x].gdir != null ? c + ' ' + DIRS[Math.round(r[x].gdir * 10 / 22.5) % 16] : c}</td>`; }).join('')).join('')}
           <td><button class="link small" type="button" data-wh="${r.k}">by hour</button></td></tr>
-          ${W.hourly[r.k] ? `<tr><td colspan="${ncol}">${W.hourly[r.k]}</td></tr>` : ''}`).join('')}</tbody></table></div>
+          ${W.hourly[r.k] ? `<tr><td colspan="${ncol}">${W.hourly[r.k]}<div style="margin-top:4px"><button class="btn sm" type="button" data-whp="${r.k}">🖨 Print this day by hour</button></div></td></tr>` : ''}`).join('')}</tbody></table></div>
         ${(W.ec || []).some(r => r.est) && L.includes('ec') ? '<p class="small muted"><sup>est</sup> = the station didn’t measure snow that day, so it’s estimated from the precipitation (1 mm of water ≈ 1 cm of snow).</p>' : ''}
         ${two ? `<p class="small muted">⚑ = Environment Canada and Open-Meteo differ by ${DIFF} cm or more of snow that day. EC is measured at a station that can be several km away; Open-Meteo is a model estimate for the exact spot.</p>` : ''}`
         : '<p class="muted">Nothing has been posted for those dates yet. Try dates a few days back' + (L.includes('ec') || useEC() ? ', or another station' : '') + '.</p>'}
@@ -184,6 +184,9 @@ export function wxTab(p) {
   if ($('#wxS', p)) $('#wxS', p).onchange = async e => { W.stn = e.target.value; W.busy = true; wxTab(p); try { W.ec = await loadDaily(W.stn); W.errEC = ''; } catch (x) { W.errEC = x.message; } W.busy = false; W.hourly = {}; wxTab(p); };
   if ($('#wxM', p)) $('#wxM', p).onchange = e => { W.snowMin = +e.target.value; wxTab(p); };
   if ($('#wxP', p)) $('#wxP', p).onclick = () => printWx();
+  if ($('#wxPH', p)) $('#wxPH', p).onclick = () => printHourly(rows().map(r => r.k));
+  if ($('#wxPHS', p)) $('#wxPHS', p).onclick = () => printHourly(rows().filter(isSnow).map(r => r.k));
+  $$('[data-whp]', p).forEach(b => b.onclick = () => printHourly([b.dataset.whp]));
   $$('[data-wh]', p).forEach(b => b.onclick = async () => { const k = b.dataset.wh; if (W.hourly[k]) { delete W.hourly[k]; return wxTab(p); } W.hourly[k] = '<span class="muted small">Getting the hours…</span>'; wxTab(p); W.hourly[k] = await hourlyHTML(k); wxTab(p); });
 }
 // Hour by hour for one day: Environment Canada's hourly record (nearest station with hourly data, often the airport) for temperature,
@@ -210,7 +213,7 @@ async function hourlyHTML(k) {
     if (!ec && !(om && om.length)) return '<span class="small muted">No hourly records near there for that day yet.</span>';
     const byH = {}; (ec ? ec.rows : []).forEach(r => { byH[+r.LOCAL_HOUR || 0] = r; });
     const omH = {}; (om || []).forEach(x => { omH[x.h] = x; });
-    const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`, dir = d => d == null ? '' : DIRS[Math.round(d * 10 / 22.5) % 16] + ' ';
+    const hr = h => `${h % 12 || 12} ${h < 12 ? 'AM' : 'PM'}`, dir = d => d == null ? '' : DIRS[Math.round(d / 22.5) % 16] + ' ';   // d is in degrees here (EC's tens of degrees are ×10 above)
     const snowTot = (om || []).reduce((a, x) => a + (x.sn || 0), 0), hasOM = om && om.length;
     const rows = Array.from({ length: 24 }, (_, h) => h).filter(h => byH[h] || omH[h]).map(h => { const r = byH[h] || {}, o = omH[h] || {}, desc = r.WEATHER_ENG_DESC && !/^NA$/i.test(r.WEATHER_ENG_DESC) ? r.WEATHER_ENG_DESC : '';
       const t = r.TEMP != null ? +r.TEMP : o.t, ws = r.WIND_SPEED != null ? +r.WIND_SPEED : o.ws, wd = r.WIND_SPEED != null ? (r.WIND_DIRECTION != null ? +r.WIND_DIRECTION * 10 : null) : o.wd;
@@ -221,6 +224,20 @@ async function hourlyHTML(k) {
       <div class="tscroll"><table class="t" style="font-size:.85rem"><thead><tr><th>Time</th><th class="n">Temp</th><th>Weather</th><th class="n">Wind</th><th class="n">Wind chill</th><th class="n">Snow</th><th class="n">Visibility</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   } catch (e) { return `<span class="small" style="color:var(--st-rd)">${esc(e.message)}</span>`; }
 }
+// Hour by hour, printed: one page per day (temperature, weather, wind, wind chill, snow, visibility), with the day's totals on top.
+async function printHourly(keys) {
+  if (!keys.length) return;
+  if (keys.length > 31) { toast('That’s more than 31 days: pick a shorter range (or Snow days by hour)', 'bad'); return; }
+  const pl = here(), w = printWin(`Getting ${keys.length === 1 ? 'the hour by hour weather' : 'hour by hour weather for ' + keys.length + ' days'}…`); if (!w) return;
+  try {
+    const R = rows(), L = srcList(), out = [];
+    for (let i = 0; i < keys.length; i += 4) out.push(...await Promise.all(keys.slice(i, i + 4).map(async k => [k, await hourlyHTML(k)])));
+    const day = k => { const r = R.find(x => x.k === k) || {}, d = r[L[0]] || {}; return [['High', d.hi, '°C'], ['Low', d.lo, '°C'], ['New snow', d.snow, 'cm'], ['Rain', d.rain, 'mm'], ['Max gust', d.gust, 'km/h']].filter(x => x[1] != null).map(([l, v, u]) => `<div class="kpi"><b>${fx(v, u === 'km/h' ? 0 : 1)} ${u}</b><span>${l}</span></div>`).join(''); };
+    printDocWin(w, `Weather by the hour · ${pl.name}`, out.map(([k, h]) => `<section class="pg page">${pkHeader('Weather by the hour', `${esc(pl.name)} · ${esc(dLong(k))}`)}
+      ${day(k) ? `<div class="kpis" style="grid-template-columns:repeat(5,1fr)">${day(k)}</div>` : ''}${h.replace(/class="tscroll"/g, '').replace(/<table class="t"[^>]*>/g, '<table>')}</section>`).join(''));
+  } catch (e) { try { w.document.body.innerHTML = '<p style="font:14px system-ui;padding:20px">Couldn’t get the weather: ' + esc(e.message) + '</p>'; } catch (x) {} }
+}
+const printDocWin = (w, title, html) => pkPrint(title, html, { win: w });
 function printWx() {
   const R = rows(), L = srcList(), two = L.length > 1, C = cols(), T = tiles(R), st = stnOf(), pl = here();
   if (!C.length) return toast('Tick at least one column to print', 'bad');
