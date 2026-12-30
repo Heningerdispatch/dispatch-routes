@@ -85,7 +85,7 @@ const pct = (n, d) => d ? Math.round(n / d * 100) + '%' : '–';
 function glance(T) {
   const t = T.tot;
   return `<div class="sdtiles"><div class="sdtile"><b>${T.inc}</b><span>Incident reports</span></div><div class="sdtile"><b>${t.near || 0}</b><span>Near misses</span></div><div class="sdtile"><b>${t.hazard || 0}</b><span>Hazard reports</span></div>
-    <div class="sdtile"><b>${(t.medical || 0) + (t.lost || 0) + (t.modified || 0)}</b><span>Recordable injuries</span></div><div class="sdtile"><b>${t.inspAll || 0}</b><span>Work site inspections</span></div><div class="sdtile"><b>${pct(T.train.fa, T.train.ppl)}</b><span>Staff with current First Aid</span></div></div>
+    <div class="sdtile"><b>${(t.medical || 0) + (t.lost || 0) + (t.modified || 0)}</b><span>Recordable injuries</span></div><div class="sdtile"><b>${t.inspAll || 0}</b><span>Crew work inspections</span></div><div class="sdtile"><b>${pct(T.train.fa, T.train.ppl)}</b><span>Staff with current First Aid</span></div></div>
     <p class="small muted" style="margin:8px 0 0">The full breakdown by month, season, type, cause, place and unit is in the trend report.</p>`;
 }
 function list(rows, empty = 'None') { return rows.length ? `<table><tbody>${rows.map(([k, n]) => `<tr><td>${esc(k)}</td><td class="n" style="width:60px"><b>${n}</b></td></tr>`).join('')}</tbody></table>` : `<p class="muted">${empty}</p>`; }
@@ -99,7 +99,7 @@ export function trendHTML(T) {
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px 22px"><div><h2>Incidents by season</h2>${list(T.seasons)}</div><div><h2>Incidents by type</h2>${list(T.types)}</div>
       <div><h2>Classification</h2>${list(T.cls)}</div><div><h2>Root causes (investigations)</h2>${list(T.causes, 'No investigations with causes recorded')}</div>
       <div><h2>Where incidents happened</h2>${list(T.places)}</div><div><h2>Units involved</h2>${list(T.units)}</div>
-      <div><h2>Most common “No” answers on site inspections</h2>${list(T.siteNo, 'None recorded')}</div>
+      <div><h2>Most common “No” answers on crew work inspections</h2>${list(T.siteNo, 'None recorded')}</div>
       <div><h2>Training completion (active staff: ${T.train.ppl})</h2><table><tbody><tr><td>Orientation on file</td><td class="n"><b>${pct(T.train.orient, T.train.ppl)}</b></td></tr><tr><td>Current First Aid</td><td class="n"><b>${pct(T.train.fa, T.train.ppl)}</b></td></tr><tr><td>Current WHMIS</td><td class="n"><b>${pct(T.train.whmis, T.train.ppl)}</b></td></tr><tr><td>Safety quiz passed</td><td class="n"><b>${pct(T.train.quiz, T.train.ppl)}</b></td></tr></tbody></table></div></div>
     <h2>What the numbers say</h2><div style="border:1px solid #9aa6b0;border-radius:4px;height:110px"></div><p class="foot">Use the findings in the yearly HSE evaluation and action plan.</p>`;
 }
