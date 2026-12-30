@@ -70,13 +70,38 @@ function payCalHTML(year, anchor, lag, opts = {}) {
     return `<tr${now ? ' style="background:#e8f5e9;font-weight:600"' : r.pay < today ? ' style="color:#8a96a3"' : ''}><td>${r.n}</td><td>${esc(f(r.start))}</td><td>${esc(f(r.cut))}</td><td>${esc(f(r.pay))}${now ? ' <span class="tag green">now</span>' : nx ? ' <span class="tag">next</span>' : ''}</td></tr>`; }).join('')}</tbody></table>
     <p class="small muted" style="margin:6px 0 0">${rows.length} pay periods with a payday in ${year}. Biweekly, 14 days each. Payday is ${lag} day${lag === 1 ? '' : 's'} after the cut-off; when that lands on a weekend or stat holiday it’s the business day before.</p>`;
 }
+// Calendar view: the 12 months of the year, with each pay period's first day, cut-off and payday marked, and stat holidays.
+const PCV = { mode: 'list' };
+function payGridHTML(year, anchor, lag) {
+  const rows = payCalendar(year, anchor, lag), today = ymd(new Date()), mark = {};
+  // periods that touch this year (the first one can start in the year before, the last one's payday can be next year)
+  [...rows, ...payCalendar(year + 1, anchor, lag).slice(0, 1)].forEach(r => { (mark[r.start] = mark[r.start] || []).push('st'); (mark[r.cut] = mark[r.cut] || []).push('cut'); (mark[r.pay] = mark[r.pay] || []).push('pay'); });
+  const hol = new Set(abHolidays(year).map(h => h.k)), names = Object.fromEntries(abHolidays(year).map(h => [h.k, h.name]));
+  const cur = periodOf(Date.now(), anchor), inCur = k => k >= cur.days[0] && k <= cur.end;
+  const month = m => { const first = new Date(year, m, 1), n = new Date(year, m + 1, 0).getDate(), cells = [];
+    for (let i = 0; i < first.getDay(); i++) cells.push('<td></td>');
+    for (let d = 1; d <= n; d++) { const k = ymd(new Date(year, m, d)), mk = mark[k] || [], cls = [...mk, hol.has(k) ? 'hol' : '', inCur(k) ? 'now' : '', k === today ? 'today' : ''].filter(Boolean).join(' ');
+      const tip = [mk.includes('st') ? 'Pay period starts' : '', mk.includes('cut') ? 'Cut-off' : '', mk.includes('pay') ? 'Payday' : '', names[k] || ''].filter(Boolean).join(' · ');
+      cells.push(`<td class="${cls}"${tip ? ` title="${esc(tip)}"` : ''}>${d}</td>`); }
+    const wk = []; for (let i = 0; i < cells.length; i += 7) wk.push('<tr>' + cells.slice(i, i + 7).join('') + '</tr>');
+    return `<div class="pcm"><div class="pcmh">${esc(first.toLocaleDateString(undefined, { month: 'long' }))}</div><table><thead><tr>${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map(x => `<th>${x}</th>`).join('')}</tr></thead><tbody>${wk.join('')}</tbody></table></div>`; };
+  return `<style>.pcg{display:grid;grid-template-columns:repeat(auto-fill,minmax(205px,1fr));gap:10px}.pcm table{width:100%;border-collapse:collapse;font-size:12px;text-align:center}.pcm th{color:#8a96a3;font-weight:600;padding:2px}
+    .pcm td{padding:3px 0;border-radius:6px}.pcmh{font-weight:700;margin:2px 0 4px}.pcm td.now{background:#e8f5e9}.pcm td.st{box-shadow:inset 0 0 0 2px #1d5fa8}.pcm td.cut{background:#fff1d6;color:#8a5300;font-weight:700}
+    .pcm td.pay{background:#2f6b3a;color:#fff;font-weight:700}.pcm td.hol{text-decoration:underline;color:#b8323a}.pcm td.pay.hol{color:#fff}.pcm td.today{outline:2px solid #14202b}
+    .pckey{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;margin:8px 0 0}.pckey span::before{content:'';display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:4px;vertical-align:-2px}
+    .pckey .k1::before{box-shadow:inset 0 0 0 2px #1d5fa8}.pckey .k2::before{background:#fff1d6}.pckey .k3::before{background:#2f6b3a}.pckey .k4::before{background:#e8f5e9}
+    @media print{.pcg{grid-template-columns:repeat(3,1fr)}.pcm td{-webkit-print-color-adjust:exact;print-color-adjust:exact}}</style>
+    <div class="pcg">${[...Array(12).keys()].map(month).join('')}</div>
+    <div class="pckey"><span class="k1">Pay period starts</span><span class="k2">Cut-off</span><span class="k3">Payday</span><span class="k4">Current pay period</span><span style="color:#b8323a;text-decoration:underline">Stat holiday</span></div>`;
+}
 function payCalOpen(c, opts = {}) {
   const lag = payLagOf(c), anchor = c.anchor || TIME_DEFAULT.anchor;
   const P0 = periodOf(Date.now(), anchor), pd = payday(P0, lag); let y = pd.getFullYear(); const now = `Now: <b>${esc(periodTxt(P0))}</b> · cut-off <b>${esc(longDate(P0.b - DAY))}</b> · payday <b>${esc(longDate(pd.getTime()))}</b>`;
-  const dlg = opts.dialog, draw = el => { el.innerHTML = `<p class="small" style="margin-top:0">${now}</p><div class="row" style="gap:6px;align-items:center;margin-bottom:6px"><button class="btn sm" type="button" data-pcy="-1">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" type="button" data-pcy="1">${y + 1} ›</button>${opts.print ? `<button class="btn sm" type="button" id="pcPrint" style="margin-left:auto">🖨 Print</button>` : ''}</div><div class="tscroll">${payCalHTML(y, anchor, lag)}</div>`;
+  const dlg = opts.dialog, draw = el => { el.innerHTML = `<p class="small" style="margin-top:0">${now}</p><div class="row" style="gap:6px;align-items:center;margin-bottom:6px"><button class="btn sm" type="button" data-pcy="-1">‹ ${y - 1}</button><b>${y}</b><button class="btn sm" type="button" data-pcy="1">${y + 1} ›</button><span style="margin-left:auto"></span><button class="btn sm ${PCV.mode === 'list' ? 'primary' : ''}" type="button" data-pcv="list">☰ List</button><button class="btn sm ${PCV.mode === 'cal' ? 'primary' : ''}" type="button" data-pcv="cal">📅 Calendar</button>${opts.print ? `<button class="btn sm" type="button" id="pcPrint">🖨 Print</button>` : ''}</div><div class="tscroll">${PCV.mode === 'cal' ? payGridHTML(y, anchor, lag) : payCalHTML(y, anchor, lag)}</div>`;
     el.querySelectorAll('[data-pcy]').forEach(b => b.onclick = () => { y += +b.dataset.pcy; draw(el); });
+    el.querySelectorAll('[data-pcv]').forEach(b => b.onclick = () => { PCV.mode = b.dataset.pcv; draw(el); });
     const pr = el.querySelector('#pcPrint'); if (pr) pr.onclick = () => { const w = docWin(); if (!w) return toast('Allow pop-ups for this page to print', 'bad');
-      w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pay calendar ${y}</title><style>${PRINT_CSS}</style></head><body><section class="pg">${coHead('Pay calendar ' + y, 'Biweekly pay periods, cut-off and payday')}${payCalHTML(y, anchor, lag, { print: true })}</section><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); }; };
+      w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>Pay calendar ${y}</title><style>${PRINT_CSS}</style></head><body><section class="pg">${coHead('Pay calendar ' + y, 'Biweekly pay periods, cut-off and payday')}${PCV.mode === 'cal' ? payGridHTML(y, anchor, lag) : payCalHTML(y, anchor, lag, { print: true })}</section><script>setTimeout(()=>print(),400)<\/script></body></html>`); w.document.close(); }; };
   if (opts.el) return draw(opts.el);
   const d = dlg('📅 Pay calendar', '<div id="pcBody"></div>', [{ label: 'Close' }]); draw((d && d.el ? d.el : document).querySelector('#pcBody') || document.getElementById('pcBody'));
 }
