@@ -116,7 +116,7 @@ function loginView() {
     <div class="err" id="err"></div><button class="btn primary full" id="go" type="button">Sign in</button>
     <p><button class="link" id="forgot" type="button">Forgot password?</button></p>
     <a class="btn full" href="index.html" style="margin-top:14px;font-size:1.05rem;padding:14px">🚜 Go to the crew app</a><p class="small muted" style="text-align:center">Crews sign in there with their name and PIN.</p></div>`;
-  const go = async () => { try { await backend.signIn($('#em').value.trim(), $('#pw').value); } catch (e) { $('#err').textContent = errText(e).replace('name and PIN', 'email and password'); } };
+  const go = async () => { try { try { localStorage.setItem('hl-fresh', String(Date.now())); } catch (x) {} await backend.signIn($('#em').value.trim(), $('#pw').value); } catch (e) { $('#err').textContent = errText(e).replace('name and PIN', 'email and password'); } };
   $('#forgot').onclick = async () => {
     const em = $('#em').value.trim();
     if (!/^\S+@\S+\.\S+$/.test(em)) { $('#err').textContent = 'Type your email above first, then tap Forgot password.'; return; }

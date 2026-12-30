@@ -108,16 +108,23 @@ function listHTML(rows) {
     <div class="small muted">${esc(day(p.at))} · ${esc(pn(p.by))} · ${esc(p.cat || '')}${p.jobCode ? ' · ' + esc(p.jobCode) : ''}${p.job ? ' · ' + esc(p.job) : ''}${p.unit ? ' · ' + esc(p.unit) : ''}${p.pay === 'card' ? ' · 💳' : ''}</div><div>${stTag(p)}${p.nPh ? ` <span class="small muted">📎 ${p.nPh}</span>` : ''}</div></button>`; }).join('')}</div>` : '<p class="muted">None.</p>';
 }
 const FILTERS = [['open', 'Open'], ['mine', 'Mine'], ['wait', 'Waiting for me'], ['books', 'With accounting'], ['back', 'Sent back to fix'], ['all', 'All']];
+// Which months the list shows: '' = this month plus anything still open from before (not entered in QuickBooks yet); 'YYYY-MM' = that month; 'all' = everything.
+const OPEN_ST = ['pending', 'approved', 'received', 'coded'];
+const mkOf = ms => { const d = new Date(ms || 0); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+const inMonth = p => { const m = X.month || '', now = mkOf(Date.now()); return m === 'all' ? true : m ? mkOf(p.at) === m : mkOf(p.at) === now || OPEN_ST.includes(p.status); };
+const monthSel = () => { const opts = [['', 'This month + still open'], ...Array.from({ length: 13 }, (_, i) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - i); const k = mkOf(d.getTime()); return [k, d.toLocaleDateString('en-CA', { month: 'long', year: 'numeric' })]; }), ['all', 'All months']];
+  return `<select id="poMon" aria-label="Which month" style="width:auto">${opts.map(([v, l]) => `<option value="${v}" ${(X.month || '') === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`; };
 function filtered() {
-  const q = X.q.toLowerCase(), base = posFor();
+  const q = X.q.toLowerCase(), base = posFor().filter(inMonth);
   const f = { open: p => ['pending', 'approved'].includes(p.status), mine: p => p.by === me(), wait: p => waitingForMe().includes(p), books: p => ['received', 'coded'].includes(p.status), back: p => p.back && p.status === 'received', all: () => true }[X.filter] || (() => true);
   return base.filter(f).filter(p => !X.acat || catOf(p.unit) === X.acat).filter(p => !q || [p.no, p.vendor, p.job, p.jobCode, p.unit, p.cat, pn(p.by), poDesc(p)].join(' ').toLowerCase().includes(q));
 }
 const filterBar = () => `<div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">${FILTERS.filter(([k]) => k !== 'books' || myGroup().poBooks).filter(([k]) => k !== 'wait' || myGroup().limit !== 0).map(([k, l]) => `<button class="btn sm ${X.filter === k ? 'primary' : ''}" data-pof="${k}" type="button">${esc(l)}${k === 'wait' && waitingForMe().length ? ` (${waitingForMe().length})` : ''}</button>`).join('')}
-  ${catSelect('poCat', X.acat)}<input id="poQ" placeholder="Search PO #, vendor, job code, what it’s for" value="${esc(X.q)}" style="flex:1 1 180px;width:auto"></div>`;
+  ${monthSel()}${catSelect('poCat', X.acat)}<input id="poQ" placeholder="Search PO #, vendor, job code, what it’s for" value="${esc(X.q)}" style="flex:1 1 180px;width:auto"></div>`;
 function wireList(root, again) {
   $$('[data-pof]', root).forEach(b => b.onclick = () => { X.filter = b.dataset.pof; again(); });
   const pc = $('#poCat', root); if (pc) pc.onchange = () => { X.acat = pc.value; again(); };
+  const pm = $('#poMon', root); if (pm) pm.onchange = () => { X.month = pm.value; again(); };
   const q = $('#poQ', root); if (q) q.oninput = () => { X.q = q.value; const l = $('#poRows', root); if (l) { l.innerHTML = listHTML(filtered()); wireRows(l); } };
   wireRows(root);
 }
@@ -137,7 +144,7 @@ export function poTab(p) {
   const rows = filtered(), tot = rows.reduce((s, x) => s + finalAmt(x), 0);
   p.innerHTML = `<div class="row" style="justify-content:space-between"><h2 style="margin:0">Purchase orders</h2><div class="row" style="gap:6px"><button class="btn" id="poCsv" type="button">Export CSV</button><button class="btn primary" id="poNew" type="button">+ New PO</button></div></div>
     <p class="small muted">Your group: <b>${esc(myGroup().name)}</b> · approval limit ${esc(limitTxt(myGroup().limit))}. Requests at or under the requester’s own limit are approved straight away.</p>
-    ${filterBar()}<div class="card" style="padding:8px"><div class="small muted" style="margin:0 4px 6px">${rows.length} PO${rows.length === 1 ? '' : 's'} · ${money(tot)}</div><div id="poRows">${listHTML(rows)}</div></div>
+    ${filterBar()}<div class="card" style="padding:8px"><div class="small muted" style="margin:0 4px 6px">${rows.length} PO${rows.length === 1 ? '' : 's'} · ${money(tot)}${!X.month ? ` <span class="muted">(this month’s POs, plus older ones not entered in QuickBooks yet)</span>` : ''}</div><div id="poRows">${listHTML(rows)}</div></div>
     ${vendorsCard()}`;
   $('#poNew').onclick = () => poForm(null);
   $('#poCsv').onclick = () => exportCsv(rows);
@@ -413,7 +420,9 @@ function pdRange() {
   const n = new Date(), y = n.getFullYear(), m = n.getMonth(), k = (yy, mm, dd) => ymd(new Date(yy, mm, dd).getTime());
   if (PD.per === 'month') return [k(y, m, 1), k(y, m + 1, 0), 'This month', [k(y, m - 1, 1), k(y, m, 0)]];
   if (PD.per === 'last') return [k(y, m - 1, 1), k(y, m, 0), 'Last month', [k(y, m - 2, 1), k(y, m - 1, 0)]];
-  if (PD.per === 'ytd') return [k(y, 0, 1), ymd(Date.now()), 'Year to date', [k(y - 1, 0, 1), k(y - 1, m, n.getDate())]];
+  const fy = m >= 7 ? y : y - 1;   // fiscal year starts Aug 1 (year end July 31)
+  if (PD.per === 'ytd') return [k(fy, 7, 1), ymd(Date.now()), 'Fiscal year to date (from Aug 1)', [k(fy - 1, 7, 1), k(y - 1, m, n.getDate())]];
+  if (PD.per === 'lastfy') return [k(fy - 1, 7, 1), k(fy, 6, 31), `Last fiscal year (Aug ${fy - 1} to Jul ${fy})`, [k(fy - 2, 7, 1), k(fy - 1, 6, 31)]];
   if (PD.per === 'm12') return [k(y, m - 11, 1), ymd(Date.now()), 'Last 12 months', [k(y, m - 23, 1), k(y, m - 11, 0)]];
   if (PD.per === 'lastyr') return [k(y - 1, 0, 1), k(y - 1, 11, 31), 'Last year', [k(y - 2, 0, 1), k(y - 2, 11, 31)]];
   return [PD.from || k(y, m, 1), PD.to || ymd(Date.now()), 'Custom dates', null];
@@ -462,15 +471,20 @@ export function poDash(p) {
   const rows = all.filter(x => live(x) && inR(x, from, to)), spend = rows.reduce((s, x) => s + finalAmt(x), 0);
   const pSpend = prev ? all.filter(x => live(x) && inR(x, prev[0], prev[1])).reduce((s, x) => s + finalAmt(x), 0) : null;
   const flagged = FLAGS.map(([k, l, f]) => [k, l, all.filter(f)]);
+  // Money already promised: approved but not received (any date), plus what's waiting for approval. And spend since Aug 1 (fiscal year).
+  const commit = all.filter(x => x.status === 'approved'), pend = all.filter(x => x.status === 'pending');
+  const fyStart = (() => { const n = new Date(), fy = n.getMonth() >= 7 ? n.getFullYear() : n.getFullYear() - 1; return ymd(new Date(fy, 7, 1).getTime()); })(), fySpend = all.filter(x => live(x) && ymd(x.at) >= fyStart).reduce((s, x) => s + finalAmt(x), 0);
   const tile = (k, n, l, c, amt) => `<button type="button" class="sdtile ${n ? c : 'green'} ${PD.show === k ? 'on' : ''}" data-pds="${k}"><b>${n}</b><span>${esc(l)}${amt != null && n ? ' · ' + money(amt) : ''}</span></button>`;
   const shown = PD.show ? (FLAGS.find(f => f[0] === PD.show) ? all.filter(FLAGS.find(f => f[0] === PD.show)[2]) : all.filter(x => stepOf(PD.show, x))) : null;
   const bar = (list) => { const max = Math.max(1, ...list.map(([, v]) => v.amt)); return list.slice(0, 8).map(([k, v]) => `<div class="pdbar"><span class="pdl">${esc(k)}</span><span class="pdb"><i style="width:${Math.max(2, v.amt / max * 100)}%"></i></span><span class="pdv">${money(v.amt)}<small> · ${v.n}</small></span></div>`).join('') || '<p class="muted small">None.</p>'; };
   p.innerHTML = `${poBackHTML()}<div class="card"><div class="row" style="justify-content:space-between;flex-wrap:wrap;gap:8px"><div><h2 style="margin:0">Purchasing dashboard</h2><p class="small muted" style="margin:2px 0 0">Spend, what’s waiting at each step, and POs that need fixing.</p></div>
-      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="pdP" style="width:auto">${[['month', 'This month'], ['last', 'Last month'], ['ytd', 'Year to date'], ['m12', 'Last 12 months'], ['lastyr', 'Last year'], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${PD.per === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      <div class="row" style="gap:6px;flex-wrap:wrap"><select id="pdP" style="width:auto">${[['month', 'This month'], ['last', 'Last month'], ['ytd', 'Fiscal year to date'], ['lastfy', 'Last fiscal year'], ['m12', 'Last 12 months'], ['lastyr', 'Last calendar year'], ['custom', 'Pick dates']].map(([v, l]) => `<option value="${v}" ${PD.per === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
         ${PD.per === 'custom' ? `<input type="date" id="pdF" value="${esc(from)}" style="width:auto"><input type="date" id="pdT" value="${esc(to)}" style="width:auto">` : ''}<button class="btn sm primary" type="button" id="pdRep">🖨 Purchasing report</button><button class="btn sm" type="button" id="pdNew">+ New PO</button></div></div>
     <div class="sdtiles" style="margin-top:10px"><div class="sdtile"><b>${money(spend)}</b><span>Spent · ${esc(lbl)} · ${rows.length} PO${rows.length === 1 ? '' : 's'}</span></div>
-      ${pSpend != null ? `<div class="sdtile"><b>${money(pSpend)}</b><span>Same period before${pSpend ? ` · ${spend >= pSpend ? '▲' : '▼'} ${Math.abs(Math.round((spend - pSpend) / pSpend * 100))}%` : ''}</span></div>` : ''}
-      <div class="sdtile"><b>${money(rows.filter(x => x.status === 'closed').reduce((s, x) => s + finalAmt(x), 0))}</b><span>Entered in QuickBooks</span></div></div></div>
+      ${pSpend != null ? `<div class="sdtile"><b>${money(pSpend)}</b><span>${PD.per === 'month' ? 'Last month' : 'Same period before'}${pSpend ? ` · ${spend >= pSpend ? '▲' : '▼'} ${Math.abs(Math.round((spend - pSpend) / pSpend * 100))}%` : ''}</span></div>` : ''}
+      <div class="sdtile"><b>${money(commit.reduce((s, x) => s + finalAmt(x), 0))}</b><span>Open commitments · ${commit.length} approved, not received yet${pend.length ? ` <br>+ ${money(pend.reduce((s, x) => s + finalAmt(x), 0))} waiting for approval` : ''}</span></div>
+      ${PD.per !== 'ytd' ? `<div class="sdtile"><b>${money(fySpend)}</b><span>Fiscal year to date · since Aug 1</span></div>` : ''}
+      <div class="sdtile"><b>${money(rows.filter(x => x.status === 'closed').reduce((s, x) => s + finalAmt(x), 0))}</b><span>Entered in QuickBooks · ${esc(lbl)}</span></div></div></div>
   <div class="card"><h3 style="margin-top:0">Where things are</h3><div class="sdtiles">${STEPS.map(([k, l, c]) => { const l2 = all.filter(x => stepOf(k, x)); return tile(k, l2.length, l, c, l2.reduce((s, x) => s + finalAmt(x), 0)); }).join('')}</div></div>
   <div class="card"><h3 style="margin-top:0">Needs fixing</h3><p class="small muted" style="margin-top:0">All POs, any date. Tap a box to see them, then <b>Allocate</b> to fix the job site or category.</p><div class="sdtiles">${flagged.map(([k, l, list]) => tile(k, list.length, l, 'amber')).join('')}</div></div>
   ${shown ? `<div class="card" id="pdList"><div class="row" style="justify-content:space-between"><h3 style="margin:0">${esc((FLAGS.find(f => f[0] === PD.show) || STEPS.find(s => s[0] === PD.show) || [])[1] || '')} (${shown.length})</h3><button class="link small" type="button" id="pdHide">Hide</button></div>

@@ -1,11 +1,11 @@
 // Open the app with Face ID / fingerprint (or Windows Hello / Touch ID on a computer) instead of typing the PIN or password.
-// People stay signed in on their own device; when the app has been closed or in the background for 30 minutes or more,
-// it asks for the device's own unlock (the same passkey as Face ID clock-in). The face or fingerprint never leaves the device.
+// People stay signed in on their own device. After they sign in or unlock, the app stays open for 4 hours: they can go in and out freely.
+// After that, when the app has been closed or in the background for 30 minutes or more, it asks for the device's own unlock (the same passkey as Face ID clock-in). The face or fingerprint never leaves the device.
 // If it fails or they'd rather not, "Use my PIN / password" signs them out to the normal sign-in screen.
 // Devices that can't do it (or where the person said "not now") just stay signed in as before.
 import { esc } from './common.js';
 
-const IDLE = 30 * 60e3;
+const IDLE = 30 * 60e3, OPEN = 4 * 3600e3;   // away this long → ask again, but never within 4 hours of the last sign-in / unlock
 const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const unb64u = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), c => c.charCodeAt(0));
 const rnd = n => crypto.getRandomValues(new Uint8Array(n));
@@ -14,7 +14,8 @@ async function canUnlock() { try { return !!(window.PublicKeyCredential && navig
 
 // ctx: { personId, name: () => string, signOut, pinWord: 'PIN' | 'password', app: 'crew' | 'office' }
 export function startLock(ctx) {
-  const pk = 'hl-pk-' + ctx.personId, seenK = 'hl-seen-' + ctx.personId, noK = 'hl-lockno-' + ctx.personId;
+  const pk = 'hl-pk-' + ctx.personId, seenK = 'hl-seen-' + ctx.personId, noK = 'hl-lockno-' + ctx.personId, openK = 'hl-open-' + ctx.personId;
+  const opened = () => ls.set(openK, String(Date.now()));
   let ov = null, timer = null, stopped = false;
   const touch = () => ls.set(seenK, String(Date.now()));
   const show = () => {
@@ -27,7 +28,7 @@ export function startLock(ctx) {
     document.body.appendChild(ov); document.body.style.overflow = 'hidden';
     ov.querySelector('#alGo').onclick = unlock; ov.querySelector('#alPin').onclick = () => { hide(); ls.del(seenK); ctx.signOut(); };
   };
-  const hide = () => { if (ov) { ov.remove(); ov = null; document.body.style.overflow = ''; } touch(); };
+  const hide = () => { if (ov) { ov.remove(); ov = null; document.body.style.overflow = ''; } touch(); opened(); };
   async function unlock() {
     const id = ls.get(pk), msg = ov && ov.querySelector('#alMsg'); if (!id) return hide();
     try {
@@ -58,10 +59,11 @@ export function startLock(ctx) {
     };
   }
   const ok = () => !ctx.allowed || ctx.allowed();
-  const check = () => { if (stopped || !ls.get(pk) || !ok()) return; const seen = +ls.get(seenK) || 0; if (Date.now() - seen >= IDLE) show(); else touch(); };
+  const check = () => { if (stopped || !ls.get(pk) || !ok()) return; if (Date.now() - (+ls.get(openK) || 0) < OPEN) return touch(); const seen = +ls.get(seenK) || 0; if (Date.now() - seen >= IDLE) show(); else touch(); };
   const vis = () => { if (document.visibilityState === 'hidden') { if (!ov) touch(); } else check(); };
   document.addEventListener('visibilitychange', vis);
   timer = setInterval(() => { if (document.visibilityState === 'visible' && !ov) touch(); }, 60e3);
+  if (ctx.fresh || Date.now() - (+ls.get('hl-fresh') || 0) < 3 * 60e3) { opened(); ls.del('hl-fresh'); }   // just signed in with their PIN / password
   if (ls.get(pk)) check(); else { touch(); setTimeout(offer, 4000); }
   return () => { stopped = true; clearInterval(timer); document.removeEventListener('visibilitychange', vis); if (ov) { ov.remove(); ov = null; document.body.style.overflow = ''; } };
 }

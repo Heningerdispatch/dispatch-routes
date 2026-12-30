@@ -120,12 +120,12 @@ async function showLogin() {
     if (!p) return $('#lerr').textContent = 'Choose your name first.';
     if (pin.length !== len) return $('#lerr').textContent = `Enter all ${len} digits of your PIN.`;
     $('#lgo').disabled = true; $('#lgo').textContent = 'Signing in…';
-    try { await backend.signIn(crewEmail(p.id, p.gen), pinPassword(pin, p.pv)); lsSet('dr-last-who', p.id); }
+    try { try { localStorage.setItem('hl-fresh', String(Date.now())); } catch (x) {} await backend.signIn(crewEmail(p.id, p.gen), pinPassword(pin, p.pv)); lsSet('dr-last-who', p.id); }
     catch (e) { $('#lerr').textContent = errText(e); pin = ''; show(); $('#lgo').disabled = false; $('#lgo').textContent = 'Sign in'; }
   };
   $('#ogo').onclick = async () => {
     $('#ogo').disabled = true;
-    try { await backend.signIn($('#em').value.trim(), $('#pw').value); }
+    try { try { localStorage.setItem('hl-fresh', String(Date.now())); } catch (x) {} await backend.signIn($('#em').value.trim(), $('#pw').value); }
     catch (e) { $('#oerr').textContent = errText(e).replace('name and PIN', 'email and password'); $('#ogo').disabled = false; }
   };
 }

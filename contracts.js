@@ -205,6 +205,20 @@ function dashView(el, p) {
     [ending.length, 'contracts ending in the next 60 days: plan renewals', 'list:', ''],
     [O.list.filter(o => ooOpen(o) && ooNoAddr(o)).length, 'open jobs with no address or linked site', 'oneoff:noaddr', '']].filter(x => x[0] > 0);
   const byType = {}; open.forEach(o => { const k = o.jobType || 'Not set'; byType[k] = (byType[k] || 0) + 1; });
+  // Money (Owner only for now): what was invoiced (by the day it was marked invoiced), what's done but not invoiced yet, and fiscal year to date (from Aug 1).
+  const ym = ms => { const d = new Date(ms); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const fyStart = (() => { const n = new Date(), fy = n.getMonth() >= 7 ? n.getFullYear() : n.getFullYear() - 1; return fy + '-08'; })();
+  const jobAmt = o => o.est ? +o.est.price || 0 : +o.price || 0;
+  const invLines = [...C.list.flatMap(c => [...Object.values(c.inv || {}), ...Object.values(c.xinv || {})].filter(x => x && x.at).map(x => ({ m: ym(x.at), amt: +x.total || 0 }))),
+    ...O.list.filter(o => o.bill && o.invDate).map(o => ({ m: String(o.invDate).slice(0, 7), amt: jobAmt(o) }))];
+  const invSum = f => invLines.filter(x => f(x.m)).reduce((a, x) => a + x.amt, 0);
+  const notInv = live(lastM) - billed(lastM), notInvAmt = mon.filter(c => (!c.start || c.start.slice(0, 7) <= lastM) && (!c.end || c.end.slice(0, 7) >= lastM) && !(c.inv || {})[lastM]).reduce((a, c) => a + (+c.monthly || 0), 0);
+  const readyAmt = ready.reduce((a, o) => a + jobAmt(o), 0), noPrice = ready.filter(o => !jobAmt(o)).length;
+  const moneyRow = jody() ? `<h3 style="margin:14px 0 6px">💰 Sales</h3><div class="sdgrid">
+      ${tile('oneoff:invoiced', money(invSum(m => m === thisM)), `Invoiced in ${mName(thisM).split(' ')[0]}`, `${money(invSum(m => m === lastM))} in ${mName(lastM).split(' ')[0]}`)}
+      ${tile('oneoff:ready', money(readyAmt + notInvAmt), 'Work done, not invoiced yet', `${ready.length} job${ready.length === 1 ? '' : 's'} ready${noPrice ? ` (${noPrice} with no price)` : ''}${notInv ? ` · ${notInv} contract${notInv === 1 ? '' : 's'} for ${mName(lastM).split(' ')[0]} (monthly rate)` : ''}`, readyAmt + notInvAmt ? 'amber' : '')}
+      ${tile('oneoff:invoiced', money(invSum(m => m >= fyStart && m <= thisM)), 'Fiscal year to date', 'invoiced since Aug 1')}
+    </div><p class="small muted" style="margin:4px 0 0">Contracts count when they’re marked invoiced in Contract billing / Misc & extras billing; jobs on their invoice date, at the estimate or job price. Before GST. Project progress bills aren’t in these yet.</p>` : '';
   el.innerHTML = `<h2 style="margin:0 0 4px">Sales & Invoicing at a glance</h2><p class="small muted" style="margin:0 0 12px">Tap any number to open the list behind it.</p>
     <div class="sdgrid">
       ${tile('list:', mon.length, 'Monthly contracts', `${mon.filter(c => c.type === 'retainer').length} retainer · ${mon.filter(c => c.type === 'allin').length} all inclusive`)}
@@ -215,7 +229,7 @@ function dashView(el, p) {
       ${tile('oneoff:invoiced', invThis.length, `Invoiced in ${mName(thisM).split(' ')[0]}`, `${invLast.length} in ${mName(lastM).split(' ')[0]}`)}
       ${tile('bill', `${billed(lastM)}/${live(lastM)}`, `Contracts billed · ${mName(lastM).split(' ')[0]}`, `${billed(thisM)}/${live(thisM)} for ${mName(thisM).split(' ')[0]} so far`, billed(lastM) < live(lastM) ? 'amber' : 'green')}
       ${tile('oneoff:Quote Sent', quotes.filter(o => o.status === 'Quote Sent').length, 'Quotes out', `${quotes.filter(o => o.status === 'Estimating').length} still estimating`)}
-    </div>
+    </div>${moneyRow}
     <div class="sdcols"><div class="card" style="margin:0"><h3 style="margin-top:0">Needs attention</h3>
       ${todo.length ? todo.map(([n, t, go, c]) => `<button type="button" class="sdtodo" data-go="${go}"><span class="tag ${c || 'grey'}">${n}</span> ${esc(t)} ›</button>`).join('') : '<p class="muted">Nothing waiting. Nice.</p>'}</div>
       <div class="card" style="margin:0"><h3 style="margin-top:0">Open jobs by type</h3>
