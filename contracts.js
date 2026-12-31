@@ -134,7 +134,7 @@ export function issuesOf(c) {
   if (c.type !== 'oncall' && !(+c.monthly > 0)) out.push('No monthly rate');
   if (seasonOf(c) === 'year' ? !c.start || !c.end : (hasW(c) && (!c.start || !c.end)) || (hasS(c) && (!c.sStart || !c.sEnd))) out.push('Contract dates missing');
   if (['retainer', 'allin'].includes(c.type) && hasW(c) && !c.trigger) out.push('No snowfall trigger');
-  if (c.type === 'retainer' && c.mode === 'visits' && !SERVICES.some(([k]) => c.svc && c.svc[k] && c.svc[k].inc && c.svc[k].limit)) out.push('Retainer with no limits set');
+  if (c.type === 'retainer' && !c.drawDown && c.mode === 'visits' && !SERVICES.some(([k]) => c.svc && c.svc[k] && c.svc[k].inc && c.svc[k].limit)) out.push('Retainer with no limits set');
   if (SERVICES.some(([k]) => c.svc && c.svc[k] && c.svc[k].text && c.svc[k].rate == null)) out.push('A rate needs checking (not a plain $ amount)');
   return out;
 }
@@ -655,6 +655,7 @@ function editContract(c) {
       <button type="button" class="btn sm" id="ceMkSite">＋ Add the service address as a new site</button> <span class="small muted">so crews can be sent there</span></div>
     <div class="two"><div><label class="f" for="ceT">Type</label><select id="ceT">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}" ${c.type === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div>
       <div><label class="f" for="ceB">Billed</label><select id="ceB">${Object.entries(BILLED).map(([k, l]) => `<option value="${k}" ${c.billed === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div></div>
+    <label class="chk" id="ceDDw" style="margin:6px 0;${c.type === 'retainer' ? '' : 'display:none'}"><input type="checkbox" id="ceDD" ${c.drawDown ? 'checked' : ''} style="width:auto"> <b>Draw-down retainer</b> <span class="small muted">· services are credited against the monthly retainer at their rates; only what goes over is billed (ticked = included services; unticked = always extra, e.g. ice melt)</span></label>
     <div class="two">${inp('ceMo', 'Monthly rate ($, before GST)', c.monthly, 'number', 'step="0.01" inputmode="decimal"')}${inp('ceTr', 'Snowfall trigger (e.g. 4 cm)', c.trigger)}</div>
     <h3>Season and contract dates</h3><div class="two"><div><label class="f" for="ceSe">Season</label><select id="ceSe">${Object.entries(SEASONS).map(([k, l]) => `<option value="${k}" ${seasonOf(c) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></div><div></div></div>
     <div class="two" id="ceWd">${inp('ceS', 'Winter start', c.start, 'date')}${inp('ceE', 'Winter end', c.end, 'date')}</div>
@@ -686,7 +687,7 @@ function editContract(c) {
       const name = $('#ceN').value.trim(); if (!name) return toast('Name the contract', 'bad');
       const svc = {}; for (const [k] of SERVICES) { const rate = $(`[data-sr="${k}"]`).value, lim = $(`[data-sl="${k}"]`).value, old = sv(k);
         svc[k] = { inc: $(`[data-si="${k}"]`).checked, trig: $(`[data-st="${k}"]`).value.trim(), limit: lim === '' ? null : +lim, per: $(`[data-sp="${k}"]`).value, rate: rate === '' ? null : +rate, ...(old.text ? { text: old.text } : {}) }; }
-      const fv = $('#ceF').value, data = { name, customer: $('#ceCu').value.trim(), addr: $('#ceAd').value.trim(), billAddr: $('#ceBa').value.trim(), type: $('#ceT').value, billed: $('#ceB').value, season: $('#ceSe').value, sStart: $('#ceSs').value, sEnd: $('#ceSE').value, otherPrices: $('#ceOth').value.trim(), docs: docs,
+      const fv = $('#ceF').value, data = { drawDown: $('#ceT').value === 'retainer' && !!($('#ceDD') && $('#ceDD').checked), name, customer: $('#ceCu').value.trim(), addr: $('#ceAd').value.trim(), billAddr: $('#ceBa').value.trim(), type: $('#ceT').value, billed: $('#ceB').value, season: $('#ceSe').value, sStart: $('#ceSs').value, sEnd: $('#ceSE').value, otherPrices: $('#ceOth').value.trim(), docs: docs,
         sSvc: Object.fromEntries(SUMMER.map(([k]) => [k, { inc: $(`[data-ssi="${k}"]`).checked, freq: $(`[data-ssf="${k}"]`).value.trim(), rate: $(`[data-ssr="${k}"]`).value === '' ? null : +$(`[data-ssr="${k}"]`).value, unit: $(`[data-ssu="${k}"]`).value.trim() }])), monthly: $('#ceMo').value === '' ? null : +$('#ceMo').value, trigger: $('#ceTr').value.trim(),
         start: $('#ceS').value, end: $('#ceE').value, svc, fuel: fv ? { thr: +fv, pct: 2.5 } : null, holdback: +$('#ceH').value || 0, po: $('#cePo').value.trim(), terms: $('#ceTe').value.trim(), invStyle: $('#ceI').value, attn: $('#ceA').value.trim(),
         jobCode: $('#ceJ').value.trim(), response: $('#ceR').value.trim(), notes: $('#ceNo').value.trim(), siteIds: $$('[data-site]').filter(x => x.checked).map(x => x.dataset.site) };
@@ -728,6 +729,7 @@ function editContract(c) {
     showLinked(); };
   $$('[data-site]', d).forEach(x => x.addEventListener('change', showLinked));
   if ($('#ceJ', d)) $('#ceJ', d).addEventListener('change', showLinked);
+  $('#ceT', d).addEventListener('change', () => { $('#ceDDw', d).style.display = $('#ceT', d).value === 'retainer' ? '' : 'none'; });
   $('#ceLf', d).oninput = () => { const w = lcs($('#ceLf', d).value).split(/\s+/).filter(Boolean), r = $('#ceLr', d); if (!w.length) { r.innerHTML = ''; return; }
     const hits = sites.filter(st => w.every(t => lcs([st.name, st.owner, siteAddr(st), st.jobCode].join(' ')).includes(t))).slice(0, 8);
     r.innerHTML = hits.map(st => `<button type="button" class="btn sm" data-lnk="${esc(st.id)}" style="text-align:left;justify-content:flex-start"><b>${esc(st.name)}</b>&nbsp;<span class="small muted">${esc([st.owner, siteAddr(st), st.jobCode].filter(Boolean).join(' · '))}</span></button>`).join('') || '<div class="small muted">No site matches. Use “Add the service address as a new site”.</div>';
@@ -775,11 +777,11 @@ export function billOf(c, mk, n, seasonUsed, xj = [], part = '') {
   const monthly = part !== 'extras' && ['retainer', 'allin', 'misc'].includes(c.type) && activeIn(c, mk) ? +c.monthly || 0 : 0;
   let extras = 0;
   if (part !== 'contract') {
-  if (DRAW_DOWN && c.type === 'retainer' && c.mode === 'dollars') {
-    let used = 0, plus = 0;   // included services draw down the retainer; extras are billed on top
+  if (c.type === 'retainer' && (c.drawDown || (DRAW_DOWN && c.mode === 'dollars'))) {
+    let used = 0, plus = 0; const ret = activeIn(c, mk) ? +c.monthly || 0 : 0;   // included services draw down the retainer (even on the extras-only invoice); extras are billed on top
     for (const [k, l] of SERVICES) { const s = (c.svc || {})[k] || {}, q = cnt(k); if (!q) continue; if (s.rate == null) { if (s.text) flags.push(`${l}: ${q} to bill by hand (rate “${s.text}”)`); continue; }
       if (s.inc) used += q * s.rate; else plus += q * s.rate; lines.push(`${l} ${q}${k === 'melt' ? ' kg' : ''} × ${money(s.rate)}${s.inc ? '' : ' (extra)'}`); }
-    extras = Math.max(0, used - monthly) + plus; if (used) lines.push(`Used ${money(used)} of the ${money(monthly)} retainer`);
+    extras = Math.max(0, used - ret) + plus; if (used) lines.push(`Used ${money(used)} of the ${money(ret)} retainer${used > ret ? ` · ${money(used - ret)} over` : ` · ${money(ret - used)} left (doesn’t carry over)`}`);
   } else {
     for (const [k, l] of SERVICES) {
       const s = (c.svc || {})[k] || {}, q = cnt(k); if (!q) continue;
